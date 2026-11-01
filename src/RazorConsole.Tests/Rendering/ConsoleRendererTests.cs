@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using RazorConsole.Core;
+using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
@@ -347,6 +348,16 @@ public sealed class ConsoleRendererTests
 
         var snapshot = renderer.RefreshSnapshot();
         ReadText(snapshot.Root).ShouldBe("100");
+    }
+
+    [Fact]
+    public async Task MountComponentAsync_RenderAfterTheFirst_ReturnsTheNewest()
+    {
+        using var renderer = TestHelpers.CreateTestRenderer();
+
+        var mounted = await renderer.MountComponentAsync(new RenderTwiceWhileMountingComponent(), ParameterView.Empty, TestContext.Current.CancellationToken);
+
+        ConsoleViewResult.FromSnapshot(mounted).Html.ShouldContain("loaded");
     }
 
     [Fact]
@@ -738,6 +749,28 @@ public sealed class ConsoleRendererTests
             builder.OpenElement(0, "div");
             builder.AddContent(1, Text ?? "Empty");
             builder.CloseElement();
+        }
+    }
+
+    // Renders again from its first OnAfterRender, in the same dispatcher turn as the mount's first render.
+    private sealed class RenderTwiceWhileMountingComponent : ComponentBase
+    {
+        private bool _loaded;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "span");
+            builder.AddContent(1, _loaded ? "loaded" : "loading");
+            builder.CloseElement();
+        }
+
+        protected override void OnAfterRender(bool firstRender)
+        {
+            if (firstRender)
+            {
+                _loaded = true;
+                StateHasChanged();
+            }
         }
     }
 }
