@@ -89,7 +89,7 @@ internal sealed class KeyboardEventManager
                     await DispatchKeyboardEventAsync(initialTarget, "onkeypress", keyInfo, token).ConfigureAwait(false);
                 }
 
-                await HandleTextInputAsync(keyInfo, token).ConfigureAwait(false);
+                await HandleTextInputAsync(initialTarget, keyInfo, token).ConfigureAwait(false);
                 break;
         }
 
@@ -119,9 +119,10 @@ internal sealed class KeyboardEventManager
         }
     }
 
-    private async Task HandleTextInputAsync(ConsoleKeyInfo keyInfo, CancellationToken token)
+    private async Task HandleTextInputAsync(VNode keyTarget, ConsoleKeyInfo keyInfo, CancellationToken token)
     {
-        if (_focusManager.FocusedNode is not { } target)
+        // A keydown handler that focused an input (opening a dialog) must not type its key into it.
+        if (_focusManager.FocusedNode is not { } target || target.ID != keyTarget.ID)
         {
             return;
         }
