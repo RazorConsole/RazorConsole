@@ -8,17 +8,30 @@ namespace RazorConsole.Core.Layout;
 public sealed class SpectreWidget : Widget
 {
     private readonly IRenderable _renderable;
+    private readonly bool _renderOnce;
     private int _lastMeasuredMaxWidth;
+    private RenderedLines? _rendered;
 
+    /// <param name="vnodeId">The id of the node this widget renders.</param>
+    /// <param name="renderable">The Spectre.Console renderable to draw.</param>
+    /// <param name="key">The node's key.</param>
+    /// <param name="attributes">The node's attributes.</param>
+    /// <param name="zIndex">The paint order among siblings.</param>
+    /// <param name="renderOnce">
+    /// The renderable's output depends only on the width and height it is given: render it once per size and reuse the lines
+    /// for measuring, painting and repainting. Off by default, so a renderable that changes between paints is drawn anew each time.
+    /// </param>
     public SpectreWidget(
         string vnodeId,
         IRenderable renderable,
         string? key = null,
         IReadOnlyDictionary<string, string?>? attributes = null,
-        int zIndex = 0)
+        int zIndex = 0,
+        bool renderOnce = false)
         : base(vnodeId, key, attributes, zIndex: zIndex)
     {
         _renderable = renderable ?? throw new ArgumentNullException(nameof(renderable));
+        _renderOnce = renderOnce;
     }
 
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
@@ -69,6 +82,25 @@ public sealed class SpectreWidget : Widget
             return [];
         }
 
+        if (!_renderOnce)
+        {
+            return RenderAllLines(maxWidth, maxHeight);
+        }
+
+        // Measure, paint and every animation frame repaint ask for the same lines; rendering them each time
+        // costs the whole renderable per pass, which a long syntax-highlighted document makes slower than a frame.
+        if (_rendered is { } rendered && rendered.Covers(maxWidth, maxHeight))
+        {
+            return rendered.Take(maxHeight);
+        }
+
+        var lines = RenderAllLines(maxWidth, maxHeight);
+        _rendered = new RenderedLines(maxWidth, maxHeight, lines);
+        return lines;
+    }
+
+    private List<RenderedLine> RenderAllLines(int maxWidth, int maxHeight)
+    {
         var options = CreateRenderOptions(maxWidth, maxHeight);
         var lines = new List<RenderedLine>();
         var sourceLines = Segment.SplitLines(_renderable.Render(options, maxWidth));
@@ -164,4 +196,34 @@ public sealed class SpectreWidget : Widget
         => new(Capabilities.Value, new Spectre.Console.Size(maxWidth, Math.Max(1, maxHeight)));
 
     private sealed record RenderedLine(IReadOnlyList<Segment> Segments);
+
+    /// <summary>
+    /// Lines rendered at one width and height.
+    /// </summary>
+    private sealed record RenderedLines(int Width, int Height, IReadOnlyList<RenderedLine> Lines)
+    {
+        /// <summary>
+        /// Whether these lines answer a render at <paramref name="width"/> and <paramref name="height"/>:
+        /// the same width and a height they were cut at or below, or any height when the output ended first.
+        /// </summary>
+        public bool Covers(int width, int height)
+        {
+            if (width != Width)
+            {
+                return false;
+            }
+
+            return height <= Height || Lines.Count < Height;
+        }
+
+        public IReadOnlyList<RenderedLine> Take(int height)
+        {
+            if (Lines.Count <= height)
+            {
+                return Lines;
+            }
+
+            return Lines.Take(height).ToArray();
+        }
+    }
 }
