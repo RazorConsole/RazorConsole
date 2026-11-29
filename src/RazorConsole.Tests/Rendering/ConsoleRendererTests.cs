@@ -379,7 +379,7 @@ public sealed class ConsoleRendererTests
         // The handler captures a local, so each render gives it a new id and retires the old one,
         // like @onclick="() => Pick(option)" inside a @foreach.
         await component.RerenderAsync();
-        await Should.ThrowAsync<ArgumentException>(() => renderer.DispatchEventAsync(taken, new MouseEventArgs()));
+        await Should.ThrowAsync<ArgumentException>(() => renderer.DispatchEventAsync(_ => taken, new MouseEventArgs()));
 
         var dispatched = await renderer.DispatchEventAsync(root => ClickId(root), new MouseEventArgs());
 

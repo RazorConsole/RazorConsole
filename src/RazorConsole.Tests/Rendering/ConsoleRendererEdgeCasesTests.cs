@@ -54,12 +54,11 @@ public sealed class ConsoleRendererEdgeCasesTests
     }
 
     [Fact]
-    public void DispatchEventAsync_WithZeroHandlerId_ThrowsArgumentOutOfRangeException()
+    public async Task DispatchEventAsync_WithZeroHandlerId_DispatchesNothing()
     {
         using var renderer = TestHelpers.CreateTestRenderer();
 
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            renderer.DispatchEventAsync(0, new EventArgs()));
+        (await renderer.DispatchEventAsync(_ => 0, new EventArgs())).ShouldBeFalse();
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public sealed class ConsoleRendererEdgeCasesTests
         using var renderer = TestHelpers.CreateTestRenderer();
 
         Should.Throw<ArgumentNullException>(() =>
-            renderer.DispatchEventAsync(1, null!));
+            renderer.DispatchEventAsync(_ => 1, null!));
     }
 
     private sealed class EmptyComponent : ComponentBase

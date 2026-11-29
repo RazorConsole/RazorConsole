@@ -111,29 +111,6 @@ internal static partial class LoggerExtensions
         Exception ex);
 
     [LoggerMessage(
-        EventId = 14,
-        Level = LogLevel.Error,
-        Message = "Attempted to dispatch event with invalid handler ID")]
-    public static partial void LogInvalidHandlerId(
-        this ILogger logger);
-
-    [LoggerMessage(
-        EventId = 15,
-        Level = LogLevel.Error,
-        Message = "Attempted to dispatch event with null eventArgs")]
-    public static partial void LogNullEventArgs(
-        this ILogger logger);
-
-    [LoggerMessage(
-        EventId = 16,
-        Level = LogLevel.Error,
-        Message = "Error dispatching event with handler ID {HandlerId}")]
-    public static partial void LogErrorDispatchingEvent(
-        this ILogger logger,
-        Exception ex,
-        ulong handlerId);
-
-    [LoggerMessage(
         EventId = 17,
         Level = LogLevel.Error,
         Message = "Error completing observer")]
