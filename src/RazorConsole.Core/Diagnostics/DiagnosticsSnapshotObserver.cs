@@ -190,8 +190,8 @@ internal sealed partial class DiagnosticsSnapshotObserver(
         _hasRenderedFrame |= snapshot.Root is not null;
         state!.PublishFrame(
             snapshot.Root,
-            snapshot.Layouts,
-            snapshot.LayoutParents,
+            layouts: null,
+            layoutParents: null,
             snapshot.Source,
             renderSequence,
             width,
