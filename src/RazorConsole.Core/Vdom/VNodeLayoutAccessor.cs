@@ -122,6 +122,22 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
     private Dictionary<string, string?> _parentByVNodeId = new(StringComparer.Ordinal);
     private Dictionary<string, List<string>> _hooksByVNodeId = new(StringComparer.Ordinal);
     private Dictionary<string, List<string>> _focusKeysByVNodeId = new(StringComparer.Ordinal);
+    private VNode? _root;
+
+    /// <summary>
+    /// The tree whose layout this reports (the tree on screen), or <see langword="null"/> when nothing is laid out.
+    /// Input is hit-tested against it, so a click lands on what the user sees even when a later render is not painted yet.
+    /// </summary>
+    internal VNode? Root
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _root;
+            }
+        }
+    }
 
     public bool TryGetLayoutByVNodeId(string vnodeId, out VNodeLayoutInfo layout)
     {
@@ -255,6 +271,7 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
         {
             lock (_sync)
             {
+                _root = null;
                 _layoutByVNodeId = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
                 _layoutByHookKey = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
                 _layoutByFocusKey = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
@@ -362,6 +379,7 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             _parentByVNodeId = nextParentByVNodeId;
             _hooksByVNodeId = nextHooksByVNodeId;
             _focusKeysByVNodeId = nextFocusKeysByVNodeId;
+            _root = root;
         }
     }
 

@@ -3,7 +3,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RazorConsole.Core.Controllers;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Rendering;
@@ -48,12 +47,13 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
             _currentView = initialView;
         }
 
+        _canvas.Refreshed += OnFrameRefreshed;
         _snapshotSubscription = renderer.Subscribe(this);
         _diffService = diffService ?? new VdomDiffService();
 
         if (initialView is not null)
         {
-            UpdateAnimations(initialView.AnimatedRenderables);
+            UpdateAnimations(initialView);
         }
     }
 
@@ -90,7 +90,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
             }
 
             _currentView = view;
-            UpdateAnimations(view.AnimatedRenderables);
+            UpdateAnimations(view);
             return updated;
         }
     }
@@ -195,7 +195,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
 
             _canvas.UpdateTarget(view.Source);
             _currentView = view;
-            UpdateAnimations(view.AnimatedRenderables);
+            UpdateAnimations(view);
         }
     }
 
@@ -265,6 +265,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         }
 
         _disposed = true;
+        _canvas.Refreshed -= OnFrameRefreshed;
         _animationTicker.Dispose();
         _terminalMonitor.OnResized -= HandleTerminalResize;
         if (_renderer.ScrollRegistry is { } scrollRegistry)
@@ -314,8 +315,34 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         }
     }
 
-    private void UpdateAnimations(IReadOnlyCollection<IAnimatedConsoleRenderable> animatedRenderables)
-        => _animationTicker.Update(animatedRenderables);
+    // A render's animated content is found when its tree is laid out, which happens when the frame loop paints it, so
+    // its animations start with its first frame (OnFrameRefreshed). Until then the current animations keep running.
+    private void UpdateAnimations(ConsoleViewResult view)
+    {
+        if (view.Source is VdomFrameSource source)
+        {
+            if (source.CurrentLayout is { } layout)
+            {
+                _animationTicker.Update(layout.AnimatedRenderables);
+            }
+
+            return;
+        }
+
+        _animationTicker.Update(view.AnimatedRenderables);
+    }
+
+    // On the frame loop, after a frame was presented.
+    private void OnFrameRefreshed()
+    {
+        lock (_sync)
+        {
+            if (!_disposed && _currentView is { } view)
+            {
+                UpdateAnimations(view);
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the interval the shared animation timer runs at, or <see langword="null"/> when no animation is on screen.
