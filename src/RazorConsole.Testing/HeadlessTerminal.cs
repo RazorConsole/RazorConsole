@@ -13,7 +13,6 @@ using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 using Spectre.Console;
-using PresentedFrame = RazorConsole.Core.Rendering.TerminalFrame;
 
 namespace RazorConsole.Testing;
 
@@ -52,13 +51,13 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     private readonly List<FrameWaiter> _waiters = [];
     private readonly AnsiOutputWriter? _ansiOutput;
     private readonly IAnsiConsole? _ansiConsole;
+    private readonly HeadlessBackend _backend;
     private IDisposable? _snapshotSubscription;
     private RazorConsole.Core.Layout.ScrollStateRegistry? _scrollRegistry;
     private IDisposable? _focusSubscription;
     private ConsoleLiveDisplayContext? _liveContext;
     private FocusManager.FocusSession? _focusSession;
     private Exception? _observerError;
-    private long _frameNumber;
     private long _capturedSequence = long.MinValue;
     private volatile bool _disposed;
 
@@ -96,6 +95,15 @@ public sealed class HeadlessTerminal : IAsyncDisposable
             _ansiConsole.Profile.Width = options.Width;
             _ansiConsole.Profile.Height = options.Height;
         }
+
+        // The app is laid out for the backend's size, and again after Resize.
+        _backend = new HeadlessBackend(
+            this,
+            new TerminalSize(options.Width, options.Height),
+            _ansiConsole is not null
+                ? new AnsiTerminal(new ConsoleLiveDisplayOptions { EnableMouseEvents = true }, _ansiConsole)
+                : null);
+        _terminalMonitor.Follow(_backend, trackResizes: true);
     }
 
     /// <summary>
@@ -338,7 +346,7 @@ public sealed class HeadlessTerminal : IAsyncDisposable
                     _ansiConsole.Profile.Width = width;
                     _ansiConsole.Profile.Height = height;
                 }
-                _terminalMonitor.Resize(width, height);
+                _backend.Resize(new TerminalSize(width, height));
                 return Task.CompletedTask;
             },
             cancellationToken);
@@ -551,11 +559,7 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         var view = ConsoleViewResult.FromSnapshot(renderSnapshot);
         _liveContext = new ConsoleLiveDisplayContext(
             new FramePresenter(
-                new HeadlessBackend(
-                    this,
-                    _ansiConsole is not null
-                        ? new AnsiTerminal(new ConsoleLiveDisplayOptions { EnableMouseEvents = true }, _ansiConsole)
-                        : null),
+                _backend,
                 _services.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>()),
             _renderer,
             _terminalMonitor,
@@ -691,9 +695,9 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     }
 
     // Called on the presenter's frame loop for every presented frame.
-    private void Record(PresentedFrame presented)
+    private void Record(TerminalFrame presented)
     {
-        if (presented.Source.Root is not { } root)
+        if (presented.Source is not { Root: { } root } source)
         {
             return;
         }
@@ -701,15 +705,15 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         // The presenter never goes back to an earlier render, but a frame is still never recorded over a later one.
         lock (_captureSync)
         {
-            if (presented.Source.RenderSequence < _capturedSequence)
+            if (source.RenderSequence < _capturedSequence)
             {
                 return;
             }
 
-            _capturedSequence = presented.Source.RenderSequence;
-            var layouts = CollectHookLayouts(root, presented.Source.Layouts);
+            _capturedSequence = source.RenderSequence;
+            var layouts = CollectHookLayouts(root, source.Layouts);
             var frame = new HeadlessTerminalFrame(
-                Interlocked.Increment(ref _frameNumber),
+                presented.Sequence,
                 DateTimeOffset.UtcNow,
                 presented.Canvas,
                 _terminalMonitor.Width,
@@ -845,11 +849,33 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     /// The terminal backend of a headless terminal: it records every presented frame, and writes it as ANSI too when
     /// <see cref="HeadlessTerminalOptions.CaptureAnsiOutput"/> is set.
     /// </summary>
-    private sealed class HeadlessBackend(HeadlessTerminal terminal, ITerminal? ansi) : ITerminal
+    private sealed class HeadlessBackend(HeadlessTerminal terminal, TerminalSize size, ITerminal? ansi) : ITerminal
     {
+        private TerminalSize _size = size;
+
+        public TerminalSize Size => _size;
+
+        public event Action<TerminalSize>? Resized;
+
         public bool KeepsLastFrameAfterDispose => ansi?.KeepsLastFrameAfterDispose ?? true;
 
-        public async ValueTask PresentAsync(PresentedFrame frame, CancellationToken cancellationToken = default)
+        /// <summary>None: tests send input to the app through the input router.</summary>
+        public ITerminalInput Input => ITerminalInput.None;
+
+        public ITerminalActions Actions => terminal._services.GetRequiredService<ITerminalActions>();
+
+        public void Resize(TerminalSize size)
+        {
+            if (_size == size)
+            {
+                return;
+            }
+
+            _size = size;
+            Resized?.Invoke(size);
+        }
+
+        public async ValueTask PresentAsync(TerminalFrame frame, CancellationToken cancellationToken = default)
         {
             try
             {

@@ -1,42 +1,144 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using System.Text;
 using RazorConsole.Core.Layout;
 
 namespace RazorConsole.Core.Rendering;
 
 /// <summary>
-/// One painted frame: the full grid of terminal cells the frame loop presents.
+/// One screen of terminal cells: what a terminal backend is asked to show (<see cref="ITerminal.PresentAsync"/>), and
+/// what tests read back from a terminal.
 /// </summary>
 /// <remarks>
-/// The frame loop paints a new frame for every frame it writes, so a frame is never changed after it was painted.
+/// A frame never changes after it was created, so a backend may keep it, for example to write only the cells that
+/// changed in the next frame. Frames are created by RazorConsole: the frame loop for every frame it presents, and
+/// <c>RazorConsole.Testing</c> for the screens it captures.
 /// </remarks>
-internal sealed class TerminalFrame
+public class TerminalFrame
 {
-    public TerminalFrame(long sequence, FrameSource source, TerminalCanvas canvas)
+    private readonly TerminalCanvas _canvas;
+
+    internal TerminalFrame(long sequence, FrameSource? source, TerminalCanvas canvas)
     {
         Sequence = sequence;
-        Source = source ?? throw new ArgumentNullException(nameof(source));
-        Canvas = canvas ?? throw new ArgumentNullException(nameof(canvas));
+        Source = source;
+        _canvas = canvas ?? throw new ArgumentNullException(nameof(canvas));
     }
 
     /// <summary>
-    /// The frame request this frame serves. It grows with every frame, and skips the requests that were merged into
-    /// a later frame.
+    /// The number of this frame. It grows with every frame of the same terminal, and may skip numbers: frame requests
+    /// that were merged into a later frame are never presented.
     /// </summary>
     public long Sequence { get; }
 
-    public int Width => Canvas.Width;
+    /// <summary>The width of the frame in cells.</summary>
+    public int Width => _canvas.Width;
 
-    public int Height => Canvas.Height;
+    /// <summary>The height of the frame in cells.</summary>
+    public int Height => _canvas.Height;
 
-    public TerminalCell this[int x, int y] => Canvas[x, y];
+    /// <summary>The cell at the zero-based column <paramref name="x"/> and row <paramref name="y"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The cell is outside the frame.</exception>
+    public TerminalCell this[int x, int y] => _canvas[x, y];
+
+    /// <summary>The plain text of the frame, one line per row separated by <c>\n</c>.</summary>
+    public string ScreenText
+    {
+        get
+        {
+            var builder = new StringBuilder();
+            for (var y = 0; y < Height; y++)
+            {
+                if (y > 0)
+                {
+                    builder.Append('\n');
+                }
+
+                AppendLine(builder, y);
+            }
+
+            return builder.ToString();
+        }
+    }
+
+    /// <summary>Whether the frame's text contains <paramref name="text"/> (ordinal comparison).</summary>
+    public bool ContainsText(string text) => ScreenText.Contains(text, StringComparison.Ordinal);
+
+    /// <summary>Whether this frame has the same size and cells as <paramref name="other"/>.</summary>
+    public bool HasSameCells(TerminalFrame other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (Width != other.Width || Height != other.Height)
+        {
+            return false;
+        }
+
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                if (_canvas[x, y] != other._canvas[x, y])
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The plain text of the zero-based <paramref name="row"/>.</summary>
+    public string GetLine(int row)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(row);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, Height);
+        var builder = new StringBuilder();
+        AppendLine(builder, row);
+        return builder.ToString();
+    }
+
+    /// <summary>Formats the frame for failure messages: a header and the lines of the frame.</summary>
+    public virtual string ToDiagnosticString()
+    {
+        var builder = new StringBuilder();
+        builder.Append("Frame ").Append(Sequence)
+            .Append(" (").Append(Width).Append('x').Append(Height).Append(')');
+        AppendHeaderDetails(builder);
+        builder.AppendLine();
+        for (var y = 0; y < Height; y++)
+        {
+            builder.Append(GetLine(y).TrimEnd()).AppendLine();
+        }
+
+        AppendFooterDetails(builder);
+        return builder.ToString().TrimEnd();
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => ToDiagnosticString();
 
     /// <summary>
-    /// The source this frame was painted from, with the render it belongs to. Repaints of the same source (animations,
-    /// scrolling) share it.
+    /// The source this frame was painted from, with the render it belongs to, or <see langword="null"/> for a frame
+    /// that was not painted (a captured screen). Repaints of the same source (animations, scrolling) share it.
     /// </summary>
-    internal FrameSource Source { get; }
+    internal FrameSource? Source { get; }
 
-    /// <summary>The painted cells.</summary>
-    internal TerminalCanvas Canvas { get; }
+    /// <summary>The cells.</summary>
+    internal TerminalCanvas Canvas => _canvas;
+
+    private protected virtual void AppendHeaderDetails(StringBuilder builder)
+    {
+    }
+
+    private protected virtual void AppendFooterDetails(StringBuilder builder)
+    {
+    }
+
+    private void AppendLine(StringBuilder builder, int row)
+    {
+        for (var x = 0; x < Width; x++)
+        {
+            builder.Append(_canvas[x, row].Text);
+        }
+    }
 }

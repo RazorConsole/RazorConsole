@@ -40,6 +40,11 @@ export const docTopicIds = [
         filePath: "website/src/docs/custom-translators.md",
     },
     {
+        id: "terminal-backends",
+        title: "Terminal Backends",
+        filePath: "website/src/docs/terminal-backends.md",
+    },
+    {
         id: "zindex",
         title: "Absolute Positioning & Z-Index",
         filePath: "website/src/docs/zindex.md",

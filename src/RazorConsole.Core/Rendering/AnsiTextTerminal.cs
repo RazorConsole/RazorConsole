@@ -1,6 +1,7 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using System.Text;
+using RazorConsole.Core.Input;
 using Spectre.Console;
 
 namespace RazorConsole.Core.Rendering;
@@ -37,6 +38,16 @@ internal sealed class AnsiTextTerminal : ITerminal
 
     public bool KeepsLastFrameAfterDispose => _ansi.KeepsLastFrameAfterDispose;
 
+    public TerminalSize Size => _ansi.Size;
+
+    /// <summary>Raised by <see cref="Resize"/> with a new size.</summary>
+    public event Action<TerminalSize>? Resized;
+
+    /// <summary>None: the host sends its input to the app itself.</summary>
+    public ITerminalInput Input => ITerminalInput.None;
+
+    public ITerminalActions Actions => _ansi.Actions;
+
     public async ValueTask PresentAsync(TerminalFrame frame, CancellationToken cancellationToken = default)
     {
         await _ansi.PresentAsync(frame, cancellationToken).ConfigureAwait(false);
@@ -51,8 +62,14 @@ internal sealed class AnsiTextTerminal : ITerminal
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        if (_console.Profile.Width == width && _console.Profile.Height == height)
+        {
+            return;
+        }
+
         _console.Profile.Width = width;
         _console.Profile.Height = height;
+        Resized?.Invoke(new TerminalSize(width, height));
     }
 
     /// <summary>

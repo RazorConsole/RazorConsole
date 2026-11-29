@@ -7,6 +7,7 @@ using RazorConsole.Cli.Operations;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Input;
+using RazorConsole.Core.Rendering;
 using RazorConsole.Testing;
 using RazorConsole.Testing.Vt;
 
@@ -390,7 +391,7 @@ internal sealed class PtySession : HostSession
     {
         var frame = _terminal.CurrentFrame;
         NoteFirstFrame(frame);
-        return Task.FromResult(new ScreenSnapshot(Lines(frame), frame.FrameNumber));
+        return Task.FromResult(new ScreenSnapshot(Lines(frame), frame.Sequence));
     }
 
     protected override Task<(int Width, int Height)> ScreenSizeAsync(CancellationToken cancellationToken)
@@ -403,7 +404,7 @@ internal sealed class PtySession : HostSession
         var result = new List<FrameInfo>(count);
         for (var i = frames.Count - count; i < frames.Count; i++)
         {
-            result.Add(new FrameInfo(frames[i].FrameNumber, frames[i].ObservedAt, Lines(frames[i])));
+            result.Add(new FrameInfo(frames[i].Sequence, frames[i].ObservedAt, Lines(frames[i])));
         }
 
         return new FramesResult(result);
@@ -423,7 +424,7 @@ internal sealed class PtySession : HostSession
         var after = to is { } toNumber ? FindFrame(frames, toNumber) : frames[^1];
         var before = from is { } fromNumber
             ? FindFrame(frames, fromNumber)
-            : frames.LastOrDefault(frame => frame.FrameNumber < after.FrameNumber) ?? after;
+            : frames.LastOrDefault(frame => frame.Sequence < after.Sequence) ?? after;
 
         var beforeLines = Lines(before);
         var afterLines = Lines(after);
@@ -438,7 +439,7 @@ internal sealed class PtySession : HostSession
             }
         }
 
-        return new DiffResult(before.FrameNumber, after.FrameNumber, changes);
+        return new DiffResult(before.Sequence, after.Sequence, changes);
     }
 
     public OutputResult Output(long? since, int? maxBytes)
@@ -499,7 +500,7 @@ internal sealed class PtySession : HostSession
             MouseTrackingNames(frame.MouseTracking),
             frame.BracketedPaste,
             lines,
-            frame.FrameNumber,
+            frame.Sequence,
             parameters.Region is null ? null : region,
             cells,
             parameters.IncludeAnsi ? AnsiScreenWriter.Write(frame, region.X, region.Y, region.Width, region.Height) : null);
@@ -524,9 +525,9 @@ internal sealed class PtySession : HostSession
     }
 
     private static PtyTerminalFrame FindFrame(IReadOnlyList<PtyTerminalFrame> frames, long number)
-        => frames.FirstOrDefault(frame => frame.FrameNumber == number)
+        => frames.FirstOrDefault(frame => frame.Sequence == number)
             ?? throw InvalidParams(
-                $"Frame {number} is not kept; frames {frames[0].FrameNumber} to {frames[^1].FrameNumber} are.");
+                $"Frame {number} is not kept; frames {frames[0].Sequence} to {frames[^1].Sequence} are.");
 
     private static IReadOnlyList<string> MouseTrackingNames(TerminalMouseTracking tracking)
     {
@@ -815,7 +816,7 @@ internal sealed class PtySession : HostSession
         var limit = timeout ?? TimeSpan.FromMilliseconds(Spec.TimeoutMs);
         try
         {
-            await _terminal.WaitUntilAsync(static frame => frame.FrameNumber > 0, limit, "the first frame", cancellationToken).ConfigureAwait(false);
+            await _terminal.WaitUntilAsync(static frame => frame.Sequence > 0, limit, "the first frame", cancellationToken).ConfigureAwait(false);
             NoteFirstFrame(_terminal.CurrentFrame);
         }
         catch (TerminalTimeoutException)
@@ -866,7 +867,7 @@ internal sealed class PtySession : HostSession
 
     private void NoteFirstFrame(TerminalFrame frame)
     {
-        if (frame.FrameNumber > 0 && Interlocked.Read(ref _firstFrameAt) == 0)
+        if (frame.Sequence > 0 && Interlocked.Read(ref _firstFrameAt) == 0)
         {
             Interlocked.CompareExchange(ref _firstFrameAt, _time.GetTimestamp(), 0);
         }
