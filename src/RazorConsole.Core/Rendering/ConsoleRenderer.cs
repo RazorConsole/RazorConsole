@@ -891,6 +891,33 @@ internal sealed class ConsoleRenderer(
     }
 
     /// <summary>
+    /// Dispatches an event to the handler that <paramref name="resolveHandlerId"/> picks from the root of the current
+    /// render, without waiting for the handler to finish. Both run in one dispatcher work item, so no render can replace
+    /// the id in between: the renderer records a render's snapshot in the same batch in which Blazor retires the ids
+    /// it replaced. Callers that hold an older snapshot (focus targets, a frame on screen) name the node, not the id.
+    /// </summary>
+    /// <returns>
+    /// A task that completes once the handler's synchronous part has run, with <see langword="false"/> when
+    /// <paramref name="resolveHandlerId"/> found no handler (the node is gone, or no longer handles the event).
+    /// </returns>
+    internal Task<bool> DispatchEventAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
+    {
+        ArgumentNullException.ThrowIfNull(resolveHandlerId);
+        ArgumentNullException.ThrowIfNull(eventArgs);
+
+        return Dispatcher.InvokeAsync(() =>
+        {
+            if (resolveHandlerId(_lastSnapshot.Root) is not { } handlerId || handlerId == 0)
+            {
+                return false;
+            }
+
+            ObserveCompletion(base.DispatchEventAsync(handlerId, default, eventArgs));
+            return true;
+        });
+    }
+
+    /// <summary>
     /// Dispatches an event on the renderer's dispatcher without waiting for the handler to finish.
     /// The returned task completes once the handler's synchronous part (and any render it queued) has run.
     /// It faults only when the handler id is unknown (<see cref="ArgumentException"/> with

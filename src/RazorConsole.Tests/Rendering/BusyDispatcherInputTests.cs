@@ -144,7 +144,7 @@ public sealed class BusyDispatcherInputTests
 
     private sealed class NoopDispatcher : IKeyboardEventDispatcher
     {
-        public Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 
     private sealed class NoopCanvas : ConsoleLiveDisplayContext.ILiveDisplayCanvas

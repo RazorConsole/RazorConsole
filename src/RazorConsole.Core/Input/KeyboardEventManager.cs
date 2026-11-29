@@ -22,14 +22,19 @@ internal sealed class TerminalKeyboardEventArgs : KeyboardEventArgs
 
 internal interface IKeyboardEventDispatcher
 {
-    Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken);
+    /// <summary>
+    /// Dispatches to the handler that <paramref name="resolveHandlerId"/> picks from the root of the current render.
+    /// </summary>
+    /// <returns><see langword="false"/> when it picked none.</returns>
+    Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Sends input events to the renderer. Like Blazor's browser side, it never waits for a handler's
 /// <see cref="Task"/>: the returned task completes once the handler has started (its synchronous part ran
 /// on the renderer's dispatcher), so input keeps flowing while an <c>async</c> handler awaits.
-/// Events still reach the dispatcher one at a time, in arrival order.
+/// Events still reach the dispatcher one at a time, in arrival order. The handler id is resolved there, from the
+/// current render, so an input never reaches a handler a newer render replaced.
 /// </summary>
 internal sealed class RendererKeyboardEventDispatcher : IKeyboardEventDispatcher, IFocusEventDispatcher
 {
@@ -40,30 +45,22 @@ internal sealed class RendererKeyboardEventDispatcher : IKeyboardEventDispatcher
         _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
     }
 
-    public Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken)
+    public Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
     {
-        if (handlerId == 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(handlerId));
-        }
-
-        if (eventArgs is null)
-        {
-            throw new ArgumentNullException(nameof(eventArgs));
-        }
-
+        ArgumentNullException.ThrowIfNull(resolveHandlerId);
+        ArgumentNullException.ThrowIfNull(eventArgs);
         cancellationToken.ThrowIfCancellationRequested();
 
         // On the dispatcher (e.g. FocusAsync from OnAfterRenderAsync) a render batch may be in progress, and Blazor would apply its diffs again in a nested batch.
         return _renderer.Dispatcher.CheckAccess()
-            ? DispatchAfterCurrentWorkAsync(handlerId, eventArgs)
-            : _renderer.DispatchEventAsync(handlerId, eventArgs);
+            ? DispatchAfterCurrentWorkAsync(resolveHandlerId, eventArgs)
+            : _renderer.DispatchEventAsync(resolveHandlerId, eventArgs);
     }
 
-    private async Task DispatchAfterCurrentWorkAsync(ulong handlerId, EventArgs eventArgs)
+    private async Task<bool> DispatchAfterCurrentWorkAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
     {
         await Task.Yield();
-        await _renderer.DispatchEventAsync(handlerId, eventArgs).ConfigureAwait(false);
+        return await _renderer.DispatchEventAsync(resolveHandlerId, eventArgs).ConfigureAwait(false);
     }
 }
 
@@ -72,8 +69,6 @@ internal sealed class KeyboardEventManager
     private const int MaxPasteBatchSize = 1000;
 
     private readonly FocusManager _focusManager;
-    // A key must not be lost: wait longer than focus events do for the render that replaced its handler.
-    private static readonly TimeSpan StaleHandlerRetryTimeout = TimeSpan.FromSeconds(1);
     private readonly IKeyboardEventDispatcher _dispatcher;
     private readonly IConsoleInput _console;
     private readonly ILogger<KeyboardEventManager> _logger;
@@ -394,17 +389,13 @@ internal sealed class KeyboardEventManager
         }
     }
 
-    // The focused target can be a render behind the renderer; its handler ids then belong to a replaced render.
+    // The focused target can be renders behind the renderer, so its own handler ids may be replaced ones: the id is
+    // taken from the target's current render, on the dispatcher.
     private async Task DispatchAsync(FocusManager.FocusTarget target, VNodeEvent @event, EventArgs args, CancellationToken token)
     {
         try
         {
-            await _focusManager.DispatchToLatestRenderAsync(
-                target,
-                @event.Name,
-                handlerId => _dispatcher.DispatchAsync(handlerId, args, token),
-                StaleHandlerRetryTimeout,
-                token).ConfigureAwait(false);
+            await _dispatcher.DispatchAsync(root => FocusManager.FindHandlerId(root, target, @event.Name), args, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

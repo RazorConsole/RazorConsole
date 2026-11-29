@@ -258,7 +258,9 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
             args.ShiftKey = input.Modifiers.HasFlag(ConsoleModifiers.Shift);
             args.CtrlKey = input.Modifiers.HasFlag(ConsoleModifiers.Control);
             args.AltKey = input.Modifiers.HasFlag(ConsoleModifiers.Alt);
-            await dispatcher.DispatchAsync(handler.HandlerId, args, token).ConfigureAwait(false);
+            // The node is from a snapshot that a render may have replaced since; the current render has its live id.
+            var nodeId = node.ID;
+            await dispatcher.DispatchAsync(current => HandlerIdOf(current, nodeId, name), args, token).ConfigureAwait(false);
             prevented |= handler.Options.PreventDefault || HasFlag(node, "preventDefault", name);
             if (handler.Options.StopPropagation || HasFlag(node, "stopPropagation", name))
             {
@@ -331,4 +333,12 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
 
     private static IEnumerable<VNode> FindHandlerPath(VNode root, string? id, string name)
         => Path(root, id).Where(n => n.Events.Any(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+
+    // A node keeps its id across renders, so the current render's copy of it carries the live handler id.
+    private static ulong? HandlerIdOf(VNode? root, string nodeId, string name)
+    {
+        return root is not null && Path(root, nodeId) is [.., var node] && node.Events.TryGetEvent(name, out var handler)
+            ? handler.HandlerId
+            : null;
+    }
 }

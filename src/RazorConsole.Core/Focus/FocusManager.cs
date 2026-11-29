@@ -21,7 +21,6 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
     private bool _hasPendingFocusRetry;
     private ConsoleLiveDisplayContext? _context;
     private TaskCompletionSource _snapshotSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private static readonly TimeSpan StaleHandlerRetryTimeout = TimeSpan.FromMilliseconds(100);
     private CancellationTokenSource? _sessionCts;
 
     /// <summary>
@@ -380,54 +379,14 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
         await DispatchToLatestAsync(dispatcher, target, "onfocus", "focus", focused: true, token).ConfigureAwait(false);
     }
 
-    // A target that is gone (e.g. after navigation) is skipped, and so is an event that focus has
-    // since overtaken: a late "focus" would mark an element focused after focus moved on.
-    private async Task DispatchToLatestAsync(IFocusEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
-    {
-        try
-        {
-            await DispatchToLatestRenderAsync(
-                target,
-                eventName,
-                handlerId => IsCurrentFocus(target) == focused
-                    ? dispatcher.DispatchAsync(handlerId, new FocusEventArgs { Type = eventType }, token)
-                    : Task.CompletedTask,
-                StaleHandlerRetryTimeout,
-                token).ConfigureAwait(false);
-        }
-        catch (ArgumentException ex) when (ex.ParamName == "eventHandlerId")
-        {
-            // Still stale after the next snapshot: the target is gone.
-        }
-    }
-
-    /// <summary>
-    /// Dispatches <paramref name="eventName"/> to the newest known render of <paramref name="target"/>.
-    /// A target captured from one snapshot may have re-rendered since, which replaces its handler ids:
-    /// on a stale id, waits for the next snapshot (at most <paramref name="staleRetryTimeout"/>) and retries once.
-    /// </summary>
-    /// <returns><see langword="false"/> when the target has no handler for the event.</returns>
-    internal async Task<bool> DispatchToLatestRenderAsync(FocusTarget target, string eventName, Func<ulong, Task> dispatch, TimeSpan staleRetryTimeout, CancellationToken token)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            var nextSnapshot = Volatile.Read(ref _snapshotSignal).Task;
-            if (!LatestRender(target).Events.TryGetEvent(eventName, out var nodeEvent))
-            {
-                return false;
-            }
-
-            try
-            {
-                await dispatch(nodeEvent.HandlerId).ConfigureAwait(false);
-                return true;
-            }
-            catch (ArgumentException ex) when (ex.ParamName == "eventHandlerId" && attempt == 0)
-            {
-                await Task.WhenAny(nextSnapshot, Task.Delay(staleRetryTimeout, token)).ConfigureAwait(false);
-            }
-        }
-    }
+    // Goes to the target's current render, which can be newer than the snapshot it was taken from. A target that is
+    // gone (e.g. after navigation) is skipped, and so is an event that focus has since overtaken: a late "focus" would
+    // mark an element focused after focus moved on.
+    private Task DispatchToLatestAsync(IFocusEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
+        => dispatcher.DispatchAsync(
+            root => IsCurrentFocus(target) == focused ? FindHandlerId(root, target, eventName) : null,
+            new FocusEventArgs { Type = eventType },
+            token);
 
     private bool IsCurrentFocus(FocusTarget target)
     {
@@ -437,16 +396,27 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
         }
     }
 
-    private FocusTarget LatestRender(FocusTarget target)
+    /// <summary>
+    /// Finds <paramref name="target"/>'s handler for <paramref name="eventName"/> in a render rooted at
+    /// <paramref name="root"/>, matching the target by its key and its component instance (data-focus-key).
+    /// </summary>
+    /// <returns><see langword="null"/> when that render has no such target, or the target no such handler.</returns>
+    internal static ulong? FindHandlerId(VNode? root, FocusTarget target, string eventName)
     {
-        target.Attributes.TryGetValue("data-focus-key", out var focusKey);
-        lock (_sync)
+        if (root is null)
         {
-            return _focusTargets.FirstOrDefault(t =>
-                string.Equals(t.Key, target.Key, StringComparison.Ordinal)
-                && string.Equals(t.Attributes.GetValueOrDefault("data-focus-key"), focusKey, StringComparison.Ordinal))
-                ?? target;
+            return null;
         }
+
+        target.Attributes.TryGetValue("data-focus-key", out var focusKey);
+        var targets = new List<FocusTarget>();
+        var sequence = 0;
+        CollectRecursive(root, [0], targets, ref sequence);
+        var render = targets.FirstOrDefault(t =>
+            string.Equals(t.Key, target.Key, StringComparison.Ordinal)
+            && string.Equals(t.Attributes.GetValueOrDefault("data-focus-key"), focusKey, StringComparison.Ordinal));
+
+        return render is not null && render.Events.TryGetEvent(eventName, out var nodeEvent) ? nodeEvent.HandlerId : null;
     }
 
     private void ResetState_NoLock()
