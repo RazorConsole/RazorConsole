@@ -102,6 +102,8 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
             _initialRows,
             text => SnapshotRendered?.Invoke(text),
             () => _disposed);
+        // The app is laid out for the terminal's size, and again after the page resizes it.
+        terminalMonitor.Follow(_terminal, trackResizes: true);
         _canvas = new FramePresenter(
             _terminal,
             _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>());
@@ -224,9 +226,8 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
             return;
         }
 
-        // The terminal lays out its ANSI for the new size; the monitor lays the app out again.
+        // The terminal lays its ANSI out for the new size and reports it; the monitor follows and lays the app out again.
         _terminal.Resize(cols, rows);
-        _terminalMonitor?.Resize(cols, rows);
 
         // Trigger a refresh to re-render with the new dimensions
         _canvas.Refresh();

@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RazorConsole.Core.Controllers;
@@ -71,6 +72,20 @@ public static class HostBuilderExtension
         services.AddRazorConsoleServices();
         services.AddHostedService<ComponentService<TComponent>>();
 
+        // The console backend. An app replaces it by registering its own ITerminal after UseRazorConsole; components
+        // get the actions of whichever terminal is registered.
+        services.TryAddSingleton<ITerminal>(sp =>
+        {
+            var options = sp.GetRequiredService<ConsoleAppOptions>();
+            return new AnsiTerminal(
+                options.ConsoleLiveDisplayOptions,
+                AnsiConsole.Console,
+                sp.GetRequiredService<ConsoleTerminalInput>(),
+                new TerminalActions(),
+                watchResizes: true);
+        });
+        services.AddSingleton<ITerminalActions>(sp => sp.GetRequiredService<ITerminal>().Actions);
+
         // clear all log providers because it would interfere with console rendering
         services.AddLogging(loggingBuilder =>
         {
@@ -87,7 +102,7 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
     ConsoleRenderer consoleRenderer,
     FocusManager focusManager,
     InputRouter inputRouter,
-    ConsoleTerminalInput consoleInput,
+    ITerminal terminal,
     TerminalMonitor terminalMonitor,
     ILoggerFactory loggerFactory,
     IEnumerable<ITerminalFrameObserver>? frameObservers = null) : BackgroundService where TComponent : IComponent
@@ -120,6 +135,8 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
+        // The app is laid out for the terminal's size, and again after each resize when resizing is enabled.
+        terminalMonitor.Follow(terminal, options.EnableTerminalResizing);
         var initialView = await RenderComponentInternalAsync(token).ConfigureAwait(false);
 
         if (options.AutoClearConsole)
@@ -131,7 +148,7 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
         // buffer and turns mouse mode off, so a late frame cannot land on the main screen.
         await using var liveContext = new ConsoleLiveDisplayContext(
             new FramePresenter(
-                new AnsiTerminal(options.ConsoleLiveDisplayOptions, AnsiConsole.Console),
+                terminal,
                 loggerFactory.CreateLogger<FramePresenter>(),
                 frameObservers),
             consoleRenderer,
@@ -140,11 +157,7 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
         using var _ = consoleRenderer.Subscribe(focusManager);
         using var focusSession = focusManager.BeginSession(liveContext, initialView, token);
         await focusSession.InitializationTask.ConfigureAwait(false);
-        var inputTask = inputRouter.RunAsync(consoleInput, token);
-        if (options.EnableTerminalResizing)
-        {
-            terminalMonitor.Start(token);
-        }
+        var inputTask = inputRouter.RunAsync(terminal.Input, token);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
     }

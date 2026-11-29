@@ -30,6 +30,14 @@ public sealed class TerminalCanvas
         Clear();
     }
 
+    // A canvas over cells someone else filled (a parsed screen, a copy); it takes the array over.
+    internal TerminalCanvas(TerminalCell[,] cells)
+    {
+        _cells = cells ?? throw new ArgumentNullException(nameof(cells));
+        Height = cells.GetLength(0);
+        Width = cells.GetLength(1);
+    }
+
     public int Width { get; }
 
     public int Height { get; }

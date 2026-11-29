@@ -109,8 +109,11 @@ The predicate is checked against each frame as it is captured, so the wait succe
 A frame (`CurrentFrame`, or the last 50 distinct frames in `Frames`) is immutable:
 
 - `ScreenText`, `GetLine(row)` and `ContainsText(text)` give the plain text;
-- `frame[x, y]` gives a `TerminalCell` with its text and Spectre.Console `Style`;
-- `FocusKey` is the focused element.
+- `frame[x, y]` gives a `TerminalCell` with its text, its `CellStyle` and its link;
+- `FocusKey` is the focused element;
+- `Sequence` is the number of the frame the app presented, and `ObservedAt` the time it was captured.
+
+`HeadlessTerminalFrame` and `PtyTerminalFrame` derive from `TerminalFrame` in `RazorConsole.Core.Rendering`, the frame type terminal backends receive (see [Terminal Backends](/docs/terminal-backends/)). Import that namespace to use the base type.
 
 ### Layout
 

@@ -2,6 +2,7 @@
 
 using System.Text;
 using RazorConsole.Core.Layout;
+using RazorConsole.Core.Rendering;
 
 namespace RazorConsole.Testing;
 
@@ -11,7 +12,7 @@ namespace RazorConsole.Testing;
 public sealed class PtyTerminalFrame : TerminalFrame
 {
     internal PtyTerminalFrame(
-        long frameNumber,
+        long sequence,
         DateTimeOffset observedAt,
         TerminalCell[,] cells,
         int cursorX,
@@ -20,8 +21,9 @@ public sealed class PtyTerminalFrame : TerminalFrame
         TerminalScreenBuffer activeBuffer,
         TerminalMouseTracking mouseTracking,
         bool bracketedPaste)
-        : base(frameNumber, observedAt, cells)
+        : base(sequence, source: null, new TerminalCanvas(cells))
     {
+        ObservedAt = observedAt;
         CursorX = cursorX;
         CursorY = cursorY;
         CursorVisible = cursorVisible;
@@ -29,6 +31,11 @@ public sealed class PtyTerminalFrame : TerminalFrame
         MouseTracking = mouseTracking;
         BracketedPaste = bracketedPaste;
     }
+
+    /// <summary>
+    /// Gets the time at which the frame was captured.
+    /// </summary>
+    public DateTimeOffset ObservedAt { get; }
 
     /// <summary>
     /// Gets the zero-based cursor column.
