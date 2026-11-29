@@ -605,6 +605,7 @@ public class KeyboardEventManagerTests
             var context = new ConsoleLiveDisplayContext(canvas, renderer, terminalMonitor, view);
 
             var session = focusManager.BeginSession(context, view, CancellationToken.None);
+            dispatcher.RenderedRoot = view.VdomRoot;
             if (view.VdomRoot is not null)
             {
                 var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Renderable, view.AnimatedRenderables);
@@ -619,11 +620,24 @@ public class KeyboardEventManagerTests
         public void PushSnapshot(params FocusElementSpec[] elements)
         {
             var view = BuildView(elements);
+            Dispatcher.RenderedRoot = view.VdomRoot;
             if (view.VdomRoot is not null)
             {
                 ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
                     new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Renderable, view.AnimatedRenderables));
             }
+        }
+
+        /// <summary>The renderer renders, but FocusManager has not seen that render yet.</summary>
+        public void Render(params FocusElementSpec[] elements)
+            => Dispatcher.RenderedRoot = BuildView(elements).VdomRoot;
+
+        /// <summary>FocusManager catches up to a render the renderer has already moved past.</summary>
+        public void PushSnapshotOnly(params FocusElementSpec[] elements)
+        {
+            var view = BuildView(elements);
+            ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
+                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Renderable, view.AnimatedRenderables));
         }
 
         public ValueTask DisposeAsync()
@@ -709,15 +723,13 @@ public class KeyboardEventManagerTests
     }
 
     [Fact]
-    public async Task KeyDown_FocusedTargetRerendered_ReachesItsNewHandler()
+    public async Task KeyDown_FocusManagerBehindTheRender_ReachesTheNewHandler()
     {
         await using var harness = await KeyboardHarness.CreateAsync(
             new FocusElementSpec("list", events: new Dictionary<string, ulong> { ["onkeydown"] = 21 }));
 
-        // "list" re-rendered (new handler id) before FocusManager saw that snapshot.
-        harness.Dispatcher.StaleIds.Add(21);
-        harness.Dispatcher.OnStale = () => harness.PushSnapshot(
-            new FocusElementSpec("list", events: new Dictionary<string, ulong> { ["onkeydown"] = 31 }));
+        // "list" re-rendered (new handler id) before FocusManager saw that render.
+        harness.Render(new FocusElementSpec("list", events: new Dictionary<string, ulong> { ["onkeydown"] = 31 }));
 
         var escape = new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, shift: false, alt: false, control: false);
         await harness.Manager.HandleKeyAsync(escape, CancellationToken.None);
@@ -726,19 +738,41 @@ public class KeyboardEventManagerTests
     }
 
     [Fact]
-    public async Task Enter_FocusedButtonRerendered_ClicksItsNewHandler()
+    public async Task Enter_FocusManagerOnASnapshotThatPredatesTheButtonsRerender_ClicksTheNewHandler()
     {
         await using var harness = await KeyboardHarness.CreateAsync(
+            new FocusElementSpec("back", events: new Dictionary<string, ulong> { ["onclick"] = 40 }),
             new FocusElementSpec("ok", events: new Dictionary<string, ulong> { ["onclick"] = 41 }));
+        await harness.FocusManager.FocusAsync("ok", Xunit.TestContext.Current.CancellationToken);
 
-        harness.Dispatcher.StaleIds.Add(41);
-        harness.Dispatcher.OnStale = () => harness.PushSnapshot(
+        // Tab re-rendered "back" (focusout), then "ok" (focusin). FocusManager has caught up only to the first of
+        // those renders, which still carries the replaced id 41.
+        harness.Render(
+            new FocusElementSpec("back", events: new Dictionary<string, ulong> { ["onclick"] = 50 }),
             new FocusElementSpec("ok", events: new Dictionary<string, ulong> { ["onclick"] = 51 }));
+        harness.PushSnapshotOnly(
+            new FocusElementSpec("back", events: new Dictionary<string, ulong> { ["onclick"] = 50 }),
+            new FocusElementSpec("ok", events: new Dictionary<string, ulong> { ["onclick"] = 41 }));
 
         var enter = new ConsoleKeyInfo('\r', ConsoleKey.Enter, shift: false, alt: false, control: false);
         await harness.Manager.HandleKeyAsync(enter, CancellationToken.None);
 
         harness.Dispatcher.Events.Select(e => e.HandlerId).ShouldBe([51UL]);
+    }
+
+    [Fact]
+    public async Task Enter_FocusedButtonNoLongerRendered_IsNotDispatched()
+    {
+        await using var harness = await KeyboardHarness.CreateAsync(
+            new FocusElementSpec("ok", events: new Dictionary<string, ulong> { ["onclick"] = 41 }),
+            new FocusElementSpec("other"));
+
+        harness.Render(new FocusElementSpec("other"));
+
+        var enter = new ConsoleKeyInfo('\r', ConsoleKey.Enter, shift: false, alt: false, control: false);
+        await harness.Manager.HandleKeyAsync(enter, CancellationToken.None);
+
+        harness.Dispatcher.Events.ShouldBeEmpty();
     }
 
     private sealed class TestKeyboardEventDispatcher : IKeyboardEventDispatcher
@@ -750,23 +784,18 @@ public class KeyboardEventManagerTests
 
         public Func<ulong, Task>? OnDispatch { get; set; }
 
-        /// <summary>Handler ids of a replaced render: dispatching one fails as the renderer does.</summary>
-        public HashSet<ulong> StaleIds { get; } = [];
-
-        /// <summary>Runs once, on the first stale dispatch.</summary>
-        public Action? OnStale { get; set; }
+        /// <summary>The root of the renderer's current render: handler ids are resolved from it, as the renderer does.</summary>
+        public VNode? RenderedRoot { get; set; }
 
         public void Reset()
             => _events.Clear();
 
-        public Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken)
+        public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (StaleIds.Contains(handlerId))
+            if (resolveHandlerId(RenderedRoot) is not { } handlerId)
             {
-                OnStale?.Invoke();
-                OnStale = null;
-                throw new ArgumentException($"No handler {handlerId}.", "eventHandlerId");
+                return false;
             }
 
             _events.Add(new DispatchedEvent(handlerId, eventArgs));
@@ -775,7 +804,12 @@ public class KeyboardEventManagerTests
                 key.Handled = true;
             }
 
-            return OnDispatch?.Invoke(handlerId) ?? Task.CompletedTask;
+            if (OnDispatch is not null)
+            {
+                await OnDispatch(handlerId);
+            }
+
+            return true;
         }
     }
 

@@ -420,7 +420,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
         using var subscription = renderer.Subscribe(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
-        var dispatcher = new RecordingDispatcher();
+        var dispatcher = new RecordingDispatcher(renderer);
         var keyboard = new KeyboardEventManager(focus, dispatcher, IdleConsole());
         var service = await StartAsync(state, focus, keyboard: keyboard);
         StartInputLoop(keyboard);
@@ -465,7 +465,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var options = new ConsoleAppOptions();
         options.ConsoleLiveDisplayOptions.EnableMouseEvents = true;
-        var dispatcher = new RecordingDispatcher();
+        var dispatcher = new RecordingDispatcher(renderer);
         var mouse = new MouseEventManager(renderer, provider.GetRequiredService<VNodeLayoutAccessor>(), dispatcher, focus);
         var keyboard = new KeyboardEventManager(focus, dispatcher, IdleConsole(), mouse: mouse, options: options);
         var service = await StartAsync(state, focus, keyboard: keyboard, options: options);
@@ -490,7 +490,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
         using var subscription = renderer.Subscribe(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
-        var dispatcher = new RecordingDispatcher { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var dispatcher = new RecordingDispatcher(renderer) { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
         var keyboard = new KeyboardEventManager(focus, dispatcher, IdleConsole());
         var service = await StartAsync(state, focus, keyboard: keyboard);
         var client = await ConnectAsync(service, ct);
@@ -940,8 +940,8 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         public async ValueTask DisposeAsync() => await dispose();
     }
 
-    // Records dispatched events; with a gate, every dispatch waits for it.
-    private sealed class RecordingDispatcher : IKeyboardEventDispatcher
+    // Records dispatched events, resolving ids from the renderer's current render; with a gate, every dispatch waits for it.
+    private sealed class RecordingDispatcher(ConsoleRenderer renderer) : IKeyboardEventDispatcher
     {
         private readonly ConcurrentQueue<(ulong HandlerId, EventArgs Args)> _events = new();
 
@@ -949,13 +949,20 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
 
         public IReadOnlyCollection<(ulong HandlerId, EventArgs Args)> Events => _events;
 
-        public async Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken)
+        public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
         {
+            if (resolveHandlerId((await renderer.RefreshSnapshotAsync()).Root) is not { } handlerId)
+            {
+                return false;
+            }
+
             _events.Enqueue((handlerId, eventArgs));
             if (Gate is not null)
             {
                 await Gate.Task.WaitAsync(cancellationToken);
             }
+
+            return true;
         }
     }
 

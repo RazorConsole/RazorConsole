@@ -359,7 +359,7 @@ public sealed class ConsoleRendererTests
 
         // As FocusManager.FocusAsync does from OnAfterRenderAsync: the event is raised while the batch that inserted the span is still in progress.
         var dispatcher = new RendererKeyboardEventDispatcher(renderer);
-        component.AfterShow = () => dispatcher.DispatchAsync(onFocus, new FocusEventArgs { Type = "focus" }, CancellationToken.None);
+        component.AfterShow = () => dispatcher.DispatchAsync(_ => onFocus, new FocusEventArgs { Type = "focus" }, CancellationToken.None);
         await component.ShowAsync();
         await component.Dispatched;
 
@@ -367,6 +367,40 @@ public sealed class ConsoleRendererTests
         root.Children.Select(c => c.TagName).ShouldBe(["div", "span"]);
         root.Children[0].Children.Single().Text.ShouldBe("focused");
     }
+
+    [Fact]
+    public async Task DispatchByResolver_UsesTheIdOfTheCurrentRender_AfterARerenderReplacedIt()
+    {
+        using var renderer = TestHelpers.CreateTestRenderer();
+        var component = new PerRenderHandlerComponent();
+        var mounted = await renderer.MountComponentAsync(component, ParameterView.Empty, CancellationToken.None);
+        var taken = ClickId(mounted.Root);
+
+        // The handler captures a local, so each render gives it a new id and retires the old one,
+        // like @onclick="() => Pick(option)" inside a @foreach.
+        await component.RerenderAsync();
+        await Should.ThrowAsync<ArgumentException>(() => renderer.DispatchEventAsync(_ => taken, new MouseEventArgs()));
+
+        var dispatched = await renderer.DispatchEventAsync(root => ClickId(root), new MouseEventArgs());
+
+        dispatched.ShouldBeTrue();
+        component.ClickedInRender.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task DispatchByResolver_FindingNoHandler_DispatchesNothing()
+    {
+        using var renderer = TestHelpers.CreateTestRenderer();
+        var component = new PerRenderHandlerComponent();
+        await renderer.MountComponentAsync(component, ParameterView.Empty, CancellationToken.None);
+
+        (await renderer.DispatchEventAsync(_ => null, new MouseEventArgs())).ShouldBeFalse();
+
+        component.ClickedInRender.ShouldBe(0);
+    }
+
+    private static ulong ClickId(Core.Vdom.VNode? root)
+        => root.ShouldNotBeNull().Events.Single(e => e.Name == "onclick").HandlerId;
 
     private Core.Vdom.VNode? FindDiv(Core.Vdom.VNode? node)
     {
@@ -497,6 +531,24 @@ public sealed class ConsoleRendererTests
         }
     }
 #endif
+
+    private sealed class PerRenderHandlerComponent : ComponentBase
+    {
+        private int _render;
+
+        public int ClickedInRender { get; private set; }
+
+        public Task RerenderAsync() => InvokeAsync(StateHasChanged);
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var render = ++_render;
+            builder.OpenElement(0, "button");
+            builder.AddAttribute(1, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => ClickedInRender = render));
+            builder.AddContent(2, $"render {render}");
+            builder.CloseElement();
+        }
+    }
 
     private sealed class FocusAfterRenderComponent : ComponentBase
     {
