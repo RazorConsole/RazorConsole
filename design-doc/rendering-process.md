@@ -7,11 +7,13 @@ This document describes the rendering pipeline in RazorConsole, from Razor compo
 RazorConsole converts Razor components into console output in these stages:
 
 1. **Component Rendering**: Blazor renders Razor components into a `RenderBatch`.
-2. **VDOM Construction**: `ConsoleRenderer` applies the batch to a `VNode` tree.
-3. **Widget Translation**: `WidgetTranslationContext` translates the `VNode` tree into a `Widget` tree, running registered `IWidgetTranslator`s before the built-in translation.
-4. **Layout**: `LayoutEngine` measures and arranges the widgets within the terminal viewport and records the bounds of every node.
+2. **VDOM Construction**: `ConsoleRenderer` applies the batch to a `VNode` tree and publishes a `RenderSnapshot`: a copy of the tree, and a `VdomFrameSource` that lays it out when it is painted. Rendering stops here; nothing is laid out yet.
+3. **Widget Translation**: when the frame loop paints a frame, `FrameLayouter` translates the `VNode` tree into a `Widget` tree, running registered `IWidgetTranslator`s before the built-in translation.
+4. **Layout**: `LayoutEngine` measures and arranges the widgets within the terminal viewport and records the bounds of every node. The layout becomes what `IVNodeLayoutAccessor` reports, so input is hit-tested against the layout on screen.
 5. **Paint**: the laid-out widgets paint into a `TerminalCanvas` of terminal cells; absolute-positioned widgets paint last, in `z-index` order.
-6. **Console Output**: the live display writes the frame through Spectre.Console as ANSI escape sequences.
+6. **Console Output**: the terminal backend writes the frame; the console backend encodes it as ANSI escape sequences.
+
+The frame loop presents only the newest snapshot, so a render that a later one replaces before its frame is painted is never translated or laid out: an app that renders thousands of times a second is laid out once per frame. A repaint without a new render (an animation) paints the layout it has; a terminal resize or a scroll change lays the same tree out again at the next paint.
 
 Before 1.0 there was also a legacy pipeline that translated `VNode`s straight to Spectre.Console `IRenderable`s through `ITranslationMiddleware`. It could not report element bounds and was removed in 1.0.
 
@@ -31,20 +33,22 @@ sequenceDiagram
     Note over Component,Output: Initial render and every re-render
     Component->>Renderer: RenderBatch (UpdateDisplayAsync)
     Renderer->>VNode: Apply component edits
-    Renderer->>Translator: Translate(root)
-    Translator->>Translator: Custom IWidgetTranslators, then built-in translation
-    Translator-->>Renderer: Widget tree
-    Renderer->>Layout: Layout(widgets, viewport constraints)
-    Layout-->>Renderer: LayoutResult (bounds per node)
-    Renderer->>Renderer: Update layout accessors, create RenderSnapshot
+    Renderer->>Renderer: Copy the tree into a RenderSnapshot (VdomFrameSource)
     Renderer->>LiveDisplay: OnNext(snapshot)
     LiveDisplay->>LiveDisplay: Diff VNode trees
     alt Tree changed
-        LiveDisplay->>Canvas: Paint widgets into cells
-        Canvas->>Output: Write changed lines as ANSI
+        LiveDisplay->>Canvas: Request a frame of the snapshot's source
     else No change
         LiveDisplay->>LiveDisplay: Skip redraw
     end
+    Note over Translator,Output: Frame loop, newest snapshot only
+    Canvas->>Translator: Translate(root)
+    Translator->>Translator: Custom IWidgetTranslators, then built-in translation
+    Translator-->>Canvas: Widget tree
+    Canvas->>Layout: Layout(widgets, viewport constraints)
+    Layout-->>Canvas: LayoutResult (bounds per node), published to IVNodeLayoutAccessor
+    Canvas->>Canvas: Paint widgets into cells
+    Canvas->>Output: Write changed cells
 ```
 
 ## Component Lifecycle
@@ -64,15 +68,15 @@ stateDiagram-v2
         BuildRenderTree --> CreateRenderBatch
         CreateRenderBatch --> UpdateDisplayAsync
         UpdateDisplayAsync --> BuildVNodeTree
-        BuildVNodeTree --> TranslateToWidgets
-        TranslateToWidgets --> LayoutWidgets
-        LayoutWidgets --> CreateSnapshot
+        BuildVNodeTree --> CreateSnapshot
     }
 
     state Update {
         CreateSnapshot --> NotifyObservers
         NotifyObservers --> DiffVDOM
-        DiffVDOM --> PaintCells
+        DiffVDOM --> TranslateToWidgets
+        TranslateToWidgets --> LayoutWidgets
+        LayoutWidgets --> PaintCells
         PaintCells --> UpdateConsole
     }
 
@@ -160,7 +164,7 @@ Translators run for every node that becomes a widget, including children of buil
 
 `LayoutEngine.Layout` measures the widget tree against the viewport constraints, arranges every widget into a `LayoutRect`, and grows the document to fit absolute-positioned widgets. The resulting `LayoutResult` provides:
 
-- the layout box of every node, which feeds `IVNodeLayoutAccessor`, focus and mouse hit-testing, and the diagnostics endpoint;
+- the layout box of every node, which feeds `IVNodeLayoutAccessor`, mouse hit-testing, scrolling, and the diagnostics endpoint. `FrameLayouter` publishes it when a frame is painted, together with the tree it belongs to (`VNodeLayoutAccessor.Root`), and never replaces a newer render's layout with an older one. Mouse input is hit-tested against that tree and layout, the ones on screen; handlers are still resolved on the current render, where an element keeps its id. Animated content is found while translating, so a render's animations start with its first frame;
 - `ToFrameSource()`, a `FrameSource` that the render snapshot carries instead of a Spectre `IRenderable`. The frame loop in `FramePresenter` paints the current source into a `TerminalFrame` (a `TerminalCanvas` of cells) for every frame and presents it to an `ITerminal` backend, so animations and scrolling repaint the same source without a new render. `ITerminal` is public: besides `PresentAsync` it reports the terminal's `Size` and `Resized` (which `TerminalMonitor` follows, so layout uses the backend's size), provides the app's `Input` (read by `InputRouter`) and its `Actions` (resolved as `ITerminalActions`). `UseRazorConsole` registers `AnsiTerminal`; an app registers another `ITerminal` singleton after it to replace it (see `examples/CustomTerminal`). `AnsiTerminal`, the console backend, writes frames as ANSI through `AnsiFrameEncoder` and owns the alternate screen buffer and mouse mode, the console's input (`ConsoleTerminalInput`) and resize watching (`ConsoleResizeWatcher`). The encoder compares each frame with the one before cell by cell and writes only the changed span of each row, sets a style only when it changes (fitting colors to the terminal's color system), and writes OSC 8 hyperlinks when the terminal shows them. `AnsiTextTerminal` renders the same ANSI as text for hosts that are not a console; the browser host's `XTermTerminal` uses it to write each frame to the component's xterm.js terminal.
 
 `SpectreWidget` leaves render their Spectre.Console renderable at the width they were given and copy the resulting segments into the canvas cells, so Spectre-backed content takes part in layout like any other widget.

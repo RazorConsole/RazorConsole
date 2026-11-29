@@ -17,13 +17,17 @@ namespace RazorConsole.Core.Input;
 internal sealed class ScrollInputNavigator
 {
     private readonly ConsoleRenderer _renderer;
-    private readonly IVNodeLayoutAccessor _layouts;
+    private readonly VNodeLayoutAccessor _layouts;
     private readonly FocusManager _focus;
     private readonly ILogger<ScrollInputNavigator> _logger;
+    private readonly Lock _pendingSync = new();
+
+    // An element to scroll into view once it is laid out: it was rendered but its frame was not painted yet.
+    private string? _pendingNodeId;
 
     public ScrollInputNavigator(
         ConsoleRenderer renderer,
-        IVNodeLayoutAccessor layouts,
+        VNodeLayoutAccessor layouts,
         FocusManager focus,
         ILogger<ScrollInputNavigator>? logger = null)
     {
@@ -32,6 +36,7 @@ internal sealed class ScrollInputNavigator
         _focus = focus;
         _logger = logger ?? NullLogger<ScrollInputNavigator>.Instance;
         _focus.FocusChanged += OnFocusChanged;
+        _renderer.Layouter.LayoutApplied += OnLayoutApplied;
     }
 
     /// <summary>
@@ -39,10 +44,12 @@ internal sealed class ScrollInputNavigator
     /// The arrow keys only apply to a focused container itself, because inside it they belong to the focused control.
     /// </summary>
     /// <returns><see langword="true"/> when something scrolled.</returns>
-    public async Task<bool> TryScrollAsync(string focusedNodeId, ConsoleKey key)
+    public Task<bool> TryScrollAsync(string focusedNodeId, ConsoleKey key)
+        => Task.FromResult(TryScroll(focusedNodeId, key));
+
+    private bool TryScroll(string focusedNodeId, ConsoleKey key)
     {
-        if (_renderer.ScrollRegistry is not { } registry
-            || (await _renderer.RefreshSnapshotAsync().ConfigureAwait(false)).Root is not { } root)
+        if (_renderer.ScrollRegistry is not { } registry || _layouts.Root is not { } root)
         {
             return false;
         }
@@ -96,12 +103,20 @@ internal sealed class ScrollInputNavigator
     /// <returns><see langword="true"/> when the element exists.</returns>
     public async Task<bool> ScrollIntoViewAsync(string target)
     {
-        if ((await _renderer.RefreshSnapshotAsync().ConfigureAwait(false)).Root is not { } root || Find(root, target) is not { } node)
+        if (_layouts.Root is { } root && Find(root, target) is { } shown)
+        {
+            ScrollNodeIntoView(root, shown.ID);
+            return true;
+        }
+
+        // Rendered, but not on screen yet: it scrolls into view once its frame is laid out.
+        if ((await _renderer.RefreshSnapshotAsync().ConfigureAwait(false)).Root is not { } rendered
+            || Find(rendered, target) is not { } node)
         {
             return false;
         }
 
-        ScrollNodeIntoView(root, node.ID);
+        SetPending(node.ID);
         return true;
     }
 
@@ -147,15 +162,20 @@ internal sealed class ScrollInputNavigator
         _ = ScrollIntoViewOnDispatcherAsync(target.VNodeId);
     }
 
-    private async Task ScrollIntoViewOnDispatcherAsync(string nodeId)
+    // Once: an element whose layout is not on screen waits for the next layout, and is not waited for again after it.
+    private async Task ScrollIntoViewOnDispatcherAsync(string nodeId, bool waitForLayout = true)
     {
         try
         {
             await _renderer.Dispatcher.InvokeAsync(() =>
             {
-                if (_renderer.RefreshSnapshot().Root is { } root)
+                if (_layouts.Root is { } root && _layouts.TryGetLayoutByVNodeId(nodeId, out _))
                 {
                     ScrollNodeIntoView(root, nodeId);
+                }
+                else if (waitForLayout)
+                {
+                    SetPending(nodeId);
                 }
             }).ConfigureAwait(false);
         }
@@ -167,6 +187,30 @@ internal sealed class ScrollInputNavigator
         {
             // Nobody awaits this scroll, so report its failure here.
             _logger.LogErrorScrollingFocusIntoView(ex, nodeId);
+        }
+    }
+
+    private void SetPending(string nodeId)
+    {
+        lock (_pendingSync)
+        {
+            _pendingNodeId = nodeId;
+        }
+    }
+
+    // On the thread that laid out (the frame loop): the scroll itself runs on the dispatcher, like a focus change's.
+    private void OnLayoutApplied()
+    {
+        string? nodeId;
+        lock (_pendingSync)
+        {
+            nodeId = _pendingNodeId;
+            _pendingNodeId = null;
+        }
+
+        if (nodeId is not null)
+        {
+            _ = ScrollIntoViewOnDispatcherAsync(nodeId, waitForLayout: false);
         }
     }
 

@@ -107,8 +107,11 @@ internal sealed class DiagnosticsState
 /// </summary>
 /// <param name="Sequence">Increases by one per published frame, starting at 1.</param>
 /// <param name="Root">The rendered tree, or <see langword="null"/> when nothing is mounted.</param>
-/// <param name="Layouts">Layout per node, or <see langword="null"/> when nothing is mounted.</param>
-/// <param name="LayoutParents">Layout parent per node ID, when the pipeline provides it.</param>
+/// <param name="Layouts">
+/// Layout per node, or <see langword="null"/> when nothing is mounted. When not given, it comes from
+/// <see cref="Source"/>, which lays its tree out on first use if the display has not painted it.
+/// </param>
+/// <param name="LayoutParents">Layout parent per node ID, when the pipeline provides it; from <see cref="Source"/> when not given.</param>
 /// <param name="RenderSequence">
 /// The render snapshot sequence observers must have processed to match this frame, or 0 when there is nothing to wait for.
 /// Observers get snapshots asynchronously, so a frame can be published before the focus manager has seen it.
@@ -126,6 +129,21 @@ internal sealed record DiagnosticsFrame(
     int ViewportWidth = 0,
     int ViewportHeight = 0)
 {
+    private readonly IReadOnlyCollection<VNodeLayoutInfo>? _layouts = Layouts;
+    private readonly IReadOnlyDictionary<string, string?>? _layoutParents = LayoutParents;
+
+    public IReadOnlyCollection<VNodeLayoutInfo>? Layouts
+    {
+        get => _layouts ?? Source?.Layouts;
+        init => _layouts = value;
+    }
+
+    public IReadOnlyDictionary<string, string?>? LayoutParents
+    {
+        get => _layoutParents ?? Source?.LayoutParents;
+        init => _layoutParents = value;
+    }
+
     private readonly Lazy<TerminalCanvas?> _canvas = new(
         () => Source?.Paint(),
         LazyThreadSafetyMode.ExecutionAndPublication);
