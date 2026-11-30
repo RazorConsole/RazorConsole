@@ -97,6 +97,22 @@ public sealed class AnsiTextTerminalTests
         texts[0].ShouldNotContain(RM(DECALTSCR));
     }
 
+    [Fact]
+    public async Task Size_IsTheHostsSize_AndResizeReportsOnlyAChange()
+    {
+        // The browser host has no console: the size must come from the host, never from the process's console.
+        await using var terminal = new AnsiTextTerminal(new ConsoleLiveDisplayOptions(), 20, 4, _ => { });
+        var reported = new List<TerminalSize>();
+        terminal.Resized += reported.Add;
+
+        terminal.Size.ShouldBe(new TerminalSize(20, 4));
+        terminal.Resize(20, 4);
+        terminal.Resize(30, 6);
+
+        terminal.Size.ShouldBe(new TerminalSize(30, 6));
+        reported.ShouldBe([new TerminalSize(30, 6)]);
+    }
+
     private static TerminalFrame Frame(string text)
     {
         var source = TestFrames.Of(new Text(text));

@@ -21,6 +21,10 @@ internal sealed class AnsiTextTerminal : ITerminal
     private readonly AnsiTerminal _ansi;
     private readonly Action<string> _write;
 
+    // Kept here, not read back from the console profile: a profile whose size was never set asks the process's console,
+    // and in the browser that throws PlatformNotSupportedException.
+    private TerminalSize _size;
+
     public AnsiTextTerminal(ConsoleLiveDisplayOptions options, int width, int height, Action<string> write)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -32,13 +36,15 @@ internal sealed class AnsiTextTerminal : ITerminal
             Out = new AnsiConsoleOutput(new StringWriter(_buffer)),
         });
         _console.Profile.Capabilities.Unicode = true;
-        Resize(width, height);
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        SetProfileSize(width, height);
         _ansi = new AnsiTerminal(options, _console);
     }
 
     public bool KeepsLastFrameAfterDispose => _ansi.KeepsLastFrameAfterDispose;
 
-    public TerminalSize Size => _ansi.Size;
+    public TerminalSize Size => _size;
 
     /// <summary>Raised by <see cref="Resize"/> with a new size.</summary>
     public event Action<TerminalSize>? Resized;
@@ -62,14 +68,20 @@ internal sealed class AnsiTextTerminal : ITerminal
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
-        if (_console.Profile.Width == width && _console.Profile.Height == height)
+        if (_size == new TerminalSize(width, height))
         {
             return;
         }
 
+        SetProfileSize(width, height);
+        Resized?.Invoke(_size);
+    }
+
+    private void SetProfileSize(int width, int height)
+    {
         _console.Profile.Width = width;
         _console.Profile.Height = height;
-        Resized?.Invoke(new TerminalSize(width, height));
+        _size = new TerminalSize(width, height);
     }
 
     /// <summary>
