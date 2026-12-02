@@ -275,6 +275,9 @@ public sealed class CliCommandLineTests
         Parse("screen", "--format", "json", "--region", "0,1,40,10").Request
             .ShouldBe(new ScreenRequest(ScreenFormat.Json, new DiagnosticsRegion(0, 1, 40, 10)));
         Parse("screen", "--format", "ansi").Request.ShouldBe(new ScreenRequest(ScreenFormat.Ansi, null));
+        Parse("screen", "--format", "svg").Request.ShouldBe(new ScreenRequest(ScreenFormat.Svg, null));
+        Parse("screen", "--format", "svg", "-o", "out.svg", "--region", "0,1,40,10").Request
+            .ShouldBe(new ScreenRequest(ScreenFormat.Svg, new DiagnosticsRegion(0, 1, 40, 10), "out.svg"));
         Parse("frames").Request.ShouldBe(new FramesRequest(1));
         Parse("frames", "--last", "50").Request.ShouldBe(new FramesRequest(50));
         Parse("diff").Request.ShouldBe(new DiffRequest(null, null));
@@ -284,7 +287,9 @@ public sealed class CliCommandLineTests
     }
 
     [Theory]
-    [InlineData("screen", "--format", "svg")]
+    [InlineData("screen", "--format", "png")]
+    [InlineData("screen", "--output", "out.svg")]
+    [InlineData("screen", "--format", "json", "-o", "out.json")]
     [InlineData("screen", "--region", "0,0,0,1")]
     [InlineData("screen", "--region", "0,0,10")]
     [InlineData("frames", "--last", "0")]

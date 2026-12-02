@@ -38,6 +38,21 @@ public sealed class McpResultLimiterTests
     }
 
     [Fact]
+    public void Screenshot_KeepsASmallSvg_AndDropsATooLargeOneWhole()
+    {
+        using var document = JsonDocument.Parse("{\"format\":\"svg\"}");
+        var data = document.RootElement.Clone();
+
+        var small = McpResultLimiter.Apply(McpShape.Screenshot, Anything, CliResult.Success("s1", data, null) with { Attachment = new CliAttachment("image/svg+xml", null, "<svg/>") });
+        small.Attachment.ShouldNotBeNull();
+
+        var big = new string('x', McpResultLimiter.MaxResultCharacters);
+        var cut = McpResultLimiter.Apply(McpShape.Screenshot, Anything, CliResult.Success("s1", data, null) with { Attachment = new CliAttachment("image/svg+xml", null, big) });
+        cut.Attachment.ShouldBeNull();
+        cut.Data.ShouldNotBeNull().GetProperty("truncated")[0].GetProperty("field").GetString().ShouldBe("svg");
+    }
+
+    [Fact]
     public void Screenshot_CutsCellRowsFromTheBottom_AndSaysSo()
     {
         var cells = new JsonArray();

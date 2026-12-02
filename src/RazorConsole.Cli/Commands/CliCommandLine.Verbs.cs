@@ -262,25 +262,38 @@ internal sealed partial class CliCommandLine
     {
         var format = new Option<string>("--format")
         {
-            Description = "text, ansi (with colors) or json (with cells).",
+            Description = "text, ansi (with colors), json (with cells) or svg (an image).",
             DefaultValueFactory = _ => "text",
         };
-        format.AcceptOnlyFromAmong("text", "ansi", "json");
+        format.AcceptOnlyFromAmong("text", "ansi", "json", "svg");
+        var output = new Option<string?>("--output", "-o")
+        {
+            Description = "With --format svg: write the image to this file instead of printing it.",
+            HelpName = "file",
+        };
         var region = new Option<DiagnosticsRegion?>("--region")
         {
             Description = "Only this part of the screen.",
             HelpName = "x,y,w,h",
             CustomParser = ParseRegion,
         };
-        Add(_root, new Command("screen", "Show the screen.") { format, region }, context =>
-            new ScreenRequest(
-                context.Get(format) switch
-                {
-                    "ansi" => ScreenFormat.Ansi,
-                    "json" => ScreenFormat.Json,
-                    _ => ScreenFormat.Text,
-                },
-                context.Get(region)));
+        Add(_root, new Command("screen", "Show the screen.") { format, region, output }, context =>
+        {
+            var screenFormat = context.Get(format) switch
+            {
+                "ansi" => ScreenFormat.Ansi,
+                "json" => ScreenFormat.Json,
+                "svg" => ScreenFormat.Svg,
+                _ => ScreenFormat.Text,
+            };
+            var path = context.Get(output);
+            if (path is not null && screenFormat != ScreenFormat.Svg)
+            {
+                throw new CliUsageException("--output needs --format svg.");
+            }
+
+            return new ScreenRequest(screenFormat, context.Get(region), path);
+        });
 
         var last = IntOption("--last", 1, 1, FramesRequest.MaxFrames, "How many recent frames to show.");
         Add(_root, new Command("frames", "Show recent frames of a PTY session.") { last }, context =>

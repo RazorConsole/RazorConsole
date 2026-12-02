@@ -192,9 +192,17 @@ internal sealed class McpServerHost
         return CliResult.Failure(DiagnosticsErrorCodes.SessionNotFound, $"There is no session named '{name}'.", session: name);
     }
 
-    private static CallToolResult ToToolResult(CliResult result) => new()
+    private static CallToolResult ToToolResult(CliResult result)
     {
-        IsError = !result.Ok,
-        Content = [new TextContentBlock { Text = CliOutput.ToJson(result) }],
-    };
+        var content = new List<ContentBlock> { new TextContentBlock { Text = CliOutput.ToJson(result) } };
+        if (result.Attachment is { } attachment)
+        {
+            // An SVG is sent as text: a model reads its markup, and an image block takes raster formats.
+            content.Add(attachment.Bytes is { } bytes
+                ? ImageContentBlock.FromBytes(bytes, attachment.MimeType)
+                : new TextContentBlock { Text = attachment.Text ?? string.Empty });
+        }
+
+        return new CallToolResult { IsError = !result.Ok, Content = content };
+    }
 }

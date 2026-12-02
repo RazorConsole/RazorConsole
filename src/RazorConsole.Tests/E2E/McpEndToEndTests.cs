@@ -43,6 +43,14 @@ public sealed class McpEndToEndTests
         screen.GetProperty("lines").EnumerateArray().Select(static line => line.GetString()).ShouldContain(line => line!.Contains("App layer view", StringComparison.Ordinal));
         Ok(await Call(client, "screenshot", new { session, format = "json", region = "0,0,40,3" })).GetProperty("cells").GetArrayLength().ShouldBeGreaterThan(0);
 
+        // An SVG screenshot is the usual result plus the image as text.
+        var image = await Call(client, "screenshot", new { session, format = "svg" });
+        var meta = Ok(new CallToolResult { IsError = image.IsError, Content = [image.Content[0]] });
+        meta.GetProperty("format").GetString().ShouldBe("svg");
+        var svg = image.Content.OfType<TextContentBlock>().Last().Text;
+        svg.ShouldStartWith("<svg ");
+        svg.ShouldContain("App");
+
         var tree = await Call(client, "get_tree", new { session });
         Ok(tree);
         Text(tree).ShouldContain("\"hook\":\"save\"");

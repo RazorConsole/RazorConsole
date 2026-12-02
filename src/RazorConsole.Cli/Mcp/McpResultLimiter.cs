@@ -55,6 +55,14 @@ internal static class McpResultLimiter
                 FitArray(node, "cells", keepNewest: false, "cells", "Pass `region` (x,y,width,height) to read less of the screen.", marks);
                 FitArray(node, "lines", keepNewest: false, "lines", "Pass `region` (x,y,width,height) to read less of the screen.", marks);
                 FitString(node, "ansi", "ansi", "Pass `region` (x,y,width,height) to read less of the screen.", marks);
+
+                // A cut SVG is not a document any more: it is dropped whole, and the mark says so.
+                if (result.Attachment is { Text.Length: > MaxResultCharacters - MarkerAllowance } image)
+                {
+                    marks.Add(Mark("svg", 0, image.Text.Length, "The image is too large and was left out. Pass `region` (x,y,width,height) to draw less of the screen."));
+                    result = result with { Attachment = null };
+                }
+
                 break;
 
             case McpShape.Frames:

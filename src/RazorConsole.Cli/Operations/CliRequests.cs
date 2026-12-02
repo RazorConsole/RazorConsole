@@ -114,9 +114,13 @@ internal enum ScreenFormat
     Text,
     Ansi,
     Json,
+    Svg,
 }
 
-internal sealed record ScreenRequest(ScreenFormat Format, DiagnosticsRegion? Region) : CliRequest;
+/// <param name="Format">How the screen is returned.</param>
+/// <param name="Region">Only this part of the screen.</param>
+/// <param name="OutputPath">With <see cref="ScreenFormat.Svg"/>: the file to write instead of printing the image.</param>
+internal sealed record ScreenRequest(ScreenFormat Format, DiagnosticsRegion? Region, string? OutputPath = null) : CliRequest;
 
 internal sealed record FramesRequest(int Last) : CliRequest
 {
