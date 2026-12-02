@@ -301,6 +301,8 @@ internal sealed partial class CliCommandLine
             return new ScreenRequest(screenFormat, context.Get(region), path);
         });
 
+        AddRecordVerbs();
+
         var last = IntOption("--last", 1, 1, FramesRequest.MaxFrames, "How many recent frames to show.");
         Add(_root, new Command("frames", "Show recent frames of a PTY session.") { last }, context =>
             new FramesRequest(context.Get(last)));
@@ -418,6 +420,36 @@ internal sealed partial class CliCommandLine
         var hostRun = new Command("__host", "Run the session host in this process.") { idleTimeout };
         hostRun.Hidden = true;
         Add(_root, hostRun, context => new HostRunRequest(context.Get(idleTimeout) ?? HostRunRequest.DefaultIdleTimeout));
+    }
+
+    private void AddRecordVerbs()
+    {
+        static Option<string?> OutputOption() => new("--output", "-o")
+        {
+            Description = "The file to write. Defaults to the host's recordings directory.",
+            HelpName = "file",
+        };
+
+        var record = new Command("record", "Record the terminal as an asciinema file (asciicast v3).");
+        _root.Add(record);
+        Add(record, new Command("start", "Start recording from the screen as it is now."), static _ => new RecordRequest(RecordAction.Start));
+
+        var stopOutput = OutputOption();
+        Add(record, new Command("stop", "Stop recording and write the file.") { stopOutput }, context =>
+            new RecordRequest(RecordAction.Stop, null, context.Get(stopOutput) is { } path ? FullPath(path) : null));
+
+        var saveOutput = OutputOption();
+        var saveLast = OptionalDurationOption("--last", "How far back the recording starts, such as 30s or 2m, at most 10m. Defaults to 30s. It can start up to 2s earlier.");
+        Add(record, new Command("save", "Write the last stretch of the session as a recording, without having started one.") { saveLast, saveOutput }, context =>
+        {
+            var last = context.Get(saveLast);
+            if (last is { } value && (value <= TimeSpan.Zero || value > TimeSpan.FromMinutes(10)))
+            {
+                throw new CliUsageException("--last must be greater than 0 and at most 10m.");
+            }
+
+            return new RecordRequest(RecordAction.Save, last, context.Get(saveOutput) is { } path ? FullPath(path) : null);
+        });
     }
 
     private static Option<string?> ElementOption(string description)

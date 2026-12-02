@@ -123,6 +123,18 @@ internal enum ScreenFormat
 /// <param name="OutputPath">With an image format: the file to write instead of printing the image (a PNG needs it on the command line).</param>
 internal sealed record ScreenRequest(ScreenFormat Format, DiagnosticsRegion? Region, string? OutputPath = null) : CliRequest;
 
+internal enum RecordAction
+{
+    Start,
+    Stop,
+    Save,
+}
+
+/// <param name="Action">Start a recording, stop it, or save the last stretch of the session.</param>
+/// <param name="Last">For <see cref="RecordAction.Save"/>: how far back the recording starts.</param>
+/// <param name="OutputPath">The absolute file to write; without it the host chooses one.</param>
+internal sealed record RecordRequest(RecordAction Action, TimeSpan? Last = null, string? OutputPath = null) : CliRequest;
+
 internal sealed record FramesRequest(int Last) : CliRequest
 {
     /// <summary>

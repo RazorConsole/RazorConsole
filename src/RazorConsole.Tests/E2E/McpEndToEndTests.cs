@@ -3,6 +3,7 @@
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using RazorConsole.Testing.Vt;
 
 namespace RazorConsole.Tests.E2E;
 
@@ -99,6 +100,20 @@ public sealed class McpEndToEndTests
         // The developer's CLI sees the session the agent started: the same host and state directory.
         Ok(await cli.RunAsync("--json", "list")).GetProperty("sessions").EnumerateArray().Select(static item => item.GetProperty("name").GetString()).ShouldContain(session);
 
+        // A recording of one more click replays to the screen the session shows now.
+        Ok(await Call(client, "record_start", new { session }));
+        (await Call(client, "record_start", new { session })).IsError.ShouldBe(true);
+        Ok(await Call(client, "click", new { session, selector = "hook:save" }));
+        Ok(await Call(client, "wait_for", new { session, text = "clicked: 2" }));
+        Ok(await Call(client, "wait_for", new { session, idle = "300ms" }));
+        var recorded = Ok(await Call(client, "record_stop", new { session }));
+        recorded.GetProperty("events").GetInt32().ShouldBeGreaterThan(0);
+        var castPath = recorded.GetProperty("path").GetString()!;
+        File.Exists(castPath).ShouldBeTrue();
+        var shown = Ok(await Call(client, "screenshot", new { session })).GetProperty("lines").EnumerateArray().Select(static line => line.GetString()!.TrimEnd()).ToList();
+        ReplayCast(await File.ReadAllTextAsync(castPath, Token)).ShouldBe(shown);
+        (await Call(client, "record_stop", new { session })).IsError.ShouldBe(true);
+
         Ok(await Call(client, "stop_session", new { session }));
         Ok(await Call(client, "list_sessions", new { })).GetProperty("sessions").GetArrayLength().ShouldBe(0);
 
@@ -150,6 +165,31 @@ public sealed class McpEndToEndTests
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(arguments));
         var values = document.RootElement.EnumerateObject().ToDictionary(static property => property.Name, static property => property.Value.Clone());
         return await client.CallToolAsync(new CallToolRequestParams { Name = tool, Arguments = values }, Token);
+    }
+
+    // Plays an asciicast v3 file through a terminal emulator and returns the screen lines.
+    private static List<string> ReplayCast(string cast)
+    {
+        var lines = cast.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        using var header = JsonDocument.Parse(lines[0]);
+        var term = header.RootElement.GetProperty("term");
+        var emulator = new VtEmulator(term.GetProperty("cols").GetInt32(), term.GetProperty("rows").GetInt32());
+        foreach (var line in lines.Skip(1))
+        {
+            using var item = JsonDocument.Parse(line);
+            var parts = item.RootElement.EnumerateArray().ToArray();
+            if (parts[1].GetString() == "o")
+            {
+                emulator.Feed(parts[2].GetString()!);
+            }
+            else
+            {
+                var size = parts[2].GetString()!.Split('x');
+                emulator.Resize(int.Parse(size[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(size[1], System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return emulator.CreateFrame(0, DateTimeOffset.UnixEpoch).ScreenText.Split('\n').Select(static line => line.TrimEnd()).ToList();
     }
 
     private static string Text(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

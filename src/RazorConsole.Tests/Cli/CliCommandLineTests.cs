@@ -269,6 +269,25 @@ public sealed class CliCommandLineTests
     public void Mouse_RejectsInvalidEvents(params string[] args) => ShouldBeUsageError(Parse(args));
 
     [Fact]
+    public void RecordVerbs_BuildRequests()
+    {
+        var file = Path.GetFullPath("out.cast");
+        Parse("record", "start").Request.ShouldBe(new RecordRequest(RecordAction.Start));
+        Parse("record", "stop").Request.ShouldBe(new RecordRequest(RecordAction.Stop));
+        Parse("record", "stop", "-o", file).Request.ShouldBe(new RecordRequest(RecordAction.Stop, null, file));
+        Parse("record", "save").Request.ShouldBe(new RecordRequest(RecordAction.Save));
+        Parse("record", "save", "--last", "2m", "--output", file).Request
+            .ShouldBe(new RecordRequest(RecordAction.Save, TimeSpan.FromMinutes(2), file));
+    }
+
+    [Theory]
+    [InlineData("record")]
+    [InlineData("record", "save", "--last", "11m")]
+    [InlineData("record", "save", "--last", "0s")]
+    [InlineData("record", "start", "--last", "5s")]
+    public void RecordVerbs_RejectInvalidOptions(params string[] args) => ShouldBeUsageError(Parse(args));
+
+    [Fact]
     public void ScreenVerbs_BuildRequests()
     {
         Parse("screen").Request.ShouldBe(new ScreenRequest(ScreenFormat.Text, null));

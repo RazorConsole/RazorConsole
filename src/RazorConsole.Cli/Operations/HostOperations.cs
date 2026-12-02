@@ -65,7 +65,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
 
     private static bool IsSessionRequest(CliRequest request)
         => request is ResizeRequest or KeysRequest or TypeRequest or PasteRequest or RawRequest or ClickRequest or MouseRequest
-            or ScreenRequest or FramesRequest or DiffRequest or OutputRequest;
+            or ScreenRequest or FramesRequest or DiffRequest or OutputRequest or RecordRequest;
 
     private static CliResult NotImplemented(string what)
         => CliResult.Failure(DiagnosticsErrorCodes.Internal, $"{what} is not implemented yet.");
@@ -376,6 +376,13 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                         return (Json(result, json.PtyScreenResult), screenText);
                     }
 
+                    case RecordRequest record:
+                    {
+                        var parameters = new RecordParams(name, record.Action.ToString().ToLowerInvariant(), record.Last is { } last ? (long)last.TotalMilliseconds : null, record.OutputPath);
+                        var result = await client.RequestAsync(HostMethods.Record, parameters, json.RecordParams, json.RecordResult, deadline, cancellationToken).ConfigureAwait(false);
+                        return (Json(result, json.RecordResult), RecordText(result));
+                    }
+
                     case FramesRequest frames:
                     {
                         var result = await client.RequestAsync(HostMethods.Frames, new FramesParams(name, frames.Last), json.FramesParams, json.FramesResult, deadline, cancellationToken).ConfigureAwait(false);
@@ -420,6 +427,11 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.Usage, $"--output: cannot write '{path}': {ex.Message}", ex);
         }
     }
+
+    private static string RecordText(RecordResult result)
+        => result.Path is null
+            ? "recording started"
+            : string.Create(CultureInfo.InvariantCulture, $"saved {result.Path} ({result.DurationSeconds:0.#}s, {result.Events} events{(result.Truncated ? ", cut at the size limit" : string.Empty)})");
 
     private static string FramesText(FramesResult result)
     {
