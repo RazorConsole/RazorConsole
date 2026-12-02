@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using RazorConsole.Cli.Host;
+using RazorConsole.Cli.Imaging;
 using RazorConsole.Cli.Output;
 using RazorConsole.Core.Diagnostics.Imaging;
 using RazorConsole.Core.Diagnostics.Protocol;
@@ -357,16 +358,18 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
 
                     case ScreenRequest screen:
                     {
-                        var parameters = new PtyScreenParams(name, screen.Format is ScreenFormat.Json or ScreenFormat.Svg, screen.Format == ScreenFormat.Ansi, screen.Region);
+                        var parameters = new PtyScreenParams(name, screen.Format is ScreenFormat.Json or ScreenFormat.Svg or ScreenFormat.Png, screen.Format == ScreenFormat.Ansi, screen.Region);
                         var result = await client.RequestAsync(HostMethods.Screen, parameters, json.PtyScreenParams, json.PtyScreenResult, deadline, cancellationToken).ConfigureAwait(false);
-                        if (screen.Format == ScreenFormat.Svg)
+                        if (screen.Format is ScreenFormat.Svg or ScreenFormat.Png)
                         {
                             var scene = ScreenImage.BuildScene(result);
-                            var svg = SvgFrameWriter.Write(scene);
-                            var path = screen.OutputPath is null ? null : WriteImage(screen.OutputPath, svg);
-                            var meta = new ScreenImageResult("svg", result.Width, result.Height, scene.PixelWidth, scene.PixelHeight, result.Frame, result.Region, path);
-                            attachment = new CliAttachment("image/svg+xml", null, svg);
-                            return (JsonSerializer.SerializeToElement(meta, CliJsonContext.Default.ScreenImageResult), path is null ? svg : $"wrote {path}");
+                            var png = screen.Format == ScreenFormat.Png;
+                            var svg = png ? null : SvgFrameWriter.Write(scene);
+                            var bytes = png ? PngFrameWriter.Write(scene) : null;
+                            var path = screen.OutputPath is null ? null : WriteImage(screen.OutputPath, bytes ?? Encoding.UTF8.GetBytes(svg!));
+                            var meta = new ScreenImageResult(png ? "png" : "svg", result.Width, result.Height, scene.PixelWidth, scene.PixelHeight, result.Frame, result.Region, path);
+                            attachment = png ? new CliAttachment("image/png", bytes, null) : new CliAttachment("image/svg+xml", null, svg);
+                            return (JsonSerializer.SerializeToElement(meta, CliJsonContext.Default.ScreenImageResult), path is null ? svg ?? string.Empty : $"wrote {path}");
                         }
 
                         var screenText = result.Ansi ?? string.Join('\n', result.Lines.Select(static line => line.TrimEnd()));
@@ -399,7 +402,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         return CliResult.Success(name, data, text) with { Attachment = attachment };
     }
 
-    private static string WriteImage(string path, string svg)
+    private static string WriteImage(string path, byte[] image)
     {
         try
         {
@@ -409,7 +412,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(full, svg, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.WriteAllBytes(full, image);
             return full;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

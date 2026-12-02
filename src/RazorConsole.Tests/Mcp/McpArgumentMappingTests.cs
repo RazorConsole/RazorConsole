@@ -165,7 +165,8 @@ public sealed class McpArgumentMappingTests
             region => region.Height.ShouldBe(4));
 
         Bind("screenshot", """{"session":"s1","format":"svg"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Svg, null));
-        Errors("screenshot", """{"session":"s1","format":"png"}""").ShouldNotBeEmpty();
+        Bind("screenshot", """{"session":"s1","format":"png"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Png, null));
+        Errors("screenshot", """{"session":"s1","format":"gif"}""").ShouldNotBeEmpty();
         Errors("screenshot", """{"session":"s1","region":"1,2"}""").ShouldNotBeEmpty();
     }
 

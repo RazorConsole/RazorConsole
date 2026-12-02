@@ -52,4 +52,12 @@
     <PackageTags>$(PackageTags);cli;testing;diagnostics</PackageTags>
   </PropertyGroup>
 
+
+  <!-- The font of the PNG screenshots: JetBrains Mono, SIL Open Font License 1.1 (Imaging/Fonts/OFL.txt). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Imaging\Fonts\JetBrainsMono-Regular.ttf" LogicalName="RazorConsole.Cli.Imaging.JetBrainsMono-Regular.ttf" />
+    <EmbeddedResource Include="Imaging\Fonts\JetBrainsMono-Bold.ttf" LogicalName="RazorConsole.Cli.Imaging.JetBrainsMono-Bold.ttf" />
+    <None Include="Imaging\Fonts\OFL.txt" />
+  </ItemGroup>
+
 </Project>

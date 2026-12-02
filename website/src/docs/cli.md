@@ -131,7 +131,7 @@ The first command that needs one starts a background **session host**: the same 
 | `attach <pid>`, `detach` | Manage attached sessions. |
 | `keys`, `type`, `paste`, `raw` | Send keys (`Tab`, `Enter`, `Ctrl+C`, `Shift+Tab`, `F5`, `a`), text, a paste, or raw terminal input. `keys --element <selector>` focuses that element first. |
 | `click`, `mouse` | Click a cell (`click 10 4`), text (`--text`, `--nth`) or an element (`--element`); send one mouse event. Clicks are real mouse input. |
-| `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg` (`svg` is an image of the screen, written to a file with `-o`), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
+| `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg\|png` (`svg` and `png` are images of the screen; `-o file` writes one to a file, and `png` needs it), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
 | `tree`, `find`, `inspect`, `inspect-at` | Read the component tree, find elements, inspect one, or see what is at a screen cell. |
 | `focus`, `route` | Show or change focus and the current route. `focus --set\|--next\|--prev` and `route --go` change the app's state directly; to press the key, use `keys Tab`. |
 | `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the latest frame and the uptime. `--follow` streams new entries. |
@@ -193,7 +193,7 @@ It also carries a small tree excerpt of the app (the root and its direct childre
 
 ## MCP server
 
-`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG image.
+`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG or PNG image. The PNG is drawn by the tool itself with an embedded font (JetBrains Mono, SIL Open Font License), so characters it lacks, such as CJK and emoji, show as outlined boxes; the SVG keeps the real text.
 
 **Claude Code**
 
@@ -257,7 +257,7 @@ A selector is always called `selector`, on `send_keys` (focus that element first
 | --- | --- |
 | Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `attach_app`, `detach_session` |
 | Input | `send_keys`, `type_text`, `paste_text`, `send_raw`, `click`, `mouse` (`move`, `down`, `up`, `wheel`) |
-| Screen | `screenshot` (`text`, `ansi`, `svg` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
+| Screen | `screenshot` (`text`, `ansi`, `svg` as markup, `png` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
 | Wait and assert | `wait_for`, `assert` (one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route`) |
 | App layer | `get_tree`, `find_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_stats` |
 | Environment | `doctor` |

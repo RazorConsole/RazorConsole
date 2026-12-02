@@ -51,6 +51,13 @@ public sealed class McpEndToEndTests
         svg.ShouldStartWith("<svg ");
         svg.ShouldContain("App");
 
+        // A PNG screenshot is an image block.
+        var png = await Call(client, "screenshot", new { session, format = "png", region = "0,0,40,3" });
+        Ok(new CallToolResult { IsError = png.IsError, Content = [png.Content[0]] }).GetProperty("format").GetString().ShouldBe("png");
+        var picture = png.Content.OfType<ImageContentBlock>().Single();
+        picture.MimeType.ShouldBe("image/png");
+        picture.DecodedData.ToArray().Take(4).ShouldBe(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+
         var tree = await Call(client, "get_tree", new { session });
         Ok(tree);
         Text(tree).ShouldContain("\"hook\":\"save\"");

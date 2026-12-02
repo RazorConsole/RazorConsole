@@ -276,6 +276,7 @@ public sealed class CliCommandLineTests
             .ShouldBe(new ScreenRequest(ScreenFormat.Json, new DiagnosticsRegion(0, 1, 40, 10)));
         Parse("screen", "--format", "ansi").Request.ShouldBe(new ScreenRequest(ScreenFormat.Ansi, null));
         Parse("screen", "--format", "svg").Request.ShouldBe(new ScreenRequest(ScreenFormat.Svg, null));
+        Parse("screen", "--format", "png", "-o", "out.png").Request.ShouldBe(new ScreenRequest(ScreenFormat.Png, null, "out.png"));
         Parse("screen", "--format", "svg", "-o", "out.svg", "--region", "0,1,40,10").Request
             .ShouldBe(new ScreenRequest(ScreenFormat.Svg, new DiagnosticsRegion(0, 1, 40, 10), "out.svg"));
         Parse("frames").Request.ShouldBe(new FramesRequest(1));

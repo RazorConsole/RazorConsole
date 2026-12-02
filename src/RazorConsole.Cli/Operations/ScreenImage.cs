@@ -9,7 +9,7 @@ namespace RazorConsole.Cli.Operations;
 /// <summary>
 /// The <c>data</c> of a screen read as an image: what was drawn, not the image itself.
 /// </summary>
-/// <param name="Format">The image format, <c>svg</c>.</param>
+/// <param name="Format">The image format, <c>svg</c> or <c>png</c>.</param>
 /// <param name="Width">Width of the screen part in cells.</param>
 /// <param name="Height">Height of the screen part in cells.</param>
 /// <param name="PixelWidth">Width of the image in pixels.</param>

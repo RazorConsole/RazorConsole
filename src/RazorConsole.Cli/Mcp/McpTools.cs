@@ -321,10 +321,10 @@ internal static class McpTools
         Define(
             "screenshot",
             "Read the screen",
-            "Reads the screen as text (what a user sees), or with `format` json as styled cells with the cursor, active buffer and mouse and paste modes. `ansi` keeps the colors as escapes. `svg` returns an image of the screen with its colors, text styles and links, to look at colors, borders and alignment. `region` limits it to part of the screen. Long results are cut at the bottom with a `truncated` marker; ask for a `region` then.",
+            "Reads the screen as text (what a user sees), or with `format` json as styled cells with the cursor, active buffer and mouse and paste modes. `ansi` keeps the colors as escapes. `svg` (text markup) and `png` (an image block) draw the screen with its colors and text styles, to look at colors, borders and alignment. `region` limits it to part of the screen. Long results are cut at the bottom with a `truncated` marker; ask for a `region` then.",
             McpToolKind.ReadOnly,
             static schema => schema
-                .String("format", "text (default), json, ansi or svg.", false, "text", "json", "ansi", "svg")
+                .String("format", "text (default), json, ansi, svg or png.", false, "text", "json", "ansi", "svg", "png")
                 .String("region", "Only this part: `x,y,width,height`."),
             BindScreen,
             shape: McpShape.Screenshot),
@@ -761,7 +761,8 @@ internal static class McpTools
             "json" => ScreenFormat.Json,
             "ansi" => ScreenFormat.Ansi,
             "svg" => ScreenFormat.Svg,
-            var other => throw new CliUsageException($"format: '{other}' is not text, json, ansi or svg."),
+            "png" => ScreenFormat.Png,
+            var other => throw new CliUsageException($"format: '{other}' is not text, json, ansi, svg or png."),
         };
         DiagnosticsRegion? region = null;
         if (arguments.String("region") is { } text)
