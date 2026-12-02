@@ -140,6 +140,7 @@ public sealed class FocusManagerTests
         var root = VNode.CreateElement("div");
         root.AddChild(first);
         root.AddChild(second);
+        dispatcher.RenderedRoot = root;
 
         var view = ConsoleViewResult.Create(
             "focus",
@@ -228,6 +229,7 @@ public sealed class FocusManagerTests
         root.AddChild(first);
         root.AddChild(second);
         root.AddChild(third);
+        dispatcher.RenderedRoot = root;
 
         var view = ConsoleViewResult.Create(
             "focus",
@@ -256,6 +258,7 @@ public sealed class FocusManagerTests
         var updatedRoot = VNode.CreateElement("div");
         updatedRoot.AddChild(first);
         updatedRoot.AddChild(third);
+        dispatcher.RenderedRoot = updatedRoot;
 
         var updatedView = ConsoleViewResult.Create(
             "focus",
@@ -277,10 +280,10 @@ public sealed class FocusManagerTests
         // Focus should be on third after explicit focus call
         manager.CurrentFocusKey.ShouldBe("third");
 
-        // Focus events should have been dispatched from both auto-refocus and explicit focus
+        // Focus events should have been dispatched from both auto-refocus and explicit focus. The removed second
+        // element gets no focusout: the render that removed it also retired its handlers.
         dispatcher.Events.ShouldBe(new[]
         {
-            ("focusout", 6UL),  // second loses focus
             ("focusin", 2UL),   // first gains focus (auto-refocus)
             ("focus", 1UL),     // first focus event (auto-refocus)
             ("focusout", 3UL),  // first loses focus
@@ -684,9 +687,10 @@ public sealed class FocusManagerTests
     [Fact]
     public async Task FocusChange_PreviousTargetRerendered_FocusOutReachesItsNewHandler()
     {
-        var dispatcher = new StaleHandlerDispatcher(staleIds: [3UL]);
+        var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
         var view = CreateInputsView(firstIdBase: 1UL);
+        dispatcher.RenderedRoot = view.VdomRoot;
 
         using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
         using var session = manager.BeginSession(context, view, CancellationToken.None);
@@ -694,54 +698,66 @@ public sealed class FocusManagerTests
         PushInitialSnapshot(manager, view);
         manager.CurrentFocusKey.ShouldBe("first");
 
-        // "first" re-renders (new handler ids) before FocusManager sees the snapshot.
-        dispatcher.OnStale = () => PushInitialSnapshot(manager, CreateInputsView(firstIdBase: 11UL));
+        // "first" re-renders (new handler ids) before FocusManager sees that render.
+        dispatcher.RenderedRoot = CreateInputsView(firstIdBase: 11UL).VdomRoot;
         (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
 
         dispatcher.Events.ShouldContain(("focusout", 13UL));
         dispatcher.Events.ShouldContain(("focus", 4UL));
+        dispatcher.Events.ShouldNotContain(("focusout", 3UL));
     }
 
     [Fact]
-    public async Task FocusChange_LateRetryForSupersededFocus_IsDropped()
+    public async Task FocusEvent_ReachingTheDispatcherAfterFocusMovedOn_IsDropped()
     {
-        // "first" re-rendered, so its focus handler (1) is stale and the dispatch waits for the next snapshot.
-        var dispatcher = new StaleHandlerDispatcher(staleIds: [1UL]);
+        var dispatcher = new TestFocusEventDispatcher { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
         var manager = new FocusManager(dispatcher);
         var view = CreateInputsView(firstIdBase: 1UL);
+        dispatcher.RenderedRoot = view.VdomRoot;
 
         using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
         using var session = manager.BeginSession(context, view, CancellationToken.None);
 
-        // Focus moves on before that snapshot arrives, like a page focusing its table after loading.
-        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
-        PushInitialSnapshot(manager, CreateInputsView(firstIdBase: 11UL));
+        // "first" takes focus, but its focus events wait for the busy dispatcher; meanwhile focus moves on,
+        // like a page focusing its table after loading.
+        PushInitialSnapshot(manager, view);
+        var focusSecond = manager.FocusAsync("second", CancellationToken.None);
+        dispatcher.Gate.SetResult();
+        (await focusSecond).ShouldBeTrue();
         await session.InitializationTask;
 
         manager.CurrentFocusKey.ShouldBe("second");
-        dispatcher.Events.ShouldNotContain(("focus", 11UL));
+        dispatcher.Events.ShouldNotContain(("focusin", 2UL));
+        dispatcher.Events.ShouldNotContain(("focus", 1UL));
+        dispatcher.Events.ShouldContain(("focus", 4UL));
     }
 
     [Fact]
-    public async Task FocusChange_TargetGone_DoesNotThrow()
+    public async Task FocusChange_TargetsNoLongerRendered_AreSkipped()
     {
-        var dispatcher = new StaleHandlerDispatcher(staleIds: [3UL, 5UL, 4UL]);
+        var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
         var view = CreateInputsView(firstIdBase: 1UL);
+        dispatcher.RenderedRoot = view.VdomRoot;
 
         using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
         using var session = manager.BeginSession(context, view, CancellationToken.None);
         await session.InitializationTask;
         PushInitialSnapshot(manager, view);
+        dispatcher.Events.Clear();
 
+        // Both inputs are gone from the current render; FocusManager has not seen that render yet.
+        dispatcher.RenderedRoot = VNode.CreateElement("div");
         (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
+
         manager.CurrentFocusKey.ShouldBe("second");
+        dispatcher.Events.ShouldBeEmpty();
     }
 
     [Fact]
     public void OlderSnapshot_ArrivingAfterANewerOne_IsIgnored()
     {
-        var manager = new FocusManager(new StaleHandlerDispatcher(staleIds: []));
+        var manager = new FocusManager(new TestFocusEventDispatcher());
         var newer = CreateInputsView(firstIdBase: 10UL);
         var older = CreateInputsView(firstIdBase: 1UL);
         older.VdomRoot!.Children[0].SetKey("other");
@@ -778,26 +794,6 @@ public sealed class FocusManagerTests
         root.AddChild(first);
         root.AddChild(second);
         return ConsoleViewResult.Create("focus", root, new FakeRenderable("focus"), Array.Empty<IAnimatedConsoleRenderable>());
-    }
-
-    private sealed class StaleHandlerDispatcher(IReadOnlyCollection<ulong> staleIds) : IFocusEventDispatcher
-    {
-        public List<(string EventType, ulong HandlerId)> Events { get; } = new();
-
-        public Action? OnStale { get; set; }
-
-        public Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken)
-        {
-            if (staleIds.Contains(handlerId))
-            {
-                OnStale?.Invoke();
-                OnStale = null;
-                throw new ArgumentException($"No handler {handlerId}.", "eventHandlerId");
-            }
-
-            Events.Add(((eventArgs as FocusEventArgs)?.Type ?? string.Empty, handlerId));
-            return Task.CompletedTask;
-        }
     }
 
     private static void PushInitialSnapshot(FocusManager manager, ConsoleViewResult view)
@@ -922,16 +918,36 @@ public sealed class FocusManagerTests
     {
         public List<(string EventType, ulong HandlerId)> Events { get; } = new();
 
-        public Task DispatchAsync(ulong handlerId, EventArgs eventArgs, CancellationToken cancellationToken)
+        /// <summary>The root of the renderer's current render: handler ids are resolved from it, as the renderer does.</summary>
+        public VNode? RenderedRoot { get; set; }
+
+        /// <summary>When set, every dispatch waits for it before resolving, like a busy renderer dispatcher.</summary>
+        public TaskCompletionSource? Gate { get; init; }
+
+        public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
         {
+            if (Gate is not null)
+            {
+                await Gate.Task.WaitAsync(cancellationToken);
+            }
+
+            if (resolveHandlerId(RenderedRoot) is not { } handlerId)
+            {
+                return false;
+            }
+
             var type = eventArgs switch
             {
                 FocusEventArgs focus => focus.Type ?? string.Empty,
                 _ => eventArgs.GetType().Name,
             };
 
-            Events.Add((type, handlerId));
-            return Task.CompletedTask;
+            lock (Events)
+            {
+                Events.Add((type, handlerId));
+            }
+
+            return true;
         }
     }
 

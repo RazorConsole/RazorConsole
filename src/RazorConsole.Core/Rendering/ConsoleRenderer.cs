@@ -63,6 +63,11 @@ internal sealed class ConsoleRenderer(
     /// <summary>Gets the engine-owned scroll state, or <see langword="null"/> when the host did not register one.</summary>
     internal ScrollStateRegistry? ScrollRegistry => scrollStateRegistry;
 
+    /// <summary>
+    /// Returns the current snapshot, built on the dispatcher. Off the dispatcher this blocks the calling thread until the
+    /// dispatcher is free, and the dispatcher runs its work on the thread pool: callers on thread pool threads that block
+    /// here at the same time can leave it no thread to run on. Code that can await uses <see cref="RefreshSnapshotAsync"/>.
+    /// </summary>
     internal RenderSnapshot RefreshSnapshot()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -72,6 +77,18 @@ internal sealed class ConsoleRenderer(
         return Dispatcher.CheckAccess()
             ? GetCurrentSnapshot()
             : Dispatcher.InvokeAsync(GetCurrentSnapshot).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Returns the current snapshot, built on the dispatcher, without blocking the calling thread while the dispatcher is busy.
+    /// </summary>
+    internal Task<RenderSnapshot> RefreshSnapshotAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return Dispatcher.CheckAccess()
+            ? Task.FromResult(GetCurrentSnapshot())
+            : Dispatcher.InvokeAsync(GetCurrentSnapshot);
     }
 
     /// <summary>
@@ -874,35 +891,33 @@ internal sealed class ConsoleRenderer(
     }
 
     /// <summary>
-    /// Dispatches an event on the renderer's dispatcher without waiting for the handler to finish.
-    /// The returned task completes once the handler's synchronous part (and any render it queued) has run.
-    /// It faults only when the handler id is unknown (<see cref="ArgumentException"/> with
-    /// <c>ParamName == "eventHandlerId"</c>). A handler that throws, before or after its first <c>await</c>,
-    /// does not fault it: the renderer reports that failure to its observers instead.
+    /// Dispatches an event to the handler that <paramref name="resolveHandlerId"/> picks from the root of the current
+    /// render, without waiting for the handler to finish. Both run in one dispatcher work item, so no render can replace
+    /// the id in between: the renderer records a render's snapshot in the same batch in which Blazor retires the ids
+    /// it replaced. Callers that hold an older snapshot (focus targets, a frame on screen) name the node, not the id.
     /// </summary>
-    internal Task DispatchEventAsync(ulong handlerId, EventArgs eventArgs)
+    /// <returns>
+    /// A task that completes once the handler's synchronous part (and any render it queued) has run, with
+    /// <see langword="false"/> when <paramref name="resolveHandlerId"/> found no handler (the node is gone, or no longer
+    /// handles the event). It faults only when the resolved id is unknown (<see cref="ArgumentException"/> with
+    /// <c>ParamName == "eventHandlerId"</c>). A handler that throws, before or after its first <c>await</c>, does not
+    /// fault it: the renderer reports that failure to its observers instead.
+    /// </returns>
+    internal Task<bool> DispatchEventAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
     {
-        if (handlerId == 0)
-        {
-            _logger.LogInvalidHandlerId();
-            throw new ArgumentOutOfRangeException(nameof(handlerId));
-        }
+        ArgumentNullException.ThrowIfNull(resolveHandlerId);
+        ArgumentNullException.ThrowIfNull(eventArgs);
 
-        if (eventArgs is null)
+        return Dispatcher.InvokeAsync(() =>
         {
-            _logger.LogNullEventArgs();
-            throw new ArgumentNullException(nameof(eventArgs));
-        }
+            if (resolveHandlerId(_lastSnapshot.Root) is not { } handlerId || handlerId == 0)
+            {
+                return false;
+            }
 
-        try
-        {
-            return Dispatcher.InvokeAsync(() => ObserveCompletion(base.DispatchEventAsync(handlerId, default, eventArgs)));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogErrorDispatchingEvent(ex, handlerId);
-            throw;
-        }
+            ObserveCompletion(base.DispatchEventAsync(handlerId, default, eventArgs));
+            return true;
+        });
     }
 
     // The base dispatch returns a faulted task when the handler throws, whether before or after its first await.
