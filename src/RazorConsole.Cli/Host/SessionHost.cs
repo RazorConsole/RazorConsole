@@ -578,6 +578,12 @@ internal sealed class SessionHost
                 return Success(id, await Find(parameters.Session).RequirePty("resize").ResizeAsync(parameters.Width, parameters.Height, cancellationToken).ConfigureAwait(false), json.ResizeResult);
             }
 
+            case HostMethods.Record:
+            {
+                var parameters = Required(message, json.RecordParams);
+                return Success(id, await Find(parameters.Session).RequirePty("record").RecordAsync(parameters, cancellationToken).ConfigureAwait(false), json.RecordResult);
+            }
+
             case HostMethods.Keys:
             {
                 var parameters = Required(message, json.KeysParams);

@@ -321,10 +321,10 @@ internal static class McpTools
         Define(
             "screenshot",
             "Read the screen",
-            "Reads the screen as text (what a user sees), or with `format` json as styled cells with the cursor, active buffer and mouse and paste modes. `ansi` keeps the colors as escapes. `region` limits it to part of the screen. Long results are cut at the bottom with a `truncated` marker; ask for a `region` then.",
+            "Reads the screen as text (what a user sees), or with `format` json as styled cells with the cursor, active buffer and mouse and paste modes. `ansi` keeps the colors as escapes. `svg` (text markup) and `png` (an image block) draw the screen with its colors and text styles, to look at colors, borders and alignment. `region` limits it to part of the screen. Long results are cut at the bottom with a `truncated` marker; ask for a `region` then.",
             McpToolKind.ReadOnly,
             static schema => schema
-                .String("format", "text (default), json or ansi.", false, "text", "json", "ansi")
+                .String("format", "text (default), json, ansi, svg or png.", false, "text", "json", "ansi", "svg", "png")
                 .String("region", "Only this part: `x,y,width,height`."),
             BindScreen,
             shape: McpShape.Screenshot),
@@ -356,6 +356,27 @@ internal static class McpTools
                 .Integer("maxBytes", "At most this many bytes. Default 65536, at most 1048576.", minimum: 1, maximum: McpResultLimiter.MaxOutputBytes),
             static arguments => new OutputRequest(arguments.Long("since"), arguments.Integer("maxBytes", 1, McpResultLimiter.MaxOutputBytes) ?? McpResultLimiter.DefaultOutputBytes),
             shape: McpShape.Output),
+        Define(
+            "record_start",
+            "Start recording",
+            "Starts recording the terminal of a PTY session from the screen as it is now, to replay or attach to a bug report. Call record_stop to write the asciinema file.",
+            McpToolKind.Changes,
+            static schema => { },
+            static _ => new RecordRequest(RecordAction.Start)),
+        Define(
+            "record_stop",
+            "Stop recording",
+            "Stops the recording that record_start began and writes it as an asciinema (asciicast v3) file in the host's recordings directory. Returns the file `path`, `durationSeconds` and `events`. Replaying it ends on the same screen as the session.",
+            McpToolKind.Changes,
+            static schema => { },
+            static _ => new RecordRequest(RecordAction.Stop)),
+        Define(
+            "save_recording",
+            "Save recent output as a recording",
+            "Writes the last stretch of a PTY session as an asciinema (asciicast v3) file, without a record_start: use it after something went wrong. `last` is how far back it starts (default 30s, at most 10m); it can start up to 2s earlier. Returns the file `path`.",
+            McpToolKind.Changes,
+            static schema => schema.String("last", "How far back to start, such as 30s or 2m. Default 30s."),
+            static arguments => new RecordRequest(RecordAction.Save, arguments.Duration("last", TimeSpan.FromMinutes(10)))),
 
         // --- Wait and assert ----------------------------------------------------------------------------------------
         Define(
@@ -760,7 +781,9 @@ internal static class McpTools
             null or "text" => ScreenFormat.Text,
             "json" => ScreenFormat.Json,
             "ansi" => ScreenFormat.Ansi,
-            var other => throw new CliUsageException($"format: '{other}' is not text, json or ansi."),
+            "svg" => ScreenFormat.Svg,
+            "png" => ScreenFormat.Png,
+            var other => throw new CliUsageException($"format: '{other}' is not text, json, ansi, svg or png."),
         };
         DiagnosticsRegion? region = null;
         if (arguments.String("region") is { } text)

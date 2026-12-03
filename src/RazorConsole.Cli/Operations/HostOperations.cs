@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using RazorConsole.Cli.Host;
+using RazorConsole.Cli.Imaging;
 using RazorConsole.Cli.Output;
+using RazorConsole.Core.Diagnostics.Imaging;
 using RazorConsole.Core.Diagnostics.Protocol;
 
 namespace RazorConsole.Cli.Operations;
@@ -63,7 +65,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
 
     private static bool IsSessionRequest(CliRequest request)
         => request is ResizeRequest or KeysRequest or TypeRequest or PasteRequest or RawRequest or ClickRequest or MouseRequest
-            or ScreenRequest or FramesRequest or DiffRequest or OutputRequest;
+            or ScreenRequest or FramesRequest or DiffRequest or OutputRequest or RecordRequest;
 
     private static CliResult NotImplemented(string what)
         => CliResult.Failure(DiagnosticsErrorCodes.Internal, $"{what} is not implemented yet.");
@@ -300,6 +302,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         var name = ResolveSession(options);
         var json = HostJsonContext.Default;
         var deadline = Deadline(options.Timeout);
+        CliAttachment? attachment = null;
         var (data, text) = await OnHostAsync(
             name,
             options.Timeout,
@@ -355,10 +358,29 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
 
                     case ScreenRequest screen:
                     {
-                        var parameters = new PtyScreenParams(name, screen.Format == ScreenFormat.Json, screen.Format == ScreenFormat.Ansi, screen.Region);
+                        var parameters = new PtyScreenParams(name, screen.Format is ScreenFormat.Json or ScreenFormat.Svg or ScreenFormat.Png, screen.Format == ScreenFormat.Ansi, screen.Region);
                         var result = await client.RequestAsync(HostMethods.Screen, parameters, json.PtyScreenParams, json.PtyScreenResult, deadline, cancellationToken).ConfigureAwait(false);
+                        if (screen.Format is ScreenFormat.Svg or ScreenFormat.Png)
+                        {
+                            var scene = ScreenImage.BuildScene(result);
+                            var png = screen.Format == ScreenFormat.Png;
+                            var svg = png ? null : SvgFrameWriter.Write(scene);
+                            var bytes = png ? PngFrameWriter.Write(scene) : null;
+                            var path = screen.OutputPath is null ? null : WriteImage(screen.OutputPath, bytes ?? Encoding.UTF8.GetBytes(svg!));
+                            var meta = new ScreenImageResult(png ? "png" : "svg", result.Width, result.Height, scene.PixelWidth, scene.PixelHeight, result.Frame, result.Region, path);
+                            attachment = png ? new CliAttachment("image/png", bytes, null) : new CliAttachment("image/svg+xml", null, svg);
+                            return (JsonSerializer.SerializeToElement(meta, CliJsonContext.Default.ScreenImageResult), path is null ? svg ?? string.Empty : $"wrote {path}");
+                        }
+
                         var screenText = result.Ansi ?? string.Join('\n', result.Lines.Select(static line => line.TrimEnd()));
                         return (Json(result, json.PtyScreenResult), screenText);
+                    }
+
+                    case RecordRequest record:
+                    {
+                        var parameters = new RecordParams(name, record.Action.ToString().ToLowerInvariant(), record.Last is { } last ? (long)last.TotalMilliseconds : null, record.OutputPath);
+                        var result = await client.RequestAsync(HostMethods.Record, parameters, json.RecordParams, json.RecordResult, deadline, cancellationToken).ConfigureAwait(false);
+                        return (Json(result, json.RecordResult), RecordText(result));
                     }
 
                     case FramesRequest frames:
@@ -384,8 +406,32 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 }
             },
             cancellationToken).ConfigureAwait(false);
-        return CliResult.Success(name, data, text);
+        return CliResult.Success(name, data, text) with { Attachment = attachment };
     }
+
+    private static string WriteImage(string path, byte[] image)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            if (Path.GetDirectoryName(full) is { Length: > 0 } directory)
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllBytes(full, image);
+            return full;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.Usage, $"--output: cannot write '{path}': {ex.Message}", ex);
+        }
+    }
+
+    private static string RecordText(RecordResult result)
+        => result.Path is null
+            ? "recording started"
+            : string.Create(CultureInfo.InvariantCulture, $"saved {result.Path} ({result.DurationSeconds:0.#}s, {result.Events} events{(result.Truncated ? ", cut at the size limit" : string.Empty)})");
 
     private static string FramesText(FramesResult result)
     {

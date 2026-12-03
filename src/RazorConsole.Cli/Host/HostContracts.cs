@@ -20,6 +20,7 @@ internal static class HostMethods
     public const string Stop = "session.stop";
     public const string Restart = "session.restart";
     public const string Resize = "session.resize";
+    public const string Record = "session.record";
     public const string List = "session.list";
     public const string Keys = "session.keys";
     public const string Type = "session.type";
@@ -191,6 +192,27 @@ internal sealed record RestartParams(string Session, long TimeoutMs);
 internal sealed record ResizeParams(string Session, int Width, int Height);
 
 internal sealed record ResizeResult(int Width, int Height);
+
+/// <summary>
+/// Parameters of <see cref="HostMethods.Record"/>.
+/// </summary>
+/// <param name="Session">The session.</param>
+/// <param name="Action"><c>start</c>, <c>stop</c> or <c>save</c>.</param>
+/// <param name="LastMs">For <c>save</c>: how far back the recording starts, in milliseconds. Default 30 s.</param>
+/// <param name="Path">The absolute file to write; without it the recording goes to the host's recordings directory.</param>
+internal sealed record RecordParams(string Session, string Action, long? LastMs = null, string? Path = null);
+
+/// <summary>
+/// The outcome of <see cref="HostMethods.Record"/>. A started recording has no file yet.
+/// </summary>
+/// <param name="Action">What was done: <c>start</c>, <c>stop</c> or <c>save</c>.</param>
+/// <param name="Path">The file that was written.</param>
+/// <param name="DurationSeconds">How long the recording plays.</param>
+/// <param name="Events">How many output and resize events it has.</param>
+/// <param name="Bytes">The size of the file.</param>
+/// <param name="Recording">Whether a recording is running now.</param>
+/// <param name="Truncated">Whether the recording stopped growing at its size limit, so it ends before the session did.</param>
+internal sealed record RecordResult(string Action, string? Path, double DurationSeconds, int Events, long Bytes, bool Recording, bool Truncated);
 
 internal sealed record ListResult(IReadOnlyList<SessionInfo> Sessions);
 
@@ -445,6 +467,8 @@ internal sealed record LayerUnavailableData(string Reason);
 [JsonSerializable(typeof(RestartParams))]
 [JsonSerializable(typeof(ResizeParams))]
 [JsonSerializable(typeof(ResizeResult))]
+[JsonSerializable(typeof(RecordParams))]
+[JsonSerializable(typeof(RecordResult))]
 [JsonSerializable(typeof(ListResult))]
 [JsonSerializable(typeof(KeysParams))]
 [JsonSerializable(typeof(TextParams))]

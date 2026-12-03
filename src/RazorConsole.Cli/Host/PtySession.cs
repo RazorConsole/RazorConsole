@@ -25,6 +25,7 @@ internal sealed class PtySession : HostSession
     public const string SessionKind = "pty";
 
     private const int TerminalRawOutputCapacity = 64 * 1024;
+    private const long DefaultRecordingMilliseconds = 30_000;
     private const int OutputTailLines = 40;
     private const string DefaultConfiguration = "Debug";
     private static readonly TimeSpan OutputGracePeriod = TimeSpan.FromSeconds(2);
@@ -37,16 +38,18 @@ internal sealed class PtySession : HostSession
     private readonly AppLayer _app;
     private PtyTerminal _terminal;
     private OutputRing _output;
+    private readonly SessionRecorder _recorder;
     private DateTimeOffset _startedAt;
     private string _token;
     private readonly TimeProvider _time;
     private long _firstFrameAt;
     private int _disposed;
 
-    private PtySession(string name, StartParams spec, string ledgerFile, string stateDirectory, string token, PtyTerminal terminal, OutputRing output, string command, TimeProvider time)
+    private PtySession(string name, StartParams spec, string ledgerFile, string stateDirectory, string token, PtyTerminal terminal, OutputRing output, SessionRecorder recorder, string command, TimeProvider time)
         : base(name)
     {
         _time = time;
+        _recorder = recorder;
         Spec = spec;
         Command = command;
         _ledgerFile = ledgerFile;
@@ -132,11 +135,26 @@ internal sealed class PtySession : HostSession
         var token = AppPairing.NewToken();
         var (options, command) = await CreateOptionsAsync(spec, stateDirectory, token, cancellationToken).ConfigureAwait(false);
         var output = new OutputRing();
-        options.RawOutputObserver = output.Append;
+        var recorder = new SessionRecorder(options.Width, options.Height, time);
+        options.RawOutputObserver = chars =>
+        {
+            output.Append(chars);
+            recorder.Output(chars);
+        };
         options.RawOutputCapacity = TerminalRawOutputCapacity;
 
-        var terminal = await StartTerminalAsync(options, cancellationToken).ConfigureAwait(false);
-        var session = new PtySession(name, spec, ledgerFile, stateDirectory, token, terminal, output, command, time);
+        PtyTerminal terminal;
+        try
+        {
+            terminal = await StartTerminalAsync(options, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            recorder.Dispose();
+            throw;
+        }
+
+        var session = new PtySession(name, spec, ledgerFile, stateDirectory, token, terminal, output, recorder, command, time);
         try
         {
             session.WriteLedger();
@@ -189,10 +207,15 @@ internal sealed class PtySession : HostSession
             var token = AppPairing.NewToken();
             var (options, _) = await CreateOptionsAsync(Spec with { TimeoutMs = (long)timeout.TotalMilliseconds }, _stateDirectory, token, cancellationToken).ConfigureAwait(false);
             var output = new OutputRing();
-            options.RawOutputObserver = output.Append;
+            options.RawOutputObserver = chars =>
+            {
+                output.Append(chars);
+                _recorder.Output(chars);
+            };
             options.RawOutputCapacity = TerminalRawOutputCapacity;
             options.Width = _terminal.Width;
             options.Height = _terminal.Height;
+            _recorder.Restart(options.Width, options.Height);
             _terminal = await StartTerminalAsync(options, cancellationToken).ConfigureAwait(false);
             _output = output;
             _startedAt = DateTimeOffset.UtcNow;
@@ -208,11 +231,71 @@ internal sealed class PtySession : HostSession
         await WaitForFirstFrameAsync(cancellationToken, timeout).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
+    /// </summary>
+    /// <param name="parameters">What to do and where to write.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What was done and, for a file, where it is.</returns>
+    public async Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+    {
+        switch (parameters.Action)
+        {
+            case "start":
+                return await _recorder.StartAsync().ConfigureAwait(false)
+                    ? new RecordResult("start", null, 0, 0, 0, Recording: true, Truncated: false)
+                    : throw InvalidParams("A recording is already running; stop it first.");
+
+            case "stop":
+            {
+                var document = await _recorder.StopAsync().ConfigureAwait(false) ?? throw InvalidParams("No recording is running; start one first.");
+                return await WriteRecordingAsync("stop", document, parameters.Path, cancellationToken).ConfigureAwait(false);
+            }
+
+            case "save":
+            {
+                var last = TimeSpan.FromMilliseconds(parameters.LastMs ?? DefaultRecordingMilliseconds);
+                if (last <= TimeSpan.Zero || last > SessionRecorder.RingAge)
+                {
+                    throw InvalidParams("last must be greater than 0 and at most 10 minutes.");
+                }
+
+                var document = await _recorder.SaveLastAsync(last).ConfigureAwait(false);
+                return await WriteRecordingAsync("save", document, parameters.Path, cancellationToken).ConfigureAwait(false);
+            }
+
+            default:
+                throw InvalidParams("action must be start, stop or save.");
+        }
+    }
+
+    private async Task<RecordResult> WriteRecordingAsync(string action, CastDocument document, string? path, CancellationToken cancellationToken)
+    {
+        if (path is not null && !Path.IsPathRooted(path))
+        {
+            throw InvalidParams("The recording path must be absolute.");
+        }
+
+        var file = path ?? Path.Combine(_stateDirectory, "recordings", $"{Name}-{_time.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}.cast");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, document.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw InvalidParams($"Cannot write the recording to '{file}': {ex.Message}");
+        }
+
+        return new RecordResult(action, file, document.Duration.TotalSeconds, document.Events, new FileInfo(file).Length, _recorder.IsRecording, document.Truncated);
+    }
+
     public Task<ResizeResult> ResizeAsync(int width, int height, CancellationToken cancellationToken)
         => WithLockAsync(
             () =>
             {
                 _terminal.Resize(width, height);
+                _recorder.Resize(width, height);
                 return Task.FromResult(new ResizeResult(width, height));
             },
             cancellationToken);
@@ -373,6 +456,7 @@ internal sealed class PtySession : HostSession
 
         await _app.DisposeAsync().ConfigureAwait(false);
         await _terminal.DisposeAsync().ConfigureAwait(false);
+        _recorder.Dispose();
         try
         {
             File.Delete(_ledgerFile);

@@ -152,6 +152,18 @@ public sealed class McpArgumentMappingTests
     }
 
     [Fact]
+    public void RecordingTools_MapTheirArguments()
+    {
+        Bind("record_start", """{"session":"s1"}""").Request.ShouldBe(new RecordRequest(RecordAction.Start));
+        Bind("record_stop", """{"session":"s1"}""").Request.ShouldBe(new RecordRequest(RecordAction.Stop));
+        Bind("save_recording", """{"session":"s1"}""").Request.ShouldBe(new RecordRequest(RecordAction.Save));
+        Bind("save_recording", """{"session":"s1","last":"45s"}""").Request.ShouldBe(new RecordRequest(RecordAction.Save, TimeSpan.FromSeconds(45)));
+        Errors("save_recording", """{"session":"s1","last":"11m"}""").ShouldNotBeEmpty();
+        Errors("save_recording", """{"session":"s1","last":"soon"}""").ShouldNotBeEmpty();
+        Errors("record_stop", """{"session":"s1","path":"/tmp/x"}""").ShouldNotBeEmpty();
+    }
+
+    [Fact]
     public void Screenshot_MapsFormatAndRegion()
     {
         Bind("screenshot", """{"session":"s1"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Text, null));
@@ -164,7 +176,9 @@ public sealed class McpArgumentMappingTests
             region => region.Width.ShouldBe(30),
             region => region.Height.ShouldBe(4));
 
-        Errors("screenshot", """{"session":"s1","format":"png"}""").ShouldNotBeEmpty();
+        Bind("screenshot", """{"session":"s1","format":"svg"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Svg, null));
+        Bind("screenshot", """{"session":"s1","format":"png"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Png, null));
+        Errors("screenshot", """{"session":"s1","format":"gif"}""").ShouldNotBeEmpty();
         Errors("screenshot", """{"session":"s1","region":"1,2"}""").ShouldNotBeEmpty();
     }
 

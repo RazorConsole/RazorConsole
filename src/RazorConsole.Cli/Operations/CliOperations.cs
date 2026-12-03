@@ -34,7 +34,8 @@ internal interface ICliStream
 /// <param name="Session">The session the request ran against, if any.</param>
 /// <param name="Data">The result fields, merged into the JSON envelope; a JSON object.</param>
 /// <param name="Text">The human-readable result.</param>
-internal sealed record CliResult(DiagnosticsError? Error, string? Session, JsonElement? Data, string? Text)
+/// <param name="Attachment">An image the result carries besides <paramref name="Data"/>; the MCP server sends it as its own content block.</param>
+internal sealed record CliResult(DiagnosticsError? Error, string? Session, JsonElement? Data, string? Text, CliAttachment? Attachment = null)
 {
     public bool Ok => Error is null;
 
@@ -43,6 +44,14 @@ internal sealed record CliResult(DiagnosticsError? Error, string? Session, JsonE
     public static CliResult Failure(string code, string message, JsonElement? data = null, string? session = null)
         => new(new DiagnosticsError(code, message, data), session, null, null);
 }
+
+/// <summary>
+/// An image a result carries: SVG as <paramref name="Text"/>, or a binary format as <paramref name="Bytes"/>.
+/// </summary>
+/// <param name="MimeType">The media type, such as <c>image/svg+xml</c>.</param>
+/// <param name="Bytes">The binary image, or <see langword="null"/> for a text image.</param>
+/// <param name="Text">The text image, or <see langword="null"/> for a binary image.</param>
+internal sealed record CliAttachment(string MimeType, byte[]? Bytes, string? Text);
 
 /// <summary>
 /// The operations before the session host exists: every request fails with <c>internal</c>.

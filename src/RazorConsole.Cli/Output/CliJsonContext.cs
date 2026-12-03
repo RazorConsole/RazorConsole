@@ -19,6 +19,7 @@ internal sealed record UsageErrorData(IReadOnlyList<string> Errors);
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(UsageErrorData))]
 [JsonSerializable(typeof(DoctorResult))]
+[JsonSerializable(typeof(ScreenImageResult))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
 }

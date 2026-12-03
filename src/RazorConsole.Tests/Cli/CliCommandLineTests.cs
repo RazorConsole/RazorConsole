@@ -269,12 +269,35 @@ public sealed class CliCommandLineTests
     public void Mouse_RejectsInvalidEvents(params string[] args) => ShouldBeUsageError(Parse(args));
 
     [Fact]
+    public void RecordVerbs_BuildRequests()
+    {
+        var file = Path.GetFullPath("out.cast");
+        Parse("record", "start").Request.ShouldBe(new RecordRequest(RecordAction.Start));
+        Parse("record", "stop").Request.ShouldBe(new RecordRequest(RecordAction.Stop));
+        Parse("record", "stop", "-o", file).Request.ShouldBe(new RecordRequest(RecordAction.Stop, null, file));
+        Parse("record", "save").Request.ShouldBe(new RecordRequest(RecordAction.Save));
+        Parse("record", "save", "--last", "2m", "--output", file).Request
+            .ShouldBe(new RecordRequest(RecordAction.Save, TimeSpan.FromMinutes(2), file));
+    }
+
+    [Theory]
+    [InlineData("record")]
+    [InlineData("record", "save", "--last", "11m")]
+    [InlineData("record", "save", "--last", "0s")]
+    [InlineData("record", "start", "--last", "5s")]
+    public void RecordVerbs_RejectInvalidOptions(params string[] args) => ShouldBeUsageError(Parse(args));
+
+    [Fact]
     public void ScreenVerbs_BuildRequests()
     {
         Parse("screen").Request.ShouldBe(new ScreenRequest(ScreenFormat.Text, null));
         Parse("screen", "--format", "json", "--region", "0,1,40,10").Request
             .ShouldBe(new ScreenRequest(ScreenFormat.Json, new DiagnosticsRegion(0, 1, 40, 10)));
         Parse("screen", "--format", "ansi").Request.ShouldBe(new ScreenRequest(ScreenFormat.Ansi, null));
+        Parse("screen", "--format", "svg").Request.ShouldBe(new ScreenRequest(ScreenFormat.Svg, null));
+        Parse("screen", "--format", "png", "-o", "out.png").Request.ShouldBe(new ScreenRequest(ScreenFormat.Png, null, "out.png"));
+        Parse("screen", "--format", "svg", "-o", "out.svg", "--region", "0,1,40,10").Request
+            .ShouldBe(new ScreenRequest(ScreenFormat.Svg, new DiagnosticsRegion(0, 1, 40, 10), "out.svg"));
         Parse("frames").Request.ShouldBe(new FramesRequest(1));
         Parse("frames", "--last", "50").Request.ShouldBe(new FramesRequest(50));
         Parse("diff").Request.ShouldBe(new DiffRequest(null, null));
@@ -284,7 +307,9 @@ public sealed class CliCommandLineTests
     }
 
     [Theory]
-    [InlineData("screen", "--format", "svg")]
+    [InlineData("screen", "--format", "png")]
+    [InlineData("screen", "--output", "out.svg")]
+    [InlineData("screen", "--format", "json", "-o", "out.json")]
     [InlineData("screen", "--region", "0,0,0,1")]
     [InlineData("screen", "--region", "0,0,10")]
     [InlineData("frames", "--last", "0")]
