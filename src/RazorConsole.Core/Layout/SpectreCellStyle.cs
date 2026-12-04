@@ -27,28 +27,36 @@ internal static class SpectreCellStyle
             ? new CellStyle(ToCellColor(value.Foreground), ToCellColor(value.Background), (CellDecoration)(ushort)value.Decoration)
             : CellStyle.Plain;
 
-    public static CellColor ToCellColor(Color color)
+    public static CellColor ToCellColor(Color color) => ToCellColor(color, ref s_accessorsWork, ReadWithAccessors);
+
+    // Reads the palette index with readWithAccessors until it throws MissingMemberException; from then on, by name.
+    internal static CellColor ToCellColor(Color color, ref bool accessorsWork, Func<Color, CellColor> readWithAccessors)
     {
-        if (Volatile.Read(ref s_accessorsWork))
+        if (Volatile.Read(ref accessorsWork))
         {
             try
             {
-                if (GetIsDefault(ref color))
-                {
-                    return CellColor.Default;
-                }
-
-                return GetNumber(ref color) is { } index
-                    ? CellColor.FromPalette(index)
-                    : CellColor.FromRgb(color.R, color.G, color.B);
+                return readWithAccessors(color);
             }
             catch (MissingMemberException)
             {
-                Volatile.Write(ref s_accessorsWork, false);
+                Volatile.Write(ref accessorsWork, false);
             }
         }
 
         return ToCellColorByName(color);
+    }
+
+    private static CellColor ReadWithAccessors(Color color)
+    {
+        if (GetIsDefault(ref color))
+        {
+            return CellColor.Default;
+        }
+
+        return GetNumber(ref color) is { } index
+            ? CellColor.FromPalette(index)
+            : CellColor.FromRgb(color.R, color.G, color.B);
     }
 
     // The slower way, from the markup name Spectre gives a color: "default", a palette name, or "#rrggbb".

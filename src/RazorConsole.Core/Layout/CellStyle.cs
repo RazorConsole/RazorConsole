@@ -17,12 +17,17 @@ public readonly struct CellColor : IEquatable<CellColor>
 
     private readonly byte _kind;
 
+    // A palette color keeps its index in _r.
+    private readonly byte _r;
+    private readonly byte _g;
+    private readonly byte _b;
+
     private CellColor(byte kind, byte r, byte g, byte b)
     {
         _kind = kind;
-        R = r;
-        G = g;
-        B = b;
+        _r = r;
+        _g = g;
+        _b = b;
     }
 
     /// <summary>The terminal's default color.</summary>
@@ -38,16 +43,16 @@ public readonly struct CellColor : IEquatable<CellColor>
     public bool IsRgb => _kind == RgbKind;
 
     /// <summary>The palette index (0–255) of a palette color; 0 otherwise.</summary>
-    public byte Index => IsPalette ? R : (byte)0;
+    public byte Index => IsPalette ? _r : (byte)0;
 
-    /// <summary>The red component of a 24-bit color; for a palette color, its index.</summary>
-    public byte R { get; }
+    /// <summary>The red component of a 24-bit color; 0 otherwise (a palette color's index is <see cref="Index"/>).</summary>
+    public byte R => IsRgb ? _r : (byte)0;
 
-    /// <summary>The green component of a 24-bit color.</summary>
-    public byte G { get; }
+    /// <summary>The green component of a 24-bit color; 0 otherwise.</summary>
+    public byte G => IsRgb ? _g : (byte)0;
 
-    /// <summary>The blue component of a 24-bit color.</summary>
-    public byte B { get; }
+    /// <summary>The blue component of a 24-bit color; 0 otherwise.</summary>
+    public byte B => IsRgb ? _b : (byte)0;
 
     /// <summary>An entry of the terminal's 256-color palette: 0–7 the standard colors, 8–15 their bright versions.</summary>
     public static CellColor FromPalette(byte index) => new(PaletteKind, index, 0, 0);
@@ -55,11 +60,11 @@ public readonly struct CellColor : IEquatable<CellColor>
     /// <summary>A 24-bit color.</summary>
     public static CellColor FromRgb(byte r, byte g, byte b) => new(RgbKind, r, g, b);
 
-    public bool Equals(CellColor other) => _kind == other._kind && R == other.R && G == other.G && B == other.B;
+    public bool Equals(CellColor other) => _kind == other._kind && _r == other._r && _g == other._g && _b == other._b;
 
     public override bool Equals(object? obj) => obj is CellColor other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(_kind, R, G, B);
+    public override int GetHashCode() => HashCode.Combine(_kind, _r, _g, _b);
 
     public override string ToString()
         => _kind switch

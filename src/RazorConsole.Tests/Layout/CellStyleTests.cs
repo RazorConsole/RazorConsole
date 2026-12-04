@@ -33,6 +33,36 @@ public sealed class CellStyleTests
     }
 
     [Fact]
+    public void ToCellColor_FallsBackToMarkupNames_OnceTheAccessorsAreMissing()
+    {
+        var accessorsWork = true;
+        var calls = 0;
+        CellColor Missing(Color _)
+        {
+            calls++;
+            throw new MissingMemberException("Color", "Number");
+        }
+
+        SpectreCellStyle.ToCellColor(Color.Blue, ref accessorsWork, Missing).ShouldBe(CellColor.FromPalette(12));
+        SpectreCellStyle.ToCellColor(new Color(1, 2, 3), ref accessorsWork, Missing).ShouldBe(CellColor.FromRgb(1, 2, 3));
+        SpectreCellStyle.ToCellColor(Color.Default, ref accessorsWork, Missing).ShouldBe(CellColor.Default);
+
+        accessorsWork.ShouldBeFalse();
+        calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public void PaletteColors_DoNotExposeTheirIndexAsRgb()
+    {
+        var palette = CellColor.FromPalette(196);
+
+        palette.Index.ShouldBe((byte)196);
+        (palette.R, palette.G, palette.B).ShouldBe(((byte)0, (byte)0, (byte)0));
+        palette.ShouldNotBe(CellColor.FromPalette(195));
+        CellColor.FromRgb(196, 0, 0).Index.ShouldBe((byte)0);
+    }
+
+    [Fact]
     public void SpectreColors_RoundTripThroughCellColors()
     {
         foreach (var color in new[] { Color.Red, Color.Grey70, Color.Default, new Color(53, 132, 29) })
