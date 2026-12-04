@@ -58,7 +58,8 @@ internal sealed class WidgetFrameSource(Widget root, LayoutSize size) : FrameSou
 /// <remarks>
 /// The frame loop paints only the newest source, so a render that a later one replaced before it was painted is never
 /// laid out. The layout is kept and painted again for repaints (animations), and made again when the terminal size or
-/// the scroll state changed since. Reading <see cref="Layouts"/> lays the tree out if it was not yet.
+/// the scroll state changed since. Reading <see cref="Layouts"/> lays the tree out if it was not yet, unless a newer
+/// render was already laid out: then it reads the layout this tree was shown with, or none.
 /// </remarks>
 internal sealed class VdomFrameSource : FrameSource
 {
@@ -87,15 +88,15 @@ internal sealed class VdomFrameSource : FrameSource
 
     public override IReadOnlyCollection<VNodeLayoutInfo>? Layouts
     {
-        get => EnsureLayout().Layouts;
+        get => EnsureLayout(forPaint: false)?.Layouts;
         init => throw new NotSupportedException("The layout of a rendered tree comes from laying it out.");
     }
 
-    public override IReadOnlyDictionary<string, string?>? LayoutParents => EnsureLayout().LayoutParents;
+    public override IReadOnlyDictionary<string, string?>? LayoutParents => EnsureLayout(forPaint: false)?.LayoutParents;
 
     public override TerminalCanvas Paint()
     {
-        var layout = EnsureLayout();
+        var layout = EnsureLayout(forPaint: true)!;
         var canvas = new TerminalCanvas(layout.Size.Width, layout.Size.Height);
         var context = new PaintContext(canvas) { DeferAbsolute = true };
         layout.Root.Paint(context);
@@ -103,15 +104,24 @@ internal sealed class VdomFrameSource : FrameSource
         return canvas;
     }
 
-    private FrameLayout EnsureLayout()
+    private FrameLayout? EnsureLayout(bool forPaint)
     {
         lock (_sync)
         {
-            if (_layout is null || _layout.Key != _layouter.CurrentKey())
+            if (_layout is not null && _layout.Key == _layouter.CurrentKey())
             {
-                _layout = _layouter.Layout(Root!, RenderSequence);
+                return _layout;
             }
 
+            // A layout writes the shared scroll state, so a tree that a newer render already replaced on screen is not
+            // laid out again just to be read (diagnostics holding an older frame): it keeps the layout it was shown
+            // with, or has none. The frame loop only paints the newest source.
+            if (!forPaint && RenderSequence != 0 && RenderSequence < _layouter.AppliedSequence)
+            {
+                return _layout;
+            }
+
+            _layout = _layouter.Layout(Root!, RenderSequence);
             return _layout;
         }
     }
