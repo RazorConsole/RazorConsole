@@ -347,6 +347,37 @@ public sealed class LiveDisplayCanvasTests
     }
 
     [Fact]
+    public async Task PaintErrors_AreLogged_WriteNothing_AndTheNextFrameIsPresented()
+    {
+        var captured = new List<IRenderable>();
+        var logger = new RecordingLogger();
+        var source = new FailingSource();
+        await using var canvas = new LiveDisplayCanvas(new ConsoleLiveDisplayOptions { UseAlternateScreenBuffer = false }, CreateConsole(captured), logger);
+        canvas.UpdateTarget(source);
+        await canvas.WhenIdleAsync(Token);
+        var previous = canvas.LastFrame.ShouldNotBeNull();
+        var writes = captured.Count;
+
+        source.Fail = true;
+        Should.NotThrow(canvas.Refresh);
+        await canvas.WhenIdleAsync(Token);
+
+        logger.Entries.Count.ShouldBe(1);
+        logger.Entries[0].Level.ShouldBe(LogLevel.Error);
+        logger.Entries[0].Exception.ShouldBeOfType<InvalidOperationException>();
+        captured.Count.ShouldBe(writes);
+        canvas.LastFrame.ShouldBeSameAs(previous);
+
+        source.Fail = false;
+        canvas.Refresh();
+        await canvas.WhenIdleAsync(Token);
+
+        captured.Count.ShouldBe(writes + 1);
+        canvas.LastFrame.ShouldNotBeNull().Sequence.ShouldBeGreaterThan(previous.Sequence);
+        logger.Entries[^1].Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
     public async Task Refresh_AfterWriteError_RedrawsEverything()
     {
         var captured = new List<IRenderable>();
@@ -549,6 +580,23 @@ public sealed class LiveDisplayCanvasTests
         {
             var canvas = new TerminalCanvas(4, 1);
             canvas.Write(0, 0, (++_paints).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return canvas;
+        }
+    }
+
+    private sealed class FailingSource : FrameSource
+    {
+        public bool Fail { get; set; }
+
+        public override TerminalCanvas Paint()
+        {
+            if (Fail)
+            {
+                throw new InvalidOperationException("Paint failed.");
+            }
+
+            var canvas = new TerminalCanvas(4, 1);
+            canvas.Write(0, 0, "ok");
             return canvas;
         }
     }
