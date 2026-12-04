@@ -34,9 +34,10 @@ public sealed class AnsiFrameEncoderTests
 
             if (step == 20)
             {
-                // A write that may not have reached the terminal: the next frame is drawn in full.
+                // A write that may not have reached the terminal, cut off inside a styled run and a link: the next
+                // frame is drawn in full.
                 encoder.Invalidate();
-                terminal.Feed("garbage");
+                terminal.Feed("\u001b[41;1mgar\u001b]8;;https://x.example\u001b\\bage");
             }
         }
     }
