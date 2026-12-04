@@ -1,5 +1,9 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using RazorConsole.Core.Extensions;
+
 namespace RazorConsole.Core.Input;
 
 /// <summary>
@@ -10,47 +14,79 @@ namespace RazorConsole.Core.Input;
 /// A console that does not decode terminal sequences itself (input read through <see cref="Console.ReadKey(bool)"/>)
 /// still gets SGR mouse reports decoded here when mouse events are enabled. A partial mouse report is never posted as
 /// keys, so it cannot leak into a text input.
+/// <para>
+/// When the console goes away (<see cref="IOException"/> or <see cref="InvalidOperationException"/>), the input ends.
+/// Any other failure is logged and reading resumes after 200 ms, so one bad read never stops the app's input.
+/// </para>
 /// </remarks>
-internal sealed class ConsoleTerminalInput(IConsoleInput console, ConsoleAppOptions? options = null) : ITerminalInput
+internal sealed class ConsoleTerminalInput(
+    IConsoleInput console,
+    ConsoleAppOptions? options = null,
+    ILogger<ConsoleTerminalInput>? logger = null) : ITerminalInput
 {
+    private readonly ILogger _logger = logger ?? NullLogger<ConsoleTerminalInput>.Instance;
+
     private bool MouseEnabled => options?.ConsoleLiveDisplayOptions.EnableMouseEvents == true;
 
     public async Task RunAsync(Action<TerminalInputEvent> post, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(post);
-        try
+        while (!cancellationToken.IsCancellationRequested)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
-                if (console.TryReadMouse(out var mouse))
+                await ReadUntilFailureAsync(post, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            {
+                // The console went away (closed, or input redirected and ended): this input ends.
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogTransientKeyboardInputFailure(ex);
+                try
                 {
-                    post(new MouseInputEvent(mouse));
-                    continue;
+                    await Task.Delay(200, cancellationToken).ConfigureAwait(false);
                 }
-
-                if (!console.KeyAvailable)
+                catch (OperationCanceledException)
                 {
-                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    return;
                 }
-
-                var key = console.ReadKey(intercept: true);
-                if (!console.DecodesTerminalSequences && MouseEnabled
-                    && (key.KeyChar == '\u001b' || (key.KeyChar == '[' && key.Modifiers.HasFlag(ConsoleModifiers.Alt))))
-                {
-                    await ReadEscapeAsync(key, post, cancellationToken).ConfigureAwait(false);
-                    continue;
-                }
-
-                post(TerminalInputEvents.Group(key, () => console.KeyAvailable, () => console.ReadKey(intercept: true)));
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    }
+
+    private async Task ReadUntilFailureAsync(Action<TerminalInputEvent> post, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
         {
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
-        {
-            // The console went away (closed, or input redirected and ended): this input ends.
+            if (console.TryReadMouse(out var mouse))
+            {
+                post(new MouseInputEvent(mouse));
+                continue;
+            }
+
+            if (!console.KeyAvailable)
+            {
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            var key = console.ReadKey(intercept: true);
+            if (!console.DecodesTerminalSequences && MouseEnabled
+                && (key.KeyChar == '\u001b' || (key.KeyChar == '[' && key.Modifiers.HasFlag(ConsoleModifiers.Alt))))
+            {
+                await ReadEscapeAsync(key, post, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            post(TerminalInputEvents.Group(key, () => console.KeyAvailable, () => console.ReadKey(intercept: true)));
         }
     }
 

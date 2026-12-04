@@ -70,6 +70,30 @@ public sealed class InputRouterTests
         failure.Reason.ShouldBe(InputUnavailableReason.Stopped);
     }
 
+    [Fact]
+    public async Task Router_KeepsReadingTheConsole_AfterATransientFailure()
+    {
+        // WindowsConsoleInput throws Win32Exception when ReadConsoleInputW fails.
+        var calls = 0;
+        var readAfterFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var console = Substitute.For<IConsoleInput>();
+        console.KeyAvailable.Returns(_ => ++calls == 1 ? throw new System.ComponentModel.Win32Exception(5) : calls == 2);
+        console.ReadKey(true).Returns(_ =>
+        {
+            readAfterFailure.TrySetResult();
+            return new ConsoleKeyInfo('x', ConsoleKey.X, false, false, false);
+        });
+        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = router.RunAsync(new ConsoleTerminalInput(console), stop.Token);
+
+        await readAfterFailure.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        loop.IsCompleted.ShouldBeFalse();
+
+        await stop.CancelAsync();
+        await loop.WaitAsync(Token);
+    }
+
     private static async Task<List<TerminalInputEvent>> ReadAsync(ConsoleTerminalInput input, QueuedConsole console, int count)
     {
         var events = new List<TerminalInputEvent>();
