@@ -32,6 +32,18 @@ internal sealed class FrameLayouter(
     /// <summary>How many layouts ran, for tests and benchmarks.</summary>
     public int LayoutCount => Volatile.Read(ref _layoutCount);
 
+    /// <summary>The sequence of the newest render whose layout was applied, or 0 before any.</summary>
+    public long AppliedSequence
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _appliedSequence;
+            }
+        }
+    }
+
     /// <summary>
     /// What a layout depends on besides the tree: the viewport and the scroll state set from outside layout. A layout
     /// made for another key is out of date.

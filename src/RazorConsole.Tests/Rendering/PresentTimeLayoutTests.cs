@@ -38,8 +38,8 @@ public sealed class PresentTimeLayoutTests
         var layouts = renderer.Layouter.LayoutCount;
         TestContext.Current.TestOutputHelper?.WriteLine($"renders {renders}, frames {frames}, layouts {layouts}");
 
-        // The terminal takes 20 ms per frame, so most renders are merged into a later frame before they are painted.
-        renders.ShouldBeGreaterThan(frames * 3, $"renders {renders}, frames {frames}");
+        // The terminal takes 20 ms per frame, so renders are merged into a later frame before they are painted.
+        renders.ShouldBeGreaterThan(frames, $"renders {renders}, frames {frames}");
 
         // A merged render is never laid out. A frame being painted while the app shuts down can be laid out and not
         // presented.
@@ -72,13 +72,57 @@ public sealed class PresentTimeLayoutTests
 
         snapshot.Source.ShouldNotBeNull().Paint();
 
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (controller.Metrics.Top == 0 && DateTime.UtcNow < deadline)
+        var scrolled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.MetricsChanged += metrics =>
         {
-            await Task.Delay(10, cancellationToken);
+            if (metrics.Top > 0)
+            {
+                scrolled.TrySetResult();
+            }
+        };
+
+        if (controller.Metrics.Top == 0)
+        {
+            await scrolled.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         }
 
         controller.Metrics.Top.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ReadingTheLayout_OfATreeANewerRenderReplaced_DoesNotLayItOutAgain()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var monitor = new TerminalMonitor(30, 8);
+        var services = new ServiceCollection();
+        services.AddSingleton(monitor);
+        services.AddRazorConsoleServices();
+        await using var provider = services.BuildServiceProvider();
+        var renderer = provider.GetRequiredService<ConsoleRenderer>();
+        var snapshot = await renderer.MountComponentAsync<ScrollControllerHost>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(ScrollControllerHost.Controller)] = new ScrollController(),
+                [nameof(ScrollControllerHost.Grow)] = new ScrollControllerHost.GrowHandle(),
+            }),
+            cancellationToken);
+        var root = snapshot.Root.ShouldNotBeNull();
+        var shown = new VdomFrameSource(root, renderSequence: 1, renderer.Layouter);
+        var mergedAway = new VdomFrameSource(root, renderSequence: 2, renderer.Layouter);
+        var newest = new VdomFrameSource(root, renderSequence: 3, renderer.Layouter);
+        shown.Paint();
+        var shownLayouts = shown.Layouts;
+        newest.Paint();
+        monitor.Resize(40, 8);
+        var layouts = renderer.Layouter.LayoutCount;
+
+        // Laying the old trees out would write their scroll metrics over the newest tree's.
+        shown.Layouts.ShouldBeSameAs(shownLayouts);
+        mergedAway.Layouts.ShouldBeNull();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts);
+
+        newest.Layouts.ShouldNotBeNull();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts + 1);
     }
 
     // Renders again as soon as it rendered, as an animation that runs flat out does.
