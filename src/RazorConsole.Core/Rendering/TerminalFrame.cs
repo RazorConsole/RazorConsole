@@ -11,12 +11,24 @@ namespace RazorConsole.Core.Rendering;
 /// </summary>
 /// <remarks>
 /// A frame never changes after it was created, so a backend may keep it, for example to write only the cells that
-/// changed in the next frame. Frames are created by RazorConsole: the frame loop for every frame it presents, and
-/// <c>RazorConsole.Testing</c> for the screens it captures.
+/// changed in the next frame. The frame loop creates one for every frame it presents, and <c>RazorConsole.Testing</c>
+/// for the screens it captures; backend tests can create their own with <see cref="TerminalFrame(TerminalCanvas, long)"/>.
 /// </remarks>
 public class TerminalFrame
 {
     private readonly TerminalCanvas _canvas;
+
+    /// <summary>
+    /// Creates a frame showing the cells of <paramref name="canvas"/>, for example to test a backend's
+    /// <see cref="ITerminal.PresentAsync"/>. The cells are copied, so later changes to the canvas do not change the frame.
+    /// </summary>
+    /// <param name="canvas">The cells to show.</param>
+    /// <param name="sequence">The frame's <see cref="Sequence"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="canvas"/> is <see langword="null"/>.</exception>
+    public TerminalFrame(TerminalCanvas canvas, long sequence = 0)
+        : this(sequence, null, (canvas ?? throw new ArgumentNullException(nameof(canvas))).Copy())
+    {
+    }
 
     internal TerminalFrame(long sequence, FrameSource? source, TerminalCanvas canvas)
     {

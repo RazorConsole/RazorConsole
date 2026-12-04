@@ -47,12 +47,8 @@ internal sealed class TerminalMonitor : ITerminalViewport, IDisposable
     {
         ArgumentNullException.ThrowIfNull(terminal);
         Unfollow();
-        var size = terminal.Size;
-        if (size.Width > 0 && size.Height > 0)
-        {
-            Resize(size.Width, size.Height);
-        }
 
+        // Subscribe before reading the size: a resize in between then only repeats a Resize, instead of being lost.
         if (trackResizes)
         {
             lock (_sync)
@@ -61,6 +57,12 @@ internal sealed class TerminalMonitor : ITerminalViewport, IDisposable
             }
 
             terminal.Resized += OnTerminalResized;
+        }
+
+        var size = terminal.Size;
+        if (size.Width > 0 && size.Height > 0)
+        {
+            Resize(size.Width, size.Height);
         }
     }
 

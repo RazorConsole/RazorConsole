@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RazorConsole.Core;
 using RazorConsole.Core.Input;
+using RazorConsole.Core.Layout;
 using RazorConsole.Core.Rendering;
 
 namespace RazorConsole.Tests.Rendering;
@@ -35,6 +36,35 @@ public sealed class CustomTerminalTests
 
         await host.StopAsync(cancellationToken);
         terminal.DisposeCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Follow_SeesAResize_ThatHappensWhileItSubscribes()
+    {
+        // Like the console backend, whose resize watcher only starts (and takes its baseline) on the first subscriber.
+        var terminal = Substitute.For<ITerminal>();
+        var size = new TerminalSize(20, 5);
+        terminal.Size.Returns(_ => size);
+        terminal.When(t => t.Resized += Arg.Any<Action<TerminalSize>>()).Do(_ => size = new TerminalSize(40, 10));
+        using var monitor = new TerminalMonitor(1, 1);
+
+        monitor.Follow(terminal, trackResizes: true);
+
+        monitor.Width.ShouldBe(40);
+        monitor.Height.ShouldBe(10);
+    }
+
+    [Fact]
+    public void AFrameBuiltFromACanvas_KeepsItsCells_WhenTheCanvasChangesLater()
+    {
+        var canvas = new TerminalCanvas(5, 1);
+        canvas.Write(0, 0, "hello");
+
+        var frame = new TerminalFrame(canvas, sequence: 7);
+        canvas.Write(0, 0, "bye  ");
+
+        frame.Sequence.ShouldBe(7);
+        frame.ScreenText.ShouldBe("hello");
     }
 
     [Fact]
@@ -94,6 +124,7 @@ public sealed class CustomTerminalTests
         private readonly Channel<TerminalInputEvent> _input = Channel.CreateUnbounded<TerminalInputEvent>();
         private readonly object _sync = new();
         private readonly List<TerminalFrame> _frames = [];
+        private TaskCompletionSource _presented = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TerminalSize _size = size;
         private int _disposeCount;
 
@@ -120,11 +151,15 @@ public sealed class CustomTerminalTests
 
         public ValueTask PresentAsync(TerminalFrame frame, CancellationToken cancellationToken = default)
         {
+            TaskCompletionSource presented;
             lock (_sync)
             {
                 _frames.Add(frame);
+                presented = _presented;
+                _presented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
+            presented.TrySetResult();
             return ValueTask.CompletedTask;
         }
 
@@ -144,9 +179,11 @@ public sealed class CustomTerminalTests
 
         public async Task<TerminalFrame> WaitForFrameAsync(Func<TerminalFrame, bool> match, CancellationToken cancellationToken)
         {
-            var deadline = DateTime.UtcNow + Timeout;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(Timeout);
             while (true)
             {
+                Task presented;
                 lock (_sync)
                 {
                     if (_frames.Count > 0 && match(_frames[^1]))
@@ -154,14 +191,21 @@ public sealed class CustomTerminalTests
                         return _frames[^1];
                     }
 
-                    if (DateTime.UtcNow > deadline)
+                    presented = _presented.Task;
+                }
+
+                try
+                {
+                    await presented.WaitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    lock (_sync)
                     {
                         throw new TimeoutException(
                             "No matching frame. Last frame:\n" + (_frames.Count > 0 ? _frames[^1].ToDiagnosticString() : "<none>"));
                     }
                 }
-
-                await Task.Delay(10, cancellationToken);
             }
         }
 
