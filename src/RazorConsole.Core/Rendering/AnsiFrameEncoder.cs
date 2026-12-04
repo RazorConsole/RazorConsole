@@ -26,7 +26,8 @@ internal readonly record struct AnsiOutputCapabilities(ColorSystem Colors, bool 
 /// </para>
 /// <para>
 /// The first frame, a frame after <see cref="Invalidate"/>, and a frame whose size or terminal size changed are written
-/// in full after erasing the viewport (never the scrollback). Autowrap is off while a frame is written, so the last
+/// in full after resetting the style, closing any link a failed write left open, and erasing the viewport (never the
+/// scrollback). Autowrap is off while a frame is written, so the last
 /// column never scrolls the screen, and the cursor is hidden while drawing.
 /// </para>
 /// </remarks>
@@ -67,7 +68,15 @@ internal sealed class AnsiFrameEncoder(bool hideCursor)
         _builder.Append(RM(DECTCEM)).Append(RM(DECAWM));
         if (fullRedraw)
         {
+            // A failed write may have left a style or a link open, and ED(2) erases in the current background.
+            _builder.Append("\u001b[0m");
+            if (capabilities.Links)
+            {
+                _builder.Append("\u001b]8;;\u001b\\");
+            }
+
             _builder.Append(ED(2)).Append(CUP(1, 1));
+            _linkIds.Clear();
         }
 
         for (var y = 0; y < rows; y++)
