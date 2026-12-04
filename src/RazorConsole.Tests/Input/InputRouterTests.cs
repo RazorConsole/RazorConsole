@@ -1,8 +1,14 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using Microsoft.AspNetCore.Components.Web;
 using RazorConsole.Core;
+using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
+using RazorConsole.Core.Rendering;
+using RazorConsole.Core.Rendering.ComponentMarkup;
+using RazorConsole.Core.Vdom;
+using Spectre.Console;
 
 namespace RazorConsole.Tests.Input;
 
@@ -94,6 +100,94 @@ public sealed class InputRouterTests
         await loop.WaitAsync(Token);
     }
 
+    [Fact]
+    public async Task Router_DispatchesTerminalAndSubmittedInput_InTheOrderItArrived()
+    {
+        await using var keys = await KeyRecorder.CreateAsync();
+        var router = new InputRouter(keys.Manager);
+        var input = new ManualInput();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = router.RunAsync(input, stop.Token);
+        await input.Started.WaitAsync(Token);
+
+        // Hold the dispatcher on the first key so the rest queue up behind it.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        keys.Hold = release.Task;
+        input.Post(Key('a'));
+        await keys.Held.WaitAsync(Token);
+        var submitted = router.Submit([Key('b')]);
+        input.Post(Key('c'));
+        release.SetResult();
+
+        await submitted.Completion.WaitAsync(Token);
+        await keys.WaitForAsync(3);
+        keys.Pressed.ShouldBe(["a", "b", "c"]);
+
+        await stop.CancelAsync();
+        await loop.WaitAsync(Token);
+    }
+
+    [Fact]
+    public async Task Router_SkipsASubmissionWithdrawnBeforeItStarted()
+    {
+        await using var keys = await KeyRecorder.CreateAsync();
+        var router = new InputRouter(keys.Manager);
+        var withdrawn = router.Submit([Key('a')]);
+        var kept = router.Submit([Key('b')]);
+
+        withdrawn.TryCancel().ShouldBeTrue();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = router.RunAsync(null, stop.Token);
+
+        await kept.Completion.WaitAsync(Token);
+        withdrawn.Completion.IsCanceled.ShouldBeTrue();
+        keys.Pressed.ShouldBe(["b"]);
+
+        await stop.CancelAsync();
+        await loop.WaitAsync(Token);
+    }
+
+    [Fact]
+    public async Task Router_KeepsRunning_AfterASubmissionFails()
+    {
+        await using var keys = await KeyRecorder.CreateAsync();
+        var router = new InputRouter(keys.Manager);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = router.RunAsync(null, stop.Token);
+
+        var mouse = router.Submit([new MouseInputEvent(new TerminalMouseEvent(TerminalMouseKind.Down, 0, 0))]);
+        var failure = await Should.ThrowAsync<InputUnavailableException>(() => mouse.Completion.WaitAsync(Token));
+        failure.Reason.ShouldBe(InputUnavailableReason.MouseDisabled);
+
+        await router.Submit([Key('a')]).Completion.WaitAsync(Token);
+        keys.Pressed.ShouldBe(["a"]);
+        loop.IsCompleted.ShouldBeFalse();
+
+        await stop.CancelAsync();
+        await loop.WaitAsync(Token);
+    }
+
+    [Fact]
+    public async Task Router_DeliversInputSubmittedBeforeItStarted()
+    {
+        await using var keys = await KeyRecorder.CreateAsync();
+        var router = new InputRouter(keys.Manager);
+        var early = router.Submit([Key('a')]);
+        early.Completion.IsCompleted.ShouldBeFalse();
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var loop = router.RunAsync(null, stop.Token);
+
+        await early.Completion.WaitAsync(Token);
+        keys.Pressed.ShouldBe(["a"]);
+
+        await stop.CancelAsync();
+        await loop.WaitAsync(Token);
+    }
+
+    private static KeyInputEvent Key(char c)
+        => new(new ConsoleKeyInfo(c, ConsoleKey.A + (c - 'a'), false, false, false));
+
     private static async Task<List<TerminalInputEvent>> ReadAsync(ConsoleTerminalInput input, QueuedConsole console, int count)
     {
         var events = new List<TerminalInputEvent>();
@@ -111,6 +205,96 @@ public sealed class InputRouterTests
         await reading.WaitAsync(TimeSpan.FromSeconds(10), Token);
         console.Remaining.ShouldBe(0);
         return events;
+    }
+
+    /// <summary>One focused element with a keydown handler; records the keys dispatched to it, in order.</summary>
+    private sealed class KeyRecorder : IKeyboardEventDispatcher, IAsyncDisposable
+    {
+        private const ulong KeyDownHandler = 1;
+        private readonly List<string> _pressed = [];
+        private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly VNode _root;
+        private ConsoleLiveDisplayContext? _context;
+        private FocusManager.FocusSession? _session;
+
+        private KeyRecorder()
+        {
+            var target = VNode.CreateElement("div");
+            target.SetAttribute("data-focusable", "true");
+            target.SetKey("target");
+            target.SetEvent("onkeydown", KeyDownHandler);
+            _root = VNode.CreateElement("div");
+            _root.AddChild(target);
+            Manager = new KeyboardEventManager(FocusManager, this);
+        }
+
+        public FocusManager FocusManager { get; } = new();
+
+        public KeyboardEventManager Manager { get; }
+
+        /// <summary>When set, the first key dispatched waits for it.</summary>
+        public Task? Hold { get; set; }
+
+        public Task Held => _held.Task;
+
+        public IReadOnlyList<string> Pressed
+        {
+            get
+            {
+                lock (_pressed)
+                {
+                    return [.. _pressed];
+                }
+            }
+        }
+
+        public static async Task<KeyRecorder> CreateAsync()
+        {
+            var recorder = new KeyRecorder();
+            var view = ConsoleViewResult.Create("<div></div>", recorder._root, TestFrames.Of(new Text("")), Array.Empty<IAnimatedConsoleRenderable>());
+            recorder._context = ConsoleLiveDisplayContext.CreateForTesting(Substitute.For<ConsoleLiveDisplayContext.ILiveDisplayCanvas>(), view, new VdomDiffService());
+            recorder._session = recorder.FocusManager.BeginSession(recorder._context, view, CancellationToken.None);
+            ((IObserver<ConsoleRenderer.RenderSnapshot>)recorder.FocusManager).OnNext(
+                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
+            await recorder._session.InitializationTask;
+            recorder.FocusManager.CurrentFocusKey.ShouldBe("target");
+            return recorder;
+        }
+
+        public async Task WaitForAsync(int count)
+        {
+            while (Pressed.Count < count)
+            {
+                await Task.Delay(10, Token);
+            }
+        }
+
+        public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
+        {
+            if (resolveHandlerId(_root) != KeyDownHandler)
+            {
+                return false;
+            }
+
+            lock (_pressed)
+            {
+                _pressed.Add(((KeyboardEventArgs)eventArgs).Key);
+            }
+
+            if (Hold is { } hold && _held.TrySetResult())
+            {
+                await hold.WaitAsync(cancellationToken);
+            }
+
+            return true;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            _session?.Dispose();
+            _context?.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class QueuedConsole(string keys) : IConsoleInput
