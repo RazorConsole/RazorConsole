@@ -137,6 +137,12 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     /// Gets the recently captured frames, oldest first. At most 50 frames are kept,
     /// and a frame identical to the one before it is not recorded.
     /// </summary>
+    /// <remarks>
+    /// Frames are the ones the terminal presented, not one per render: like a real terminal, renders that arrive while a
+    /// frame is being drawn are merged into the next frame, so a state that lasts less than a frame may never appear here.
+    /// To assert on such a state, keep it on screen (for example, hold the <c>async</c> handler on a
+    /// <see cref="TaskCompletionSource"/>) and wait for it with <see cref="WaitUntilAsync"/>.
+    /// </remarks>
     public IReadOnlyList<HeadlessTerminalFrame> Frames
     {
         get
@@ -674,7 +680,7 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     /// Presents <paramref name="renderSnapshot"/> and waits for it. A snapshot from an earlier render than the frame on
     /// screen is ignored, so a late render notification never replaces a later frame.
     /// </summary>
-    internal void Capture(ConsoleRenderer.RenderSnapshot renderSnapshot)
+    internal async Task CaptureAsync(ConsoleRenderer.RenderSnapshot renderSnapshot, CancellationToken cancellationToken = default)
     {
         if (_liveContext is null)
         {
@@ -682,7 +688,7 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         }
 
         _liveContext.Present(renderSnapshot);
-        _liveContext.WhenIdleAsync().GetAwaiter().GetResult();
+        await _liveContext.WhenIdleAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // Called on the presenter's frame loop for every presented frame.

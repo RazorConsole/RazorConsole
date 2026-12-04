@@ -205,7 +205,7 @@ public sealed class HeadlessTerminalTests
         terminal.CurrentFrame.ContainsText("Last key: x").ShouldBeTrue();
 
         // A render notification can arrive after the input's own capture of a later render.
-        terminal.Capture(earlier);
+        await terminal.CaptureAsync(earlier, TestContext.Current.CancellationToken);
 
         terminal.CurrentFrame.ContainsText("Last key: x").ShouldBeTrue();
     }
