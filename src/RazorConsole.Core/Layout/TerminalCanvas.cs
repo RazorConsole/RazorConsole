@@ -38,6 +38,8 @@ public sealed class TerminalCanvas
         Width = cells.GetLength(1);
     }
 
+    internal TerminalCanvas Copy() => new((TerminalCell[,])_cells.Clone());
+
     public int Width { get; }
 
     public int Height { get; }

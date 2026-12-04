@@ -37,6 +37,14 @@ RazorConsole calls `PresentAsync` from a single frame loop, one call at a time, 
 
 If `PresentAsync` throws, the error is logged and the next frame is presented as usual. The backend must draw that next frame in full, because it cannot tell how much of the failed frame reached the screen.
 
+To unit-test `PresentAsync` without running an app, build a frame from a `TerminalCanvas`:
+
+```csharp
+var canvas = new TerminalCanvas(20, 2);
+canvas.Write(0, 0, "Hello");
+await backend.PresentAsync(new TerminalFrame(canvas));
+```
+
 ### Input
 
 `Input.RunAsync` reads the backend's input and posts each event:
