@@ -707,6 +707,55 @@ public sealed class FocusManagerTests
         dispatcher.Events.ShouldNotContain(("focusout", 3UL));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnNext_FocusedElementRerenderedInPlace_DoesNotDispatchFocusAgain(bool withFocusKey)
+    {
+        var dispatcher = new TestFocusEventDispatcher();
+        var manager = new FocusManager(dispatcher);
+        var view = CreateInputsView(firstIdBase: 1UL, withFocusKey, firstElementId: "first-element");
+        dispatcher.RenderedRoot = view.VdomRoot;
+
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
+        using var session = manager.BeginSession(context, view, CancellationToken.None);
+        await session.InitializationTask;
+        PushInitialSnapshot(manager, view);
+        manager.CurrentFocusKey.ShouldBe("first");
+        dispatcher.Events.Clear();
+
+        // A focus handler that re-renders its element would otherwise get focus again on every render, forever.
+        var rerendered = CreateInputsView(firstIdBase: 11UL, withFocusKey, firstElementId: "first-element");
+        dispatcher.RenderedRoot = rerendered.VdomRoot;
+        PushInitialSnapshot(manager, rerendered);
+
+        manager.CurrentFocusKey.ShouldBe("first");
+        dispatcher.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task OnNext_FocusedElementReplacedAtTheSameKey_GetsFocusEvents()
+    {
+        var dispatcher = new TestFocusEventDispatcher();
+        var manager = new FocusManager(dispatcher);
+        var view = CreateInputsView(firstIdBase: 1UL, firstElementId: "first-element");
+        dispatcher.RenderedRoot = view.VdomRoot;
+
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
+        using var session = manager.BeginSession(context, view, CancellationToken.None);
+        await session.InitializationTask;
+        PushInitialSnapshot(manager, view);
+        dispatcher.Events.Clear();
+
+        // E.g. a component re-created by a changed @key: the new instance has to learn it has focus.
+        var replaced = CreateInputsView(firstIdBase: 11UL, firstElementId: "replacement");
+        dispatcher.RenderedRoot = replaced.VdomRoot;
+        PushInitialSnapshot(manager, replaced);
+
+        manager.CurrentFocusKey.ShouldBe("first");
+        dispatcher.Events.ShouldBe(new[] { ("focusin", 12UL), ("focus", 11UL) });
+    }
+
     [Fact]
     public async Task FocusEvent_ReachingTheDispatcherAfterFocusMovedOn_IsDropped()
     {
@@ -776,10 +825,20 @@ public sealed class FocusManagerTests
     private static ConsoleRenderer.RenderSnapshot ToSnapshot(ConsoleViewResult view, long sequence)
         => new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables) with { Sequence = sequence };
 
-    private static ConsoleViewResult CreateInputsView(ulong firstIdBase)
+    private static ConsoleViewResult CreateInputsView(ulong firstIdBase, bool withFocusKey = false, string? firstElementId = null)
     {
         var first = VNode.CreateElement("input");
+        if (firstElementId is not null)
+        {
+            first.ID = firstElementId;
+        }
+
         first.SetKey("first");
+        if (withFocusKey)
+        {
+            first.SetAttribute("data-focus-key", "first-instance");
+        }
+
         first.SetEvent("onfocus", firstIdBase);
         first.SetEvent("onfocusin", firstIdBase + 1);
         first.SetEvent("onfocusout", firstIdBase + 2);
