@@ -8,7 +8,6 @@ using RazorConsole.Core.Input;
 using RazorConsole.Core.Layout;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Tests.Rendering;
 
@@ -154,7 +153,7 @@ public sealed class BusyDispatcherInputTests
         // Repaints that reached the canvas: a new target, or a refresh when the repaint could not build one.
         public int UpdateCount => Volatile.Read(ref _updateCount);
 
-        public void UpdateTarget(IRenderable? renderable) => Interlocked.Increment(ref _updateCount);
+        public void UpdateTarget(FrameSource? source) => Interlocked.Increment(ref _updateCount);
 
         public void Refresh()
         {
