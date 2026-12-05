@@ -1,21 +1,19 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
-using System.Runtime.InteropServices;
 using Spectre.Console;
 
 namespace RazorConsole.Core.Rendering;
 
+/// <summary>
+/// The terminal size the app is laid out for. It follows an <see cref="ITerminal"/> (<see cref="Follow"/>), or is set
+/// directly by hosts that resize it themselves.
+/// </summary>
 internal sealed class TerminalMonitor : ITerminalViewport, IDisposable
 {
-    public static readonly TimeSpan CheckInterval = TimeSpan.FromMilliseconds(250);
-    public static readonly TimeSpan CheckDebounce = TimeSpan.FromMilliseconds(100);
+    private readonly Lock _sync = new();
     private int _width;
     private int _height;
-    private IDisposable? _posixRegistration;
-    private CancellationTokenSource? _cts;
-    private CancellationTokenSource? _debounceCts;
-    private bool _isStarted;
-    private readonly Lock _sync = new();
+    private ITerminal? _followed;
 
     public event Action? OnResized;
 
@@ -23,6 +21,7 @@ internal sealed class TerminalMonitor : ITerminalViewport, IDisposable
 
     public int Height => _height;
 
+    /// <summary>Starts with the size of the process's console (none in the browser).</summary>
     public TerminalMonitor()
     {
         if (!OperatingSystem.IsBrowser())
@@ -30,170 +29,83 @@ internal sealed class TerminalMonitor : ITerminalViewport, IDisposable
             _width = AnsiConsole.Console.Profile.Width;
             _height = AnsiConsole.Console.Profile.Height;
         }
-        else
-        {
-            _width = 0;
-            _height = 0;
-        }
     }
 
     internal TerminalMonitor(int width, int height)
     {
-        if (width <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width), "Terminal width must be positive.");
-        }
-
-        if (height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(height), "Terminal height must be positive.");
-        }
-
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         _width = width;
         _height = height;
+    }
+
+    /// <summary>
+    /// Takes the size of <paramref name="terminal"/>, and when <paramref name="trackResizes"/> is set, every size it
+    /// reports after a resize, until disposed or until it follows another terminal.
+    /// </summary>
+    public void Follow(ITerminal terminal, bool trackResizes)
+    {
+        ArgumentNullException.ThrowIfNull(terminal);
+        Unfollow();
+
+        // Subscribe before reading the size: a resize in between then only repeats a Resize, instead of being lost.
+        if (trackResizes)
+        {
+            lock (_sync)
+            {
+                _followed = terminal;
+            }
+
+            terminal.Resized += OnTerminalResized;
+        }
+
+        var size = terminal.Size;
+        if (size.Width > 0 && size.Height > 0)
+        {
+            Resize(size.Width, size.Height);
+        }
     }
 
     internal void Resize(int width, int height)
     {
-        if (width <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width), "Terminal width must be positive.");
-        }
-
-        if (height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(height), "Terminal height must be positive.");
-        }
-
-        if (_width == width && _height == height)
-        {
-            return;
-        }
-
-        _width = width;
-        _height = height;
-        OnResized?.Invoke();
-    }
-
-    public void Start(CancellationToken cancellationToken)
-    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         lock (_sync)
         {
-            if (_isStarted)
+            if (_width == width && _height == height)
             {
                 return;
             }
+
+            _width = width;
+            _height = height;
         }
 
-        if (OperatingSystem.IsBrowser())
-        {
-            _isStarted = true;
-            return;
-        }
-
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            _posixRegistration = PosixSignalRegistration.Create(PosixSignal.SIGWINCH, _ =>
-            {
-                RequestDebouncedResize();
-            });
-            _isStarted = true;
-            return;
-        }
-
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _ = PollResizeAsync(_cts.Token);
-        _isStarted = true;
+        OnResized?.Invoke();
     }
 
-    private void RequestDebouncedResize()
+    public void Dispose() => Unfollow();
+
+    private void OnTerminalResized(TerminalSize size)
     {
+        if (size.Width > 0 && size.Height > 0)
+        {
+            Resize(size.Width, size.Height);
+        }
+    }
+
+    private void Unfollow()
+    {
+        ITerminal? followed;
         lock (_sync)
         {
-            _debounceCts?.Cancel();
-            _debounceCts?.Dispose();
-            _debounceCts = new CancellationTokenSource();
-
-            var token = _debounceCts.Token;
-
-            Task.Delay(CheckDebounce, token).ContinueWith(t =>
-            {
-                if (t.IsCompletedSuccessfully)
-                {
-                    UpdateCurrentSize();
-                    OnResized?.Invoke();
-                }
-            }, token);
+            followed = _followed;
+            _followed = null;
         }
-    }
 
-    private async Task PollResizeAsync(CancellationToken token)
-    {
-        using var timer = new PeriodicTimer(CheckInterval);
-        try
+        if (followed is not null)
         {
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                if (AnsiConsole.Console.Profile.Width != _width || AnsiConsole.Console.Profile.Height != _height)
-                {
-                    UpdateCurrentSize();
-                    OnResized?.Invoke();
-                }
-            }
+            followed.Resized -= OnTerminalResized;
         }
-        catch (OperationCanceledException)
-        {
-        }
-    }
-
-    private void UpdateCurrentSize()
-    {
-        if (OperatingSystem.IsBrowser())
-        {
-            _width = 0;
-            _height = 0;
-            return;
-        }
-
-        _width = AnsiConsole.Console.Profile.Width;
-        _height = AnsiConsole.Console.Profile.Height;
-    }
-
-    public void Dispose()
-    {
-        CancellationTokenSource? cts;
-        CancellationTokenSource? debounceCts;
-        IDisposable? registration;
-        lock (_sync)
-        {
-            cts = _cts;
-            _cts = null;
-            debounceCts = _debounceCts;
-            _debounceCts = null;
-            registration = _posixRegistration;
-            _posixRegistration = null;
-        }
-
-        registration?.Dispose();
-        DisposeSource(cts);
-        DisposeSource(debounceCts);
-    }
-
-    private static void DisposeSource(CancellationTokenSource? source)
-    {
-        if (source is null)
-        {
-            return;
-        }
-
-        try
-        {
-            source.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-
-        source.Dispose();
     }
 }

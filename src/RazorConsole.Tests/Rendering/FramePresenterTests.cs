@@ -1,6 +1,7 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using Microsoft.Extensions.Logging;
+using RazorConsole.Core.Input;
 using RazorConsole.Core.Layout;
 using RazorConsole.Core.Rendering;
 using Spectre.Console;
@@ -635,6 +636,18 @@ public sealed class FramePresenterTests
         public List<string> Calls { get; } = [];
 
         public bool KeepsLastFrameAfterDispose => true;
+
+        public TerminalSize Size => new(4, 1);
+
+        public event Action<TerminalSize>? Resized
+        {
+            add { }
+            remove { }
+        }
+
+        public ITerminalInput Input => ITerminalInput.None;
+
+        public ITerminalActions Actions => Substitute.For<ITerminalActions>();
 
         public ValueTask PresentAsync(TerminalFrame frame, CancellationToken cancellationToken = default)
         {

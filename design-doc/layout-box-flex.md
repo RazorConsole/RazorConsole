@@ -23,7 +23,7 @@ VNode tree
   -> AnsiFrameEncoder / terminal output
 ```
 
-Viewport size comes from `TerminalMonitor` through `ConsoleRenderer.CreateViewportConstraints()`:
+Viewport size comes from the terminal backend (`ITerminal.Size`, followed by `TerminalMonitor`) through `ConsoleRenderer.CreateViewportConstraints()`:
 
 ```text
 BoxConstraints(0, terminalWidth, 0, terminalHeight)

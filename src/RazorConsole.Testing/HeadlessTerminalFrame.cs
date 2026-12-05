@@ -3,6 +3,7 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using RazorConsole.Core.Layout;
+using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Testing;
@@ -13,19 +14,25 @@ namespace RazorConsole.Testing;
 public sealed class HeadlessTerminalFrame : TerminalFrame
 {
     internal HeadlessTerminalFrame(
-        long frameNumber,
+        long sequence,
         DateTimeOffset observedAt,
         TerminalCanvas canvas,
         int terminalWidth,
         int terminalHeight,
         string? focusKey,
         IReadOnlyDictionary<string, VNodeLayoutInfo> layouts)
-        : base(frameNumber, observedAt, CopyCells(canvas, terminalWidth, terminalHeight))
+        : base(sequence, source: null, new TerminalCanvas(CopyCells(canvas, terminalWidth, terminalHeight)))
     {
+        ObservedAt = observedAt;
         FocusKey = focusKey;
         Layouts = new ReadOnlyDictionary<string, VNodeLayoutInfo>(
             new Dictionary<string, VNodeLayoutInfo>(layouts, StringComparer.Ordinal));
     }
+
+    /// <summary>
+    /// Gets the time at which the frame was captured.
+    /// </summary>
+    public DateTimeOffset ObservedAt { get; }
 
     /// <summary>
     /// Gets the focus key of the focused element when the frame was captured, if any.
