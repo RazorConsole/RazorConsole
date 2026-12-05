@@ -137,8 +137,10 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
             consoleRenderer,
             terminalMonitor,
             null);
-        using var _ = consoleRenderer.Subscribe(focusManager);
         using var focusSession = focusManager.BeginSession(liveContext, initialView, token);
+
+        // After the session begins: the replayed latest render brings its targets up to date.
+        using var _ = consoleRenderer.Subscribe(focusManager);
         await focusSession.InitializationTask.ConfigureAwait(false);
         var inputTask = inputRouter.RunAsync(consoleInput, token);
         if (options.EnableTerminalResizing)

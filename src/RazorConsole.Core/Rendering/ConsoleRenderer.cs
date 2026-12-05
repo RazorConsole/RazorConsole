@@ -135,7 +135,10 @@ internal sealed class ConsoleRenderer(
             {
                 await RenderRootComponentAsync(componentId, parameters).ConfigureAwait(false);
             }).ConfigureAwait(false);
-            return await tcs.Task.ConfigureAwait(false);
+            await tcs.Task.ConfigureAwait(false);
+
+            // Renders after the first may already have run; start callers from the newest.
+            return _lastSnapshot;
         }
         catch (OperationCanceledException)
         {
