@@ -8,7 +8,15 @@ using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Input;
 
-internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAccessor layouts,
+/// <summary>
+/// Hit-tests mouse input against the layout on screen and dispatches it to the elements under the pointer.
+/// </summary>
+/// <remarks>
+/// The tree and layout come from <see cref="VNodeLayoutAccessor"/>, which holds the ones the frame loop painted last, so
+/// a click lands on the element the user sees even when a later render has not been painted yet. Handlers are resolved
+/// on the current render (an element keeps its id across renders), so they are never stale.
+/// </remarks>
+internal sealed class MouseEventManager(ConsoleRenderer renderer, VNodeLayoutAccessor layouts,
     IKeyboardEventDispatcher dispatcher, FocusManager focus)
 {
     private string? _capturedId;
@@ -27,33 +35,32 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
 
     public async Task HandleAsync(TerminalMouseEvent input, CancellationToken token = default)
     {
-        var snapshot = await renderer.RefreshSnapshotAsync().ConfigureAwait(false);
-        if (snapshot.Root is null)
+        if (layouts.Root is not { } root)
         {
             return;
         }
 
-        if (HandleScrollbar(snapshot.Root, input))
+        if (HandleScrollbar(root, input))
         {
             return;
         }
 
-        var hit = Hit(snapshot.Root, input.X, input.Y);
+        var hit = Hit(root, input.X, input.Y);
         if (input.Kind == TerminalMouseKind.Move && hit?.ID != _hoverId)
         {
-            await DispatchAsync(snapshot.Root, _hoverId, "onmouseleave", input, token).ConfigureAwait(false);
+            await DispatchAsync(root, _hoverId, "onmouseleave", input, token).ConfigureAwait(false);
             _hoverId = hit?.ID;
-            await DispatchAsync(snapshot.Root, _hoverId, "onmouseenter", input, token).ConfigureAwait(false);
+            await DispatchAsync(root, _hoverId, "onmouseenter", input, token).ConfigureAwait(false);
         }
         var target = input.Kind is TerminalMouseKind.Move or TerminalMouseKind.Up
-            && _capturedId is not null ? Find(snapshot.Root, _capturedId) : hit;
+            && _capturedId is not null ? Find(root, _capturedId) : hit;
         if (input.Kind == TerminalMouseKind.Down)
         {
             _pressedId = hit?.ID;
             _pressedAt = (input.X, input.Y);
             _moved = false;
             // Capture the event-owning ancestor, so a drag can leave its painted rectangle.
-            _capturedId = FindHandlerPath(snapshot.Root, hit?.ID, "onmousedown").LastOrDefault()?.ID;
+            _capturedId = FindHandlerPath(root, hit?.ID, "onmousedown").LastOrDefault()?.ID;
         }
         if (input.Kind == TerminalMouseKind.Move && (input.X, input.Y) != _pressedAt)
         {
@@ -70,7 +77,7 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
         LastDispatch = $"{input.Kind} ({input.X},{input.Y}) button={input.Button} target={target?.ID ?? "<none>"}";
         if (input.Kind == TerminalMouseKind.Down && input.Button == 0)
         {
-            var path = Path(snapshot.Root, target?.ID);
+            var path = Path(root, target?.ID);
             foreach (var node in path.AsEnumerable().Reverse())
             {
                 if (node.Attributes.TryGetValue("data-focus-key", out var key) && key is not null)
@@ -80,10 +87,10 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
                 }
             }
         }
-        var dispatched = await DispatchAsync(snapshot.Root, target?.ID, name, input, token).ConfigureAwait(false);
+        var dispatched = await DispatchAsync(root, target?.ID, name, input, token).ConfigureAwait(false);
         if (input.Kind == TerminalMouseKind.Wheel)
         {
-            ScrollNatively(snapshot.Root, target?.ID, input.DeltaY, dispatched);
+            ScrollNatively(root, target?.ID, input.DeltaY, dispatched);
         }
         if (input.Kind == TerminalMouseKind.Up)
         {
@@ -92,8 +99,8 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, IVNodeLayoutAc
             _pressedId = null;
             if (click)
             {
-                var current = await renderer.RefreshSnapshotAsync().ConfigureAwait(false);
-                await DispatchAsync(current.Root!, hit!.ID, "onclick", input, token).ConfigureAwait(false);
+                // The press and release may have rendered (and been painted): find the element in the tree on screen now.
+                await DispatchAsync(layouts.Root ?? root, hit!.ID, "onclick", input, token).ConfigureAwait(false);
             }
         }
     }

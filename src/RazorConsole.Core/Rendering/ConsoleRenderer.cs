@@ -32,11 +32,14 @@ internal sealed class ConsoleRenderer(
     private readonly Dispatcher _dispatcher = Dispatcher.CreateDefault();
     private readonly ILogger<ConsoleRenderer> _logger = loggerFactory?.CreateLogger<ConsoleRenderer>()
         ?? throw new ArgumentNullException(nameof(loggerFactory));
-    private readonly WidgetTranslationContext _widgetTranslationContext = widgetTranslationContext ?? new WidgetTranslationContext();
-    private readonly LayoutEngine _layoutEngine = layoutEngine ?? new LayoutEngine();
+    private readonly FrameLayouter _layouter = new(
+        widgetTranslationContext ?? new WidgetTranslationContext(),
+        layoutEngine ?? new LayoutEngine(),
+        terminalMonitor,
+        scrollStateRegistry,
+        vnodeLayoutAccessor);
     private readonly VNodeIdAccessor? _vnodeIdAccessor = vnodeIdAccessor;
     private readonly VNodeLayoutAccessor? _vnodeLayoutAccessor = vnodeLayoutAccessor;
-    private readonly TerminalMonitor? _terminalMonitor = terminalMonitor;
     private readonly Lock _observersSync = new();
     private readonly List<IObserver<RenderSnapshot>> _observers = [];
     private readonly Lock _observerNotificationSync = new();
@@ -48,7 +51,7 @@ internal sealed class ConsoleRenderer(
     private RenderSnapshot _lastSnapshot = RenderSnapshot.Empty;
     private long _snapshotSequence;
     private long _treeVersion;
-    private SnapshotKey? _snapshotKey;
+    private long? _snapshotTreeVersion;
     private bool _snapshotFailed;
     private bool _disposed;
 
@@ -61,6 +64,16 @@ internal sealed class ConsoleRenderer(
 
     /// <summary>Gets the engine-owned scroll state, or <see langword="null"/> when the host did not register one.</summary>
     internal ScrollStateRegistry? ScrollRegistry => scrollStateRegistry;
+
+    /// <summary>Lays out the trees this renderer's snapshots carry, when they are painted.</summary>
+    internal FrameLayouter Layouter => _layouter;
+
+    /// <summary>
+    /// Forgets the cached snapshot, so the next refresh builds a new one that no observer is told about, as after a
+    /// snapshot that failed to build.
+    /// </summary>
+    internal void InvalidateSnapshot()
+        => Dispatcher.InvokeAsync(() => _snapshotTreeVersion = null).GetAwaiter().GetResult();
 
     /// <summary>
     /// Returns the current snapshot, built on the dispatcher. Off the dispatcher this blocks the calling thread until the
@@ -91,21 +104,13 @@ internal sealed class ConsoleRenderer(
     }
 
     /// <summary>
-    /// Returns the last snapshot when nothing it depends on has changed: the VDOM, the scroll state set from outside
-    /// layout, and the viewport size. Otherwise builds a new one.
+    /// Returns the last snapshot while the VDOM has not changed since; otherwise builds a new one. A snapshot only holds
+    /// the tree: its source lays the tree out when it is painted, for the terminal size and scroll state of that moment.
     /// </summary>
     private RenderSnapshot GetCurrentSnapshot()
-        => _snapshotKey is not null && _snapshotKey == CreateSnapshotKey()
+        => _snapshotTreeVersion == _treeVersion
             ? _lastSnapshot
             : CreateSnapshot();
-
-    private SnapshotKey CreateSnapshotKey()
-    {
-        var constraints = CreateViewportConstraints();
-        return new SnapshotKey(_treeVersion, scrollStateRegistry?.Version ?? 0, constraints.MaxWidth, constraints.MaxHeight);
-    }
-
-    private readonly record struct SnapshotKey(long Tree, long Scroll, int Width, int Height);
 
     public Task<RenderSnapshot> MountComponentAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TComponent>(ParameterView parameters, CancellationToken cancellationToken)
         where TComponent : IComponent
@@ -521,12 +526,11 @@ internal sealed class ConsoleRenderer(
 
     private RenderSnapshot CreateSnapshot()
     {
-        // The key is taken before building: a change made while building leaves the key stale, so the next call rebuilds.
-        var key = CreateSnapshotKey();
+        var treeVersion = _treeVersion;
         _snapshotFailed = false;
         var sequence = Interlocked.Increment(ref _snapshotSequence);
         var snapshot = CreateSnapshotCore(sequence) with { Sequence = sequence };
-        _snapshotKey = _snapshotFailed ? null : key;
+        _snapshotTreeVersion = _snapshotFailed ? null : treeVersion;
         _lastSnapshot = snapshot;
         return snapshot;
     }
@@ -537,18 +541,19 @@ internal sealed class ConsoleRenderer(
         {
             if (_rootComponentId == -1 || !_componentRoots.TryGetValue(_rootComponentId, out var componentNode))
             {
-                UpdateSnapshotAccessors(null, null);
+                ClearSnapshotAccessors();
                 return RenderSnapshot.Empty;
             }
 
             var rootNode = CreateRenderableRoot(componentNode);
             if (rootNode is null)
             {
-                UpdateSnapshotAccessors(null, null);
+                ClearSnapshotAccessors();
                 return RenderSnapshot.Empty;
             }
 
-            return CreateWidgetLayoutSnapshot(rootNode, sequence);
+            _vnodeIdAccessor?.UpdateSnapshot(rootNode);
+            return new RenderSnapshot(rootNode, new VdomFrameSource(rootNode, sequence, _layouter), Array.Empty<IAnimatedConsoleRenderable>());
         }
         catch (Exception ex)
         {
@@ -558,47 +563,11 @@ internal sealed class ConsoleRenderer(
         }
     }
 
-    private RenderSnapshot CreateWidgetLayoutSnapshot(VNode rootNode, long sequence)
+    // Nothing is mounted: there is no tree and no layout.
+    private void ClearSnapshotAccessors()
     {
-        _widgetTranslationContext.ClearAnimatedRenderables();
-        scrollStateRegistry?.BeginLayoutPass();
-
-        var widgetRoot = _widgetTranslationContext.Translate(rootNode);
-        var layoutResult = _layoutEngine.Layout(widgetRoot, CreateViewportConstraints());
-        var layouts = layoutResult.EnumerateLayoutInfos();
-        var layoutParents = layoutResult.EnumerateLayoutParentIds();
-        var source = new WidgetFrameSource(layoutResult.Root, layoutResult.Size)
-        {
-            RenderSequence = sequence,
-            Root = rootNode,
-            Layouts = layouts,
-        };
-
-        UpdateSnapshotAccessors(rootNode, layouts, layoutParents);
-
-        return new RenderSnapshot(rootNode, source, _widgetTranslationContext.AnimatedRenderables.ToArray())
-        {
-            Layouts = layouts,
-            LayoutParents = layoutParents,
-        };
-    }
-
-    private BoxConstraints CreateViewportConstraints()
-    {
-        const int fallbackWidth = 80;
-        const int fallbackHeight = 1000;
-        var width = _terminalMonitor?.Width > 0 ? _terminalMonitor.Width : fallbackWidth;
-        var height = _terminalMonitor?.Height > 0 ? _terminalMonitor.Height : fallbackHeight;
-        return new BoxConstraints(0, width, 0, height);
-    }
-
-    private void UpdateSnapshotAccessors(
-        VNode? rootNode,
-        IReadOnlyCollection<VNodeLayoutInfo>? layouts,
-        IReadOnlyDictionary<string, string?>? layoutParents = null)
-    {
-        _vnodeIdAccessor?.UpdateSnapshot(rootNode);
-        _vnodeLayoutAccessor?.UpdateSnapshot(rootNode, layouts, layoutParents);
+        _vnodeIdAccessor?.UpdateSnapshot(null);
+        _vnodeLayoutAccessor?.UpdateSnapshot(null, null);
     }
 
     private VNode? CreateRenderableRoot(VNode node)
@@ -802,17 +771,22 @@ internal sealed class ConsoleRenderer(
         return value.ToString() ?? string.Empty;
     }
 
+    /// <summary>
+    /// One render: its tree, and the source the frame loop paints it from. The source lays the tree out when it is
+    /// painted, so a render that a later one replaces before it is painted is never laid out.
+    /// </summary>
+    /// <param name="Root">The rendered tree, or <see langword="null"/> when nothing is mounted.</param>
+    /// <param name="Source">What the frame loop paints, or <see langword="null"/> when nothing is mounted.</param>
+    /// <param name="AnimatedRenderables">
+    /// Animated content known when the snapshot was made. Renders find theirs when they are laid out
+    /// (<see cref="VdomFrameSource.CurrentLayout"/>); this is for sources that are not laid out lazily.
+    /// </param>
     public readonly record struct RenderSnapshot(VNode? Root, FrameSource? Source, IReadOnlyCollection<IAnimatedConsoleRenderable> AnimatedRenderables)
     {
         public static RenderSnapshot Empty { get; } = new(null, null, Array.Empty<IAnimatedConsoleRenderable>());
 
         /// <summary>Creation order: a snapshot with a higher value reflects a later render.</summary>
         internal long Sequence { get; init; }
-
-        /// <summary>The widget layout of this snapshot; null when nothing is mounted.</summary>
-        internal IReadOnlyCollection<VNodeLayoutInfo>? Layouts { get; init; }
-
-        internal IReadOnlyDictionary<string, string?>? LayoutParents { get; init; }
     }
 
     private void NotifyObservers(RenderSnapshot snapshot)
