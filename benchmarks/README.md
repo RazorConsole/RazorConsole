@@ -28,15 +28,18 @@ dotnet run -c Release --project benchmarks/RazorConsole.Layout.Benchmarks -- --f
 The benchmarks run in-process (`InProcessNoEmitToolchain`) because the repository's pinned SDKs and central package
 versions are not shared with the project BenchmarkDotNet generates by default. Run them on an otherwise idle machine.
 
-## `compare-benchmarks.ps1`: two git refs side by side
+## `compare-benchmarks.cs`: two git refs side by side
 
-Runs the FpsBenchmark scenarios on two refs and prints a before/after table (median of several fresh-process runs).
-Each ref is checked out into a temporary worktree and measured with the current benchmark sources, so a ref that
-predates the benchmark can still be compared.
+A single-file C# program (no project, .NET 10 or later), so it runs the same on Windows, Linux and macOS. It runs the
+FpsBenchmark scenarios on two refs and prints a before/after table. Each ref is checked out into a temporary worktree
+and measured with the current benchmark sources, so a ref that predates the benchmark can still be compared. Both refs
+are built first and the build servers are stopped; then the runs alternate between the refs, so a change in the
+machine's load affects both sides alike, and the median is compared.
 
-```powershell
-./benchmarks/compare-benchmarks.ps1 -Before main -After HEAD
-./benchmarks/compare-benchmarks.ps1 -Before main -After HEAD -Seconds 10 -Runs 5 -Scenario tree,markdown
+```bash
+dotnet run benchmarks/compare-benchmarks.cs -- --before main --after HEAD
+dotnet run benchmarks/compare-benchmarks.cs -- --before main --after HEAD --seconds 10 --runs 5 --size 80x24 --scenarios tree,markdown
 ```
 
-Close other heavy programs while it runs, and compare numbers taken on the same machine in the same session.
+Close other heavy programs while it runs. FPS of `flat` is not reliable (the live display coalesces frames), so
+read its frame time and allocations instead.
