@@ -11,6 +11,10 @@ public sealed class FrameCounter
     private long _writes;
     public int Rows { get; init; }
 
+    public int Panels { get; init; }
+
+    public bool Tree { get; init; }
+
     public long Frames => Interlocked.Read(ref _frames);
 
     public long StartTimestamp { get; } = Stopwatch.GetTimestamp();

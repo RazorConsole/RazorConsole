@@ -13,10 +13,34 @@
         <Markup Content="@($"Render FPS (pipeline): {_fps:F1}   avg frame: {(_fps > 0 ? 1000 / _fps : 0):F1} ms   frames: {_frames}")" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
         <Markup Content="@($"Peak FPS: {_peak:F1}   avg since start: {_average:F1}")" Foreground="@Color.Yellow" />
         <Newline />
-        @for (var i = 0; i < Counter.Rows; i++)
+        @if (Counter.Tree)
         {
-            var row = i;
-            <Markup Content="@($"Row {row:D2} {Bar(row)}")" Foreground="@(row % 2 == 0 ? Color.Grey70 : Color.Grey50)" />
+            @for (var p = 0; p < Counter.Panels; p++)
+            {
+                var panel = p;
+                <Box Border="BoxBorder.Rounded" Padding="new (0, 1)">
+                    <Rows>
+                        <Markup Content="@($"Panel {panel:D2} tick {_tick}")" Foreground="@Color.Aqua" />
+                        @for (var i = 0; i < Counter.Rows; i++)
+                        {
+                            var row = i;
+                            <Columns>
+                                <Markup Content="@($"Item {row:D2}")" Foreground="@Color.Grey70" />
+                                <Markup Content="@(row % 2 == 0 ? "enabled" : "disabled")" Foreground="@Color.Grey50" />
+                                <Markup Content="@LongText" Foreground="@Color.Grey58" />
+                            </Columns>
+                        }
+                    </Rows>
+                </Box>
+            }
+        }
+        else
+        {
+            @for (var i = 0; i < Counter.Rows; i++)
+            {
+                var row = i;
+                <Markup Content="@($"Row {row:D2} {Bar(row)}")" Foreground="@(row % 2 == 0 ? Color.Grey70 : Color.Grey50)" />
+            }
         }
         <Newline />
         <Markup Content="Redraws as fast as possible - Press Ctrl+C to exit" Foreground="@Color.Grey58" />
@@ -26,6 +50,8 @@
 @code {
     [Inject]
     private FrameCounter Counter { get; set; } = default!;
+
+    private const string LongText = "The quick brown fox jumps over the lazy dog while the benchmark keeps repainting the header line only.";
 
     private readonly CancellationTokenSource _cts = new();
     private int _tick;
