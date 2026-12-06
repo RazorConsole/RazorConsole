@@ -47,6 +47,16 @@ public sealed record BenchmarkResult
 
     public double AllocatedBytesPerFrame { get; init; }
 
+    /// <summary>Gets the number of key presses measured in the <c>input</c> scenario.</summary>
+    public int Keys { get; init; }
+
+    /// <summary>Gets the milliseconds from a key press to the frame that shows it (median), in the <c>input</c> scenario.</summary>
+    public double InputMsP50 { get; init; }
+
+    public double InputMsP95 { get; init; }
+
+    public double InputMsMax { get; init; }
+
     public int Gen0Collections { get; init; }
 
     public int Gen1Collections { get; init; }
@@ -70,6 +80,10 @@ public sealed record BenchmarkResult
             FrameMsP50 = Median(runs, r => r.FrameMsP50),
             FrameMsP95 = Median(runs, r => r.FrameMsP95),
             AllocatedBytesPerFrame = Median(runs, r => r.AllocatedBytesPerFrame),
+            Keys = (int)Median(runs, r => r.Keys),
+            InputMsP50 = Median(runs, r => r.InputMsP50),
+            InputMsP95 = Median(runs, r => r.InputMsP95),
+            InputMsMax = Median(runs, r => r.InputMsMax),
             Gen0Collections = (int)Median(runs, r => r.Gen0Collections),
             Gen1Collections = (int)Median(runs, r => r.Gen1Collections),
             Gen2Collections = (int)Median(runs, r => r.Gen2Collections),
@@ -85,6 +99,13 @@ public sealed record BenchmarkResult
             _ => Mode,
         };
 
+        if (Mode == "input")
+        {
+            return $"mode=input keys={Keys} panels={Panels} size={Size} runs={Runs} " +
+                $"inputMs(p50/p95/max)={Culture(InputMsP50, "F3")}/{Culture(InputMsP95, "F3")}/{Culture(InputMsMax, "F3")} " +
+                $"allocPerKey={F1(AllocatedBytesPerFrame / 1024)}KB gc(0/1/2)={Gen0Collections}/{Gen1Collections}/{Gen2Collections}";
+        }
+
         var drawn = Runs > 1
             ? $"drawnFps={F1(DrawnFps)} (min {F1(DrawnFpsMin)}, max {F1(DrawnFpsMax)})"
             : $"drawnFps={F1(DrawnFps)}";
@@ -99,7 +120,7 @@ public sealed record BenchmarkResult
     public string ToCsv() => CsvHeader + Environment.NewLine + CsvRow();
 
     private static string CsvHeader
-        => "mode,text,churn,rows,panels,items,size,runs,seconds,frames,writes,renderFps,drawnFps,drawnFpsMin,drawnFpsMax,frameMsP50,frameMsP95,allocatedBytesPerFrame,gen0,gen1,gen2";
+        => "mode,text,churn,rows,panels,items,size,runs,seconds,frames,writes,renderFps,drawnFps,drawnFpsMin,drawnFpsMax,frameMsP50,frameMsP95,allocatedBytesPerFrame,keys,inputMsP50,inputMsP95,inputMsMax,gen0,gen1,gen2";
 
     private static double Median(IReadOnlyList<BenchmarkResult> runs, Func<BenchmarkResult, double> selector)
     {
@@ -133,6 +154,10 @@ public sealed record BenchmarkResult
             Culture(FrameMsP50, "F4"),
             Culture(FrameMsP95, "F4"),
             Culture(AllocatedBytesPerFrame, "F1"),
+            Keys.ToString(CultureInfo.InvariantCulture),
+            Culture(InputMsP50, "F4"),
+            Culture(InputMsP95, "F4"),
+            Culture(InputMsMax, "F4"),
             Gen0Collections.ToString(CultureInfo.InvariantCulture),
             Gen1Collections.ToString(CultureInfo.InvariantCulture),
             Gen2Collections.ToString(CultureInfo.InvariantCulture));

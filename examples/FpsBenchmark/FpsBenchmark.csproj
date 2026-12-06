@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RazorConsole.Core\RazorConsole.Core.csproj" />
+    <!-- The input scenario drives the app through a headless terminal. -->
+    <ProjectReference Include="..\..\src\RazorConsole.Testing\RazorConsole.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

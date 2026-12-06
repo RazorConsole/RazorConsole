@@ -1,0 +1,22 @@
+@namespace FpsBenchmark.Components
+
+@using Microsoft.AspNetCore.Components
+@using RazorConsole.Components
+@using Spectre.Console
+
+@* The input scenario: a text box on a page with static panels, so typing re-renders a realistic tree. *@
+<Box Border="BoxBorder.Rounded" Padding="new (1)">
+    <Rows>
+        <TextInput Label="Type here" @bind-Value="_text" />
+        <Markup Content="@($"Length: {_text.Length}")" Foreground="@Color.Green" />
+        <BenchmarkScenarios Mode="tree" Rows="3" Panels="@Panels" Tick="0" />
+    </Rows>
+</Box>
+
+@code {
+    private string _text = string.Empty;
+
+    /// <summary>Gets or sets the number of static panels under the text box.</summary>
+    [Parameter]
+    public int Panels { get; set; } = 5;
+}
