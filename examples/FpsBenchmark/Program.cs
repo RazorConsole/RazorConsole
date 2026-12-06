@@ -7,13 +7,18 @@ using Microsoft.Extensions.Hosting;
 using RazorConsole.Core;
 using Spectre.Console;
 
-// Usage: dotnet run -c Release --project examples/FpsBenchmark -- [--mode flat|tree] [--rows N] [--panels N] [--seconds N --out file]
+// Usage: dotnet run -c Release --project examples/FpsBenchmark -- [--mode flat|tree|markdown] [--rows N] [--panels N] [--seconds N --out file]
 var rows = IntArg("--rows", 20);
 var panels = IntArg("--panels", 20);
 var seconds = IntArg("--seconds", 0);
-var tree = string.Equals(StringArg("--mode"), "tree", StringComparison.OrdinalIgnoreCase);
+var mode = (StringArg("--mode") ?? "flat").ToLowerInvariant();
+if (mode is not ("flat" or "tree" or "markdown"))
+{
+    Console.Error.WriteLine($"Unknown --mode '{mode}'. Use flat, tree or markdown.");
+    return 2;
+}
 
-var counter = new FrameCounter { Rows = rows, Panels = panels, Tree = tree };
+var counter = new FrameCounter { Rows = rows, Panels = panels, Mode = mode };
 
 AnsiConsole.Console = new CountingConsole(AnsiConsole.Console, counter);
 
@@ -42,11 +47,12 @@ if (seconds > 0)
 
 await builder.Build().RunAsync();
 Console.WriteLine(Summary());
+return 0;
 
 string Summary()
 {
     var elapsedSeconds = Stopwatch.GetElapsedTime(counter.StartTimestamp).TotalSeconds;
-    return $"mode={(tree ? $"tree panels={panels}" : "flat")} rows={rows} seconds={elapsedSeconds:F1} " +
+    return $"mode={(mode == "tree" ? $"tree panels={panels}" : mode)} rows={rows} seconds={elapsedSeconds:F1} " +
         $"renderFps={counter.Frames / elapsedSeconds:F1} drawnFps={counter.Writes / elapsedSeconds:F1} " +
         $"frames={counter.Frames} writes={counter.Writes}";
 }

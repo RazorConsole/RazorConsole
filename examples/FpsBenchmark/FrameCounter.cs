@@ -13,7 +13,8 @@ public sealed class FrameCounter
 
     public int Panels { get; init; }
 
-    public bool Tree { get; init; }
+    /// <summary>Gets the scenario: <c>flat</c>, <c>tree</c> or <c>markdown</c>.</summary>
+    public string Mode { get; init; } = "flat";
 
     public long Frames => Interlocked.Read(ref _frames);
 
