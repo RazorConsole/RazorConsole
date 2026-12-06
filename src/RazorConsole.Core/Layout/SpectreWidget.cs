@@ -30,10 +30,12 @@ public sealed class SpectreWidget : Widget
 
         _lastMeasuredMaxWidth = constraints.MaxWidth;
         var lines = RenderLines(constraints.MaxWidth, constraints.MaxHeight);
-        var width = lines
-            .Select(line => Segment.CellCount(line.Segments))
-            .DefaultIfEmpty(0)
-            .Max();
+        var width = 0;
+        foreach (var line in lines)
+        {
+            width = Math.Max(width, Segment.CellCount(line.Segments));
+        }
+
         var height = Math.Min(lines.Count, constraints.MaxHeight);
 
         return constraints.Constrain(new LayoutSize(Math.Min(width, constraints.MaxWidth), height));
@@ -121,10 +123,18 @@ public sealed class SpectreWidget : Widget
             return;
         }
 
+        // Printable ASCII has no clusters and one cell per char, so a segment that fits goes in as it is.
+        if (TextMetrics.IsPrintableAscii(segment.Text) && currentWidth + segment.Text.Length <= maxWidth)
+        {
+            current.Add(segment);
+            currentWidth += segment.Text.Length;
+            return;
+        }
+
         foreach (var rune in segment.Text.EnumerateRunes())
         {
             var text = rune.ToString();
-            var width = Math.Max(1, Segment.CellCount([new Segment(text)]));
+            var width = Math.Max(1, TextMetrics.CellWidth(rune));
             if (currentWidth > 0 && currentWidth + width > maxWidth)
             {
                 lines.Add(new RenderedLine(current.ToArray()));
@@ -141,17 +151,17 @@ public sealed class SpectreWidget : Widget
         }
     }
 
-    private static RenderOptions CreateRenderOptions(int maxWidth, int maxHeight)
+    // The console only supplies capabilities for RenderOptions, which renderables read but never change,
+    // so one is shared instead of creating a console for every measure and paint.
+    private static readonly Lazy<IReadOnlyCapabilities> Capabilities = new(() => AnsiConsole.Create(new AnsiConsoleSettings
     {
-        var console = AnsiConsole.Create(new AnsiConsoleSettings
-        {
-            Ansi = AnsiSupport.No,
-            ColorSystem = ColorSystemSupport.NoColors,
-            Out = new AnsiConsoleOutput(TextWriter.Null),
-        });
+        Ansi = AnsiSupport.No,
+        ColorSystem = ColorSystemSupport.NoColors,
+        Out = new AnsiConsoleOutput(TextWriter.Null),
+    }).Profile.Capabilities);
 
-        return new RenderOptions(console.Profile.Capabilities, new Spectre.Console.Size(maxWidth, Math.Max(1, maxHeight)));
-    }
+    private static RenderOptions CreateRenderOptions(int maxWidth, int maxHeight)
+        => new(Capabilities.Value, new Spectre.Console.Size(maxWidth, Math.Max(1, maxHeight)));
 
     private sealed record RenderedLine(IReadOnlyList<Segment> Segments);
 }
