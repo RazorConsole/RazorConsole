@@ -83,18 +83,24 @@ public sealed class ConsoleRendererTests
 
         var snapshot = await renderer.MountComponentAsync<SpinnerComponent>(ParameterView.Empty, CancellationToken.None);
 
-        snapshot.Source.ShouldNotBeNull();
-        snapshot.AnimatedRenderables.Count.ShouldBe(1);
-        RenderToText(snapshot.Source!.Paint().ToRenderable(), maxWidth: 20).ShouldContain("Loading");
+        // Animated content is found when the tree is laid out, which painting does.
+        var source = snapshot.Source.ShouldBeOfType<VdomFrameSource>();
+        source.CurrentLayout.ShouldBeNull();
+        RenderToText(source.Paint().ToRenderable(), maxWidth: 20).ShouldContain("Loading");
+        source.CurrentLayout.ShouldNotBeNull().AnimatedRenderables.Count.ShouldBe(1);
     }
 
     [Fact]
-    public async Task WidgetLayoutPipeline_PopulatesLayoutAccessorByHook()
+    public async Task WidgetLayoutPipeline_PopulatesLayoutAccessorByHook_WhenTheRenderIsPainted()
     {
         using var renderer = CreateWidgetLayoutRenderer(out var serviceProvider);
         var layoutAccessor = serviceProvider.GetRequiredService<IVNodeLayoutAccessor>();
 
-        await renderer.MountComponentAsync<HookedRowsComponent>(ParameterView.Empty, CancellationToken.None);
+        var snapshot = await renderer.MountComponentAsync<HookedRowsComponent>(ParameterView.Empty, CancellationToken.None);
+
+        // The accessor reports the layout on screen: a render is laid out when it is painted.
+        layoutAccessor.TryGetLayoutByHookKey("root-hook", out _).ShouldBeFalse();
+        snapshot.Source.ShouldNotBeNull().Paint();
 
         layoutAccessor.TryGetLayoutByHookKey("root-hook", out var rootLayout).ShouldBeTrue();
         rootLayout.Top.ShouldBe(0);

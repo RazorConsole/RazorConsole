@@ -34,9 +34,10 @@ public sealed class DiagnosticsHooksTests
         snapshot.Sequence.ShouldBeGreaterThan(0);
         frame.RenderSequence.ShouldBe(snapshot.Sequence);
         frame.Root.ShouldBeSameAs(snapshot.Root);
-        frame.Layouts.ShouldBeSameAs(snapshot.Layouts);
+        // The layout is the source's, laid out on first use.
+        frame.Layouts.ShouldBeSameAs(snapshot.Source!.Layouts);
         frame.Layouts.ShouldNotBeNull().ShouldContain(layout => layout.VNodeId == frame.Root!.ID);
-        frame.LayoutParents.ShouldBeSameAs(snapshot.LayoutParents);
+        frame.LayoutParents.ShouldBeSameAs(snapshot.Source.LayoutParents);
         frame.Source.ShouldBeSameAs(snapshot.Source);
         state.Frames.ShouldBe(1);
     }
@@ -50,7 +51,7 @@ public sealed class DiagnosticsHooksTests
         var snapshot = await renderer.MountComponentAsync<HelloComponent>(ParameterView.Empty, ct);
         var frame = await WaitForFrameAsync(state, snapshot.Sequence, ct);
 
-        // A refresh builds a snapshot for hit tests but delivers it to nobody.
+        // A refresh after a failed snapshot builds one that is delivered to nobody.
         InvalidateSnapshot(renderer);
         var refreshed = renderer.RefreshSnapshot();
         await Task.Delay(100, ct);
@@ -99,7 +100,8 @@ public sealed class DiagnosticsHooksTests
         resized.Sequence.ShouldBe(delivered.Sequence + 1);
         resized.ViewportWidth.ShouldBe(100);
         resized.ViewportHeight.ShouldBe(30);
-        resized.Root.ShouldNotBeSameAs(delivered.Root);
+        // A resize lays the same tree out again, for the new size.
+        resized.Root.ShouldBeSameAs(delivered.Root);
 
         // The focus manager never sees this snapshot, so the frame waits for the last one it did.
         resized.RenderSequence.ShouldBe(delivered.RenderSequence);
@@ -120,7 +122,7 @@ public sealed class DiagnosticsHooksTests
         var mounted = await renderer.MountComponentAsync<HelloComponent>(ParameterView.Empty, ct);
         (await focus.WaitForSnapshotAsync(mounted.Sequence, TimeSpan.FromSeconds(30), ct)).ShouldBeTrue();
 
-        // A resize or a hit test builds a snapshot that no observer is ever told about; Subscribe replays it.
+        // A refresh after a failed snapshot builds one that no observer is ever told about; Subscribe replays it.
         InvalidateSnapshot(renderer);
         var refreshed = renderer.RefreshSnapshot();
         refreshed.Sequence.ShouldBeGreaterThan(focus.SnapshotSequence);
@@ -298,7 +300,7 @@ public sealed class DiagnosticsHooksTests
 
     /// <summary>Changes the scroll state, which is what makes the renderer build a new snapshot on the next refresh.</summary>
     private static void InvalidateSnapshot(ConsoleRenderer renderer)
-        => renderer.ScrollRegistry.ShouldNotBeNull().SetTop("probe", 1, ScrollChangeSource.Parameter);
+        => renderer.InvalidateSnapshot();
 
     /// <summary>A renderer whose delivered snapshots fill <paramref name="state"/>, as the hosted observer does in an app.</summary>
     internal static ConsoleRenderer CreateObservedRenderer(DiagnosticsState state)
