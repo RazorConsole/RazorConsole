@@ -6,10 +6,14 @@ A real RazorConsole app (WidgetLayout pipeline) that re-renders as fast as possi
 dotnet run -c Release --project examples/FpsBenchmark -- --rows 20
 ```
 
-- `--mode flat|tree|markdown` picks the scenario (default `flat`):
+- `--mode flat|tree|markdown|list|table` picks the scenario (default `flat`):
   - `flat` animates every row each frame.
   - `tree` renders `--panels N` (default 20) static panels, each a `Box` with `Rows` of `Columns` with long text, and only the header line of each panel changes, so the cost of measuring a deep tree shows up.
   - `markdown` is the complex render: a Markdown document (headings, lists, code blocks, a quote, tables) in a scrolling `Box`, scrolled one line every frame.
+  - `list` renders `--items N` (default 1000) rows in a scrolling `Box`, scrolled one row every frame; it shows the cost of measuring a tall scroll content.
+  - `table` renders a `SpectreTable` of `--rows N` rows (default 20) with a long-text column; only the title changes per frame.
+- `--text ascii|cjk|emoji` picks the text of the long cells (`tree`, `list`, `table`, and an extra paragraph in `markdown`). `cjk` and `emoji` take the slow, non-ASCII cell-width path.
+- `--churn` makes the long text change every frame, so a text-measurement cache never hits (its worst case).
 - `--rows N` sets the number of animated rows in `flat`, or the rows per panel in `tree` (default 20).
 - `--seconds N --out file` runs headless: after N seconds the process writes a one-line summary (render FPS, drawn FPS, frames, writes) to the file and exits. Use it for before/after numbers.
 - Press Ctrl+C to exit.

@@ -7,18 +7,29 @@ using Microsoft.Extensions.Hosting;
 using RazorConsole.Core;
 using Spectre.Console;
 
-// Usage: dotnet run -c Release --project examples/FpsBenchmark -- [--mode flat|tree|markdown] [--rows N] [--panels N] [--seconds N --out file]
+// Usage: dotnet run -c Release --project examples/FpsBenchmark -- [--mode flat|tree|markdown|list|table] [--rows N] [--panels N] [--items N]
+//        [--text ascii|cjk|emoji] [--churn] [--seconds N --out file]
 var rows = IntArg("--rows", 20);
 var panels = IntArg("--panels", 20);
 var seconds = IntArg("--seconds", 0);
 var mode = (StringArg("--mode") ?? "flat").ToLowerInvariant();
-if (mode is not ("flat" or "tree" or "markdown"))
+if (mode is not ("flat" or "tree" or "markdown" or "list" or "table"))
 {
-    Console.Error.WriteLine($"Unknown --mode '{mode}'. Use flat, tree or markdown.");
+    Console.Error.WriteLine($"Unknown --mode '{mode}'. Use flat, tree, markdown, list or table.");
     return 2;
 }
 
-var counter = new FrameCounter { Rows = rows, Panels = panels, Mode = mode };
+var text = (StringArg("--text") ?? "ascii").ToLowerInvariant();
+if (text is not ("ascii" or "cjk" or "emoji"))
+{
+    Console.Error.WriteLine($"Unknown --text '{text}'. Use ascii, cjk or emoji.");
+    return 2;
+}
+
+var items = IntArg("--items", 1000);
+var churn = args.Contains("--churn");
+
+var counter = new FrameCounter { Rows = rows, Panels = panels, Items = items, Text = text, Churn = churn, Mode = mode };
 
 AnsiConsole.Console = new CountingConsole(AnsiConsole.Console, counter);
 
@@ -52,7 +63,13 @@ return 0;
 string Summary()
 {
     var elapsedSeconds = Stopwatch.GetElapsedTime(counter.StartTimestamp).TotalSeconds;
-    return $"mode={(mode == "tree" ? $"tree panels={panels}" : mode)} rows={rows} seconds={elapsedSeconds:F1} " +
+    var detail = mode switch
+    {
+        "tree" => $"tree panels={panels}",
+        "list" => $"list items={items}",
+        _ => mode,
+    };
+    return $"mode={detail} text={text} churn={churn} rows={rows} seconds={elapsedSeconds:F1} " +
         $"renderFps={counter.Frames / elapsedSeconds:F1} drawnFps={counter.Writes / elapsedSeconds:F1} " +
         $"frames={counter.Frames} writes={counter.Writes}";
 }
