@@ -4,6 +4,9 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/RazorConsole.Layout.Benchmarks/RazorConsole.Layout.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/examples/">
     <Project Path="examples/Counter/Counter.csproj" />
     <Project Path="examples/FileExplorer/FileExplorer.csproj" />

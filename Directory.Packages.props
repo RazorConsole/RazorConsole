@@ -17,6 +17,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="$(DotNetPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(DotNetPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="NuGet.Versioning" Version="7.9.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="1.27.0" />
