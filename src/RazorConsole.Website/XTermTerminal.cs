@@ -1,5 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 
 namespace RazorConsole.Website;
@@ -41,6 +42,20 @@ internal sealed class XTermTerminal : ITerminal
     }
 
     public bool KeepsLastFrameAfterDispose => _ansi.KeepsLastFrameAfterDispose;
+
+    public TerminalSize Size => _ansi.Size;
+
+    /// <summary>Raised by <see cref="Resize"/> with a new size.</summary>
+    public event Action<TerminalSize>? Resized
+    {
+        add => _ansi.Resized += value;
+        remove => _ansi.Resized -= value;
+    }
+
+    /// <summary>None: the page sends the terminal's input to the app through the input router.</summary>
+    public ITerminalInput Input => ITerminalInput.None;
+
+    public ITerminalActions Actions => _ansi.Actions;
 
     public ValueTask PresentAsync(TerminalFrame frame, CancellationToken cancellationToken = default)
         => _ansi.PresentAsync(frame, cancellationToken);

@@ -1,0 +1,31 @@
+@namespace CustomTerminal.Components
+
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using RazorConsole.Components
+@using Spectre.Console
+
+<Box Border="BoxBorder.Rounded" Padding="new (1, 0)">
+    <Rows>
+        <Markup Content="A RazorConsole app on a plain-text terminal" Decoration="@Decoration.Bold" />
+        <Newline />
+        <Columns>
+            <Markup Content="Name:" />
+            <TextInput @bind-Value="name" Placeholder="type your name" />
+        </Columns>
+        <Columns>
+            <Markup Content="Clicks:" />
+            <Markup Content="@clicks.ToString()" Foreground="@Color.Green" />
+            <TextButton Content="Click me" OnClick="@(() => clicks++)" />
+        </Columns>
+        <Newline />
+        <Markup Content="@Greeting" />
+    </Rows>
+</Box>
+
+@code {
+    private string name = string.Empty;
+    private int clicks;
+
+    private string Greeting => string.IsNullOrWhiteSpace(name) ? "Hello!" : $"Hello, {name}!";
+}

@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.Text;
 using RazorConsole.Core.Layout;
+using RazorConsole.Core.Rendering;
 using RazorConsole.Testing;
 using RazorConsole.Tests.PtyApp;
 using Spectre.Console;

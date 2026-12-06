@@ -2,6 +2,7 @@
 
 using System.Globalization;
 using System.Text;
+using RazorConsole.Core.Rendering;
 using RazorConsole.Testing;
 
 namespace RazorConsole.Tests.E2E;

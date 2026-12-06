@@ -3,12 +3,18 @@
 namespace RazorConsole.Core.Input;
 
 /// <summary>
-/// One piece of input from a terminal, already decoded: what <see cref="InputRouter"/> dispatches to the app.
+/// One piece of input from a terminal, already decoded: a <see cref="KeyInputEvent"/>, a
+/// <see cref="KeyBatchInputEvent"/> or a <see cref="MouseInputEvent"/>.
 /// </summary>
-internal abstract record TerminalInputEvent;
+public abstract record TerminalInputEvent
+{
+    private protected TerminalInputEvent()
+    {
+    }
+}
 
 /// <summary>A single key press.</summary>
-internal sealed record KeyInputEvent(ConsoleKeyInfo Key) : TerminalInputEvent;
+public sealed record KeyInputEvent(ConsoleKeyInfo Key) : TerminalInputEvent;
 
 /// <summary>
 /// Keys that arrived together, as from a paste or fast typing.
@@ -18,10 +24,10 @@ internal sealed record KeyInputEvent(ConsoleKeyInfo Key) : TerminalInputEvent;
 /// input as one <c>oninput</c>, and a key that is neither ends the run and is handled as a key press; the keys after it
 /// are handled the same way. When the focused element manages its input, every key is a key press.
 /// </remarks>
-internal sealed record KeyBatchInputEvent(IReadOnlyList<ConsoleKeyInfo> Keys) : TerminalInputEvent;
+public sealed record KeyBatchInputEvent(IReadOnlyList<ConsoleKeyInfo> Keys) : TerminalInputEvent;
 
 /// <summary>A mouse event, in zero-based terminal cells.</summary>
-internal sealed record MouseInputEvent(TerminalMouseEvent Mouse) : TerminalInputEvent;
+public sealed record MouseInputEvent(TerminalMouseEvent Mouse) : TerminalInputEvent;
 
 /// <summary>
 /// Turns keys and VT input into input events.
