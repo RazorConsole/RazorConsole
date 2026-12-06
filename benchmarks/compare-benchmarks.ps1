@@ -24,6 +24,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# With 'powershell -File' a value like tree,markdown arrives as one string instead of an array.
+$Scenario = @($Scenario | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $repo = (git rev-parse --show-toplevel).Trim()
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("razorconsole-bench-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -59,7 +62,11 @@ function Measure-Ref([string]$ref, [string]$label) {
             $out = Join-Path $work "$label-$name.json"
             Write-Host "  $label $name x$Runs..."
             $benchArgs = $scenarioArgs[$name] + @('--size', $Size, '--seconds', $Seconds, '--runs', $Runs, '--format', 'json', '--out', $out)
-            dotnet run -c Release --no-build -f $Framework --project $project -- @benchArgs 2>$null | Out-Null
+            # The benchmark reports run progress on stderr, which PowerShell 5 turns into an error under 'Stop'.
+            $previousPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            dotnet run -c Release --no-build -f $Framework --project $project -- @benchArgs 2>&1 | Out-Null
+            $ErrorActionPreference = $previousPreference
             if (-not (Test-Path $out)) { throw "No result for $name on $ref." }
             $results[$name] = Get-Content $out -Raw | ConvertFrom-Json
         }
