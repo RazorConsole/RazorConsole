@@ -15,7 +15,10 @@ dotnet run -c Release --project examples/FpsBenchmark -- --rows 20
 - `--text ascii|cjk|emoji` picks the text of the long cells (`tree`, `list`, `table`, and an extra paragraph in `markdown`). `cjk` and `emoji` take the slow, non-ASCII cell-width path.
 - `--churn` makes the long text change every frame, so a text-measurement cache never hits (its worst case).
 - `--rows N` sets the number of animated rows in `flat`, or the rows per panel in `tree` (default 20).
-- `--seconds N --out file` runs headless: after N seconds the process writes a one-line summary (render FPS, drawn FPS, frames, writes) to the file and exits. Use it for before/after numbers.
+- `--size WxH` fixes the terminal size (for example `120x40`), so results are comparable between machines and terminal windows.
+- `--seconds N --out file` runs headless: after N seconds the process writes a summary to the file and exits. Use it for before/after numbers. The summary has the render and drawn FPS, the frame time (p50 and p95, the milliseconds between two consecutive frames), the bytes allocated per frame and the GC collection counts per generation.
+- `--format text|json|csv` picks the summary format (default `text`), for scripts and spreadsheets.
+- `--runs N` (with `--seconds`) repeats the run in N fresh processes and reports the median, with the range of the drawn FPS. The FPS of a single run varies by several percent, so compare medians.
 - Press Ctrl+C to exit.
 
 Drawn FPS is the closest to what the user sees. Render FPS is a full `StateHasChanged` awaited through the renderer.
