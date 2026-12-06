@@ -78,13 +78,14 @@ public sealed class FlexWidget : Widget
             return constraints.Constrain(LayoutSize.Empty);
         }
 
-        var flowChildren = Children.Where(child => !child.IsAbsolutePositioned).ToArray();
+        var flowChildren = FlowChildren;
         var childConstraints = new BoxConstraints(0, constraints.MaxWidth, 0, constraints.MaxHeight);
         var width = 0;
         var height = 0;
 
-        foreach (var child in Children)
+        for (var i = 0; i < Children.Count; i++)
         {
+            var child = Children[i];
             var childSize = child.Measure(context, childConstraints);
             if (child.IsAbsolutePositioned)
             {
@@ -103,14 +104,19 @@ public sealed class FlexWidget : Widget
             }
         }
 
-        var totalGap = Math.Max(0, flowChildren.Length - 1) * Gap;
+        var totalGap = Math.Max(0, flowChildren.Count - 1) * Gap;
         if (WrapsRows)
         {
             // Break lines at the width ArrangeRow will get: a fixed Width larger than the constraint is
             // clamped, so measuring at the unclamped width would report fewer lines than are arranged.
             var lines = PartitionRowLines(flowChildren, Math.Min(Width ?? constraints.MaxWidth, constraints.MaxWidth));
-            width = lines.Max(MeasureLineWidth);
-            height = lines.Sum(line => line.Select(child => child.DesiredSize.Height).DefaultIfEmpty(0).Max());
+            width = 0;
+            height = 0;
+            foreach (var line in lines)
+            {
+                width = Math.Max(width, MeasureLineWidth(line));
+                height += MaxDesiredHeight(line);
+            }
         }
         else if (Direction == FlexDirection.Row)
         {
@@ -141,20 +147,24 @@ public sealed class FlexWidget : Widget
 
     protected override void PaintCore(PaintContext context)
     {
-        foreach (var child in Children.OrderBy(child => child.ZIndex))
+        var ordered = PaintOrderChildren;
+        for (var i = 0; i < ordered.Count; i++)
         {
-            child.Paint(context);
+            ordered[i].Paint(context);
         }
     }
 
     private void ArrangeRow(LayoutContext context, LayoutRect bounds)
     {
-        foreach (var child in Children.Where(child => child.IsAbsolutePositioned))
+        for (var i = 0; i < Children.Count; i++)
         {
-            child.Arrange(context, bounds);
+            if (Children[i].IsAbsolutePositioned)
+            {
+                Children[i].Arrange(context, bounds);
+            }
         }
 
-        var flowChildren = Children.Where(child => !child.IsAbsolutePositioned).ToArray();
+        var flowChildren = FlowChildren;
         if (!WrapsRows)
         {
             ArrangeRowLine(context, flowChildren, bounds);
@@ -164,7 +174,7 @@ public sealed class FlexWidget : Widget
         var y = bounds.Y;
         foreach (var line in PartitionRowLines(flowChildren, bounds.Width))
         {
-            var lineHeight = Math.Min(line.Select(child => child.DesiredSize.Height).DefaultIfEmpty(0).Max(), Math.Max(0, bounds.Bottom - y));
+            var lineHeight = Math.Min(MaxDesiredHeight(line), Math.Max(0, bounds.Bottom - y));
             ArrangeRowLine(context, line, new LayoutRect(bounds.X, y, bounds.Width, lineHeight));
             y += lineHeight;
         }
@@ -172,8 +182,8 @@ public sealed class FlexWidget : Widget
 
     private void ArrangeRowLine(LayoutContext context, IReadOnlyList<Widget> line, LayoutRect bounds)
     {
-        var mainSizes = ResolveMainSizes(line, bounds.Width, child => child.DesiredSize.Width, FillsMainAxis);
-        var occupiedWidth = mainSizes.Sum() + Math.Max(0, line.Count - 1) * Gap;
+        var mainSizes = ResolveMainSizes(line, bounds.Width, horizontal: true);
+        var occupiedWidth = Sum(mainSizes) + Math.Max(0, line.Count - 1) * Gap;
         var x = bounds.X + ResolveJustifyOffset(bounds.Width, occupiedWidth);
         var spacing = ResolveGap(line.Count, bounds.Width, occupiedWidth);
 
@@ -221,15 +231,45 @@ public sealed class FlexWidget : Widget
     }
 
     private int MeasureLineWidth(Widget[] line)
-        => line.Sum(child => child.DesiredSize.Width) + Math.Max(0, line.Length - 1) * Gap;
+    {
+        var width = 0;
+        foreach (var child in line)
+        {
+            width += child.DesiredSize.Width;
+        }
+
+        return width + Math.Max(0, line.Length - 1) * Gap;
+    }
+
+    private static int MaxDesiredHeight(IReadOnlyList<Widget> line)
+    {
+        var height = 0;
+        for (var i = 0; i < line.Count; i++)
+        {
+            height = Math.Max(height, line[i].DesiredSize.Height);
+        }
+
+        return height;
+    }
+
+    private static int Sum(int[] values)
+    {
+        var total = 0;
+        foreach (var value in values)
+        {
+            total += value;
+        }
+
+        return total;
+    }
 
     private void ArrangeColumn(LayoutContext context, LayoutRect bounds)
     {
-        var flowChildren = Children.Where(child => !child.IsAbsolutePositioned).ToArray();
-        var mainSizes = ResolveMainSizes(flowChildren, bounds.Height, child => child.DesiredSize.Height, FillsMainAxis);
-        var occupiedHeight = mainSizes.Sum() + Math.Max(0, flowChildren.Length - 1) * Gap;
+        var flowChildren = FlowChildren;
+        var mainSizes = ResolveMainSizes(flowChildren, bounds.Height, horizontal: false);
+        var occupiedHeight = Sum(mainSizes) + Math.Max(0, flowChildren.Count - 1) * Gap;
         var y = bounds.Y + ResolveJustifyOffset(bounds.Height, occupiedHeight);
-        var spacing = ResolveGap(flowChildren.Length, bounds.Height, occupiedHeight);
+        var spacing = ResolveGap(flowChildren.Count, bounds.Height, occupiedHeight);
         var flowIndex = 0;
 
         for (var i = 0; i < Children.Count; i++)
@@ -249,27 +289,40 @@ public sealed class FlexWidget : Widget
         }
     }
 
-    private int[] ResolveMainSizes(
-        IReadOnlyList<Widget> children,
-        int availableMainSize,
-        Func<Widget, int> getDesiredMainSize,
-        Func<Widget, bool> fillsMainAxis)
+    private int[] ResolveMainSizes(IReadOnlyList<Widget> children, int availableMainSize, bool horizontal)
     {
-        var expandingChildren = children.Where(fillsMainAxis).ToArray();
-        var totalGap = Math.Max(0, children.Count - 1) * Gap;
-        var fixedSize = children
-            .Where(child => !fillsMainAxis(child))
-            .Sum(getDesiredMainSize);
-        var remainingSize = Math.Max(0, availableMainSize - fixedSize - totalGap);
-        var expandSize = expandingChildren.Length == 0 ? 0 : remainingSize / expandingChildren.Length;
-        var expandRemainder = expandingChildren.Length == 0 ? 0 : remainingSize % expandingChildren.Length;
+        var expandingCount = 0;
+        var fixedSize = 0;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (FillsMainAxis(children[i]))
+            {
+                expandingCount++;
+            }
+            else
+            {
+                fixedSize += DesiredMainSize(children[i], horizontal);
+            }
+        }
 
-        return children
-            .Select(child => fillsMainAxis(child)
+        var totalGap = Math.Max(0, children.Count - 1) * Gap;
+        var remainingSize = Math.Max(0, availableMainSize - fixedSize - totalGap);
+        var expandSize = expandingCount == 0 ? 0 : remainingSize / expandingCount;
+        var expandRemainder = expandingCount == 0 ? 0 : remainingSize % expandingCount;
+
+        var sizes = new int[children.Count];
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            sizes[i] = FillsMainAxis(children[i])
                 ? expandSize + (expandRemainder-- > 0 ? 1 : 0)
-                : getDesiredMainSize(child))
-            .ToArray();
+                : DesiredMainSize(children[i], horizontal);
+        }
+
+        return sizes;
     }
+
+    private static int DesiredMainSize(Widget child, bool horizontal)
+        => horizontal ? child.DesiredSize.Width : child.DesiredSize.Height;
 
     private int ResolveJustifyOffset(int available, int occupied)
         => Justify switch
@@ -305,15 +358,11 @@ public sealed class FlexWidget : Widget
 
     private bool FillsMainAxis(Widget child)
         => Direction == FlexDirection.Row
-            ? IsTruthy(child, "data-expand") || IsTruthy(child, "data-fill-width")
-            : IsTruthy(child, "data-expand") || IsTruthy(child, "data-fill-height");
+            ? child.IsExpand || child.IsFillWidth
+            : child.IsExpand || child.IsFillHeight;
 
     private bool FillsCrossAxis(Widget child)
         => Direction == FlexDirection.Row
-            ? IsTruthy(child, "data-fill-height")
-            : IsTruthy(child, "data-expand") || IsTruthy(child, "data-fill-width");
-
-    private static bool IsTruthy(Widget child, string name)
-        => child.Attributes.TryGetValue(name, out var value)
-            && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+            ? child.IsFillHeight
+            : child.IsExpand || child.IsFillWidth;
 }
