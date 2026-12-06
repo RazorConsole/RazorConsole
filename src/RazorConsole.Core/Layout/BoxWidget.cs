@@ -2,7 +2,6 @@
 
 using RazorConsole.Core.Rendering;
 using Spectre.Console;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Core.Layout;
 
@@ -224,7 +223,7 @@ public sealed class BoxWidget : Widget
         var width = Width ?? (FillWidth ? Math.Max(0, constraints.MaxWidth - outerHorizontalInset - outsideWidth) : contentWidth);
         if (Title is not null)
         {
-            width = Math.Max(width, Segment.CellCount([new Segment(Title)]) + 4);
+            width = Math.Max(width, TextMetrics.CellWidth(Title) + 4);
         }
 
         var height = Height ?? (FillHeight ? constraints.ResolveFillHeight(outerVerticalInset, contentHeight) : contentHeight);
