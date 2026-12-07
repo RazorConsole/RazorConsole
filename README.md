@@ -21,7 +21,9 @@
 
 RazorConsole lets you write terminal UIs the way you write Blazor UIs: `.razor` components with parameters, state, event callbacks, `@key`, routing and dependency injection. A layout engine measures and paints every component into terminal cells, so you get flexbox layout, scrolling, overlays, focus, and keyboard **and** mouse input without managing the console yourself. Spectre.Console content such as charts, Figlet text and syntax highlighting renders inside the same layout.
 
-![Counter example](./assets/counter.gif)
+<p align="center">
+  <img src="./assets/counter.webp" alt="The Counter example running in a terminal" width="645" />
+</p>
 
 ## Highlights
 
