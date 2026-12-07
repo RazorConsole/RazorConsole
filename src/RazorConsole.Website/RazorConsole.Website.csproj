@@ -30,6 +30,11 @@
     <ProjectReference Include="..\..\tutorial\Tutorial.Components\Tutorial.Components.csproj" />
   </ItemGroup>
   
+  <ItemGroup>
+    <!-- The render benchmark scenarios are shared with examples/FpsBenchmark, so the preview cannot drift from it. -->
+    <RazorComponent Include="..\..\examples\FpsBenchmark\Components\BenchmarkScenarios.razor" Link="Components\Shared\BenchmarkScenarios.razor" />
+  </ItemGroup>
+
   <PropertyGroup>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>

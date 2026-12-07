@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RazorConsole.Core\RazorConsole.Core.csproj" />
+    <ProjectReference Include="..\..\src\RazorConsole.Testing\RazorConsole.Testing.csproj" />
+    <!-- The scenarios are the same markup the FpsBenchmark app and the website preview render. -->
+    <ProjectReference Include="..\..\examples\FpsBenchmark\FpsBenchmark.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+</Project>

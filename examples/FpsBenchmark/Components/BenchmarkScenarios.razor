@@ -1,0 +1,187 @@
+@namespace FpsBenchmark.Components
+
+@using Microsoft.AspNetCore.Components
+@using RazorConsole.Components
+@using Spectre.Console
+@using OverflowMode = RazorConsole.Core.Layout.OverflowMode
+
+@* The scenarios of the render benchmark, shared by the native example and the website preview. *@
+@if (string.Equals(Mode, "markdown", StringComparison.OrdinalIgnoreCase))
+{
+    <Box Overflow="OverflowMode.Scroll" Height="10" ScrollTop="@(Tick % 60)">
+        <Markdown Content="@MarkdownContent" />
+    </Box>
+}
+else if (string.Equals(Mode, "list", StringComparison.OrdinalIgnoreCase))
+{
+    <Box Overflow="OverflowMode.Scroll" Height="20" ScrollTop="@(Tick % Math.Max(1, Items))">
+        <Rows>
+            @for (var i = 0; i < Items; i++)
+            {
+                var item = i;
+                <Markup Content="@($"Item {item:D5} {Sample(item)}")" Foreground="@(item % 2 == 0 ? Color.Grey70 : Color.Grey50)" />
+            }
+        </Rows>
+    </Box>
+}
+else if (string.Equals(Mode, "table", StringComparison.OrdinalIgnoreCase))
+{
+    <SpectreTable Expand="true" Title="@($"Benchmark table, frame {Tick}")" Border="TableBorder.Rounded">
+        <SpectreTHead>
+            <SpectreTR>
+                <SpectreTH>Id</SpectreTH>
+                <SpectreTH>Name</SpectreTH>
+                <SpectreTH>Status</SpectreTH>
+                <SpectreTH>Notes</SpectreTH>
+            </SpectreTR>
+        </SpectreTHead>
+        <SpectreTBody>
+            @for (var i = 0; i < Rows; i++)
+            {
+                var row = i;
+                <SpectreTR>
+                    <SpectreTD>@row.ToString("D4")</SpectreTD>
+                    <SpectreTD>@($"Row {row}")</SpectreTD>
+                    <SpectreTD>@(row % 2 == 0 ? "enabled" : "disabled")</SpectreTD>
+                    <SpectreTD>@Sample(row)</SpectreTD>
+                </SpectreTR>
+            }
+        </SpectreTBody>
+    </SpectreTable>
+}
+else if (string.Equals(Mode, "tree", StringComparison.OrdinalIgnoreCase))
+{
+    @for (var p = 0; p < Panels; p++)
+    {
+        var panel = p;
+        <Box Border="BoxBorder.Rounded" Padding="new (0, 1)">
+            <Rows>
+                <Markup Content="@($"Panel {panel:D2} tick {Tick}")" Foreground="@Color.Aqua" />
+                @for (var i = 0; i < Rows; i++)
+                {
+                    var row = i;
+                    <Columns>
+                        <Markup Content="@($"Item {row:D2}")" Foreground="@Color.Grey70" />
+                        <Markup Content="@(row % 2 == 0 ? "enabled" : "disabled")" Foreground="@Color.Grey50" />
+                        <Markup Content="@Sample(row)" Foreground="@Color.Grey58" />
+                    </Columns>
+                }
+            </Rows>
+        </Box>
+    }
+}
+else
+{
+    @for (var i = 0; i < Rows; i++)
+    {
+        var row = i;
+        <Markup Content="@($"Row {row:D2} {Bar(row)}")" Foreground="@(row % 2 == 0 ? Color.Grey70 : Color.Grey50)" />
+    }
+}
+
+@code {
+    // Plain string literals: the Razor compiler of the older target frameworks does not parse raw string literals.
+    private static readonly string MarkdownText = string.Join(
+        "\n",
+        new[]
+        {
+            "# Welcome to Markdown",
+            "",
+            "This is a **bold** statement and this is *italic*. You can also have `inline code`.",
+            "",
+            "## Features",
+            "",
+            "- Create bullet lists",
+            "- With multiple items",
+            "- Like this one",
+            "",
+            "### Ordered Lists",
+            "",
+            "1. First item",
+            "2. Second item",
+            "3. Third item",
+            "",
+            "### Code Blocks",
+            "",
+            "```csharp",
+            "public class HelloWorld",
+            "{",
+            "    public static void Main() => Console.WriteLine(\"Hello, World!\");",
+            "}",
+            "```",
+            "",
+            "> This is a quote block.",
+            "> It can span multiple lines.",
+            "",
+            "| Feature | Supported | Description |",
+            "|---------|-----------|-------------|",
+            "| Basic Tables | ✓ | Simple table formatting |",
+            "| Column Alignment | ✓ | Left, center, right alignment |",
+            "",
+            "| Language | Extension | Example Code | Performance |",
+            "|:---------|:---------:|:-------------|------------:|",
+            "| C# | `.cs` | `Console.WriteLine(\"Hello\");` | Fast |",
+            "| Python | `.py` | `print(\"Hello\")` | Medium |",
+            "",
+            "---",
+            "",
+            "That is a horizontal rule above!",
+        });
+
+    private const string AsciiText = "The quick brown fox jumps over the lazy dog while the benchmark keeps repainting the header line only.";
+    private const string CjkText = "快速的棕色狐狸跳过了懒狗，同时基准测试只是不断地重绘标题行。这里还有更多的文字，用来测试自动换行和宽字符的宽度计算。";
+    private const string EmojiText = "🦊 jumps over 🐶 while the 🚀 benchmark keeps 🔥 repainting ✅ the header 📈 line only 🧪 and wraps 🎯 wide emoji.";
+
+    /// <summary>Gets or sets the scenario: <c>flat</c> (animated rows), <c>tree</c> (static panels) or <c>markdown</c> (a scrolling document).</summary>
+    [Parameter]
+    public string Mode { get; set; } = "flat";
+
+    /// <summary>Gets or sets the animated rows in <c>flat</c>, or the rows per panel in <c>tree</c>.</summary>
+    [Parameter]
+    public int Rows { get; set; } = 20;
+
+    /// <summary>Gets or sets the number of panels in <c>tree</c>.</summary>
+    [Parameter]
+    public int Panels { get; set; } = 20;
+
+    /// <summary>Gets or sets the frame number; the only thing that changes between frames.</summary>
+    [Parameter]
+    public int Tick { get; set; }
+
+    /// <summary>Gets or sets the width of the animated bar in <c>flat</c>.</summary>
+    [Parameter]
+    public int BarWidth { get; set; } = 40;
+
+    /// <summary>Gets or sets the number of rows in <c>list</c>.</summary>
+    [Parameter]
+    public int Items { get; set; } = 1000;
+
+    /// <summary>Gets or sets the text of the long cells: <c>ascii</c>, <c>cjk</c> or <c>emoji</c> (the last two take the slow, non-ASCII width path).</summary>
+    [Parameter]
+    public string Text { get; set; } = "ascii";
+
+    /// <summary>Gets or sets a value indicating whether the long text changes every frame, so a text cache never hits.</summary>
+    [Parameter]
+    public bool Churn { get; set; }
+
+    private string BaseText => Text.ToLowerInvariant() switch
+    {
+        "cjk" => CjkText,
+        "emoji" => EmojiText,
+        _ => AsciiText,
+    };
+
+    private string MarkdownContent
+        => Text.Equals("ascii", StringComparison.OrdinalIgnoreCase)
+            ? MarkdownText
+            : $"{MarkdownText}\n\n{BaseText}\n\n{BaseText}\n\n{BaseText}";
+
+    private string Sample(int row) => Churn ? $"{BaseText} [{Tick}:{row}]" : BaseText;
+
+    private string Bar(int row)
+    {
+        var pos = (Tick + row * 3) % (BarWidth * 2);
+        pos = pos < BarWidth ? pos : BarWidth * 2 - pos;
+        return new string('#', pos).PadRight(BarWidth, '.');
+    }
+}

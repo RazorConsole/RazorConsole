@@ -1,4 +1,5 @@
 @using System.Diagnostics
+@using FpsBenchmark.Components
 @using Microsoft.AspNetCore.Components
 @using RazorConsole.Components
 @using Spectre.Console
@@ -10,11 +11,7 @@
         <Markup Content="@($"Render FPS: {_fps:F1}   avg frame: {(_fps > 0 ? 1000 / _fps : 0):F1} ms   frames: {_frames}")" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
         <Markup Content="@($"Peak FPS: {_peak:F1}   avg since start: {_average:F1}")" Foreground="@Color.Yellow" />
         <Newline />
-        @for (var i = 0; i < 8; i++)
-        {
-            var row = i;
-            <Markup Content="@($"Row {row:D2} {Bar(row)}")" Foreground="@(row % 2 == 0 ? Color.Grey70 : Color.Grey50)" />
-        }
+        <BenchmarkScenarios Mode="flat" Rows="8" Tick="@_tick" BarWidth="30" />
         <Newline />
         <Markup Content="Redraws as fast as possible, running in your browser" Foreground="@Color.Grey58" />
     </Rows>
@@ -34,14 +31,6 @@
     protected override void OnInitialized()
     {
         _ = RunAsync(_cts.Token);
-    }
-
-    private string Bar(int row)
-    {
-        const int width = 30;
-        var pos = (_tick + row * 3) % (width * 2);
-        pos = pos < width ? pos : width * 2 - pos;
-        return new string('#', pos).PadRight(width, '.');
     }
 
     private async Task RunAsync(CancellationToken token)

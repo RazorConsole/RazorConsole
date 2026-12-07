@@ -1,7 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using System.Globalization;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Core.Input;
 
@@ -189,6 +188,6 @@ public sealed class TextSelectionState
         return row.End;
     }
 
-    public static int CellWidth(string text) => Segment.CellCount([new Segment(text)]);
+    public static int CellWidth(string text) => Layout.TextMetrics.CellWidth(text);
     public readonly record struct TextRow(int Start, int End, int Indent = 0);
 }

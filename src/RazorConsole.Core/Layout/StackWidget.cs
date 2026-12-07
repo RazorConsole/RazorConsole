@@ -66,25 +66,36 @@ public sealed class StackWidget : Widget
 
     protected override void ArrangeCore(LayoutContext context, LayoutRect bounds)
     {
-        var flowChildren = Children.Where(child => !child.IsAbsolutePositioned).ToArray();
-        var expandingChildren = flowChildren.Where(IsExpanding).ToArray();
-        var totalGaps = Math.Max(0, flowChildren.Length - 1) * Gap;
-        var fixedHeight = flowChildren
-            .Where(child => !IsExpanding(child))
-            .Sum(child => child.DesiredSize.Height);
-        var remainingHeight = Math.Max(0, bounds.Height - fixedHeight - totalGaps);
-        var expandHeight = expandingChildren.Length == 0 ? 0 : remainingHeight / expandingChildren.Length;
-        var expandRemainder = expandingChildren.Length == 0 ? 0 : remainingHeight % expandingChildren.Length;
-        var y = bounds.Y;
-        foreach (var child in Children)
+        var flowChildren = FlowChildren;
+        var expandingCount = 0;
+        var fixedHeight = 0;
+        for (var i = 0; i < flowChildren.Count; i++)
         {
+            if (flowChildren[i].IsExpand)
+            {
+                expandingCount++;
+            }
+            else
+            {
+                fixedHeight += flowChildren[i].DesiredSize.Height;
+            }
+        }
+
+        var totalGaps = Math.Max(0, flowChildren.Count - 1) * Gap;
+        var remainingHeight = Math.Max(0, bounds.Height - fixedHeight - totalGaps);
+        var expandHeight = expandingCount == 0 ? 0 : remainingHeight / expandingCount;
+        var expandRemainder = expandingCount == 0 ? 0 : remainingHeight % expandingCount;
+        var y = bounds.Y;
+        for (var i = 0; i < Children.Count; i++)
+        {
+            var child = Children[i];
             if (child.IsAbsolutePositioned)
             {
                 child.Arrange(context, bounds);
                 continue;
             }
 
-            var expands = IsExpanding(child);
+            var expands = child.IsExpand;
             var allocatedHeight = expands
                 ? expandHeight + (expandRemainder-- > 0 ? 1 : 0)
                 : child.DesiredSize.Height;
@@ -102,13 +113,10 @@ public sealed class StackWidget : Widget
             context.Canvas.Fill(Bounds, ' ');
         }
 
-        foreach (var child in Children.OrderBy(child => child.ZIndex))
+        var ordered = PaintOrderChildren;
+        for (var i = 0; i < ordered.Count; i++)
         {
-            child.Paint(context);
+            ordered[i].Paint(context);
         }
     }
-
-    private static bool IsExpanding(Widget child)
-        => child.Attributes.TryGetValue("data-expand", out var value)
-            && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
 }

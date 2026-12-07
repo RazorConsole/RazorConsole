@@ -28,6 +28,19 @@ dotnet run --project examples/FpsBenchmark -c Release -- --rows 40   # heavier t
 
 Press `Ctrl+C` to exit. `--rows` controls how many animated progress rows are on screen, so you can see how frame rate scales with UI size.
 
+The native example has more scenarios than the preview above, which shows the default `flat` one:
+
+| Scenario | What it renders |
+| --- | --- |
+| `--mode flat` | Animated rows, every row changes each frame (the default). |
+| `--mode tree` | Many static panels of `Rows` and `Columns` with long text; only a header line changes. |
+| `--mode markdown` | A Markdown document in a scrolling box, scrolled every frame: the complex render. |
+| `--mode list` | Thousands of rows in a scrolling box. |
+| `--mode table` | A table with many rows. |
+| `--mode input` | Typing into a `TextInput`, measured as key-to-frame latency. |
+
+For comparable numbers, run it headless: `--seconds 10 --runs 5 --size 120x40` prints the median of five runs together with frame time percentiles and allocations per frame, and `--format json` or `--format csv` makes the result easy to script. The repository also has a [`benchmarks`](https://github.com/RazorConsole/RazorConsole/tree/main/benchmarks) folder with BenchmarkDotNet micro-benchmarks that time the layout and paint stages separately, and a script that compares two git refs.
+
 ## Results
 
 In a native run (12 rows, 100x24 terminal, .NET 9, Release, Windows ConPTY inside a VM) the app sustained roughly **2,800 Render FPS** (about 0.4 ms per frame) and **~800 Drawn FPS**. Numbers vary a lot with the terminal emulator, hardware and row count, so treat them as an order of magnitude, not a guarantee. Terminals themselves typically paint at 60-240 Hz, so the pipeline is far from being the bottleneck for typical TUIs.
