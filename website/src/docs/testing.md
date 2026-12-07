@@ -51,7 +51,7 @@ public class CounterTests
 }
 ```
 
-`Counter` is the component from the [README](https://github.com/RazorConsole/RazorConsole#basic-example). The test waits for the count on the "Current count" line, not for any `1` on the screen. The examples below run inside a test like this one: `terminal` is a started terminal, and `ct` is `TestContext.Current.CancellationToken`, which xUnit v3 cancels when the test is aborted.
+`Counter` is the component from the [README](https://github.com/RazorConsole/RazorConsole#quick-start). The test waits for the count on the "Current count" line, not for any `1` on the screen. The examples below run inside a test like this one: `terminal` is a started terminal, and `ct` is `TestContext.Current.CancellationToken`, which xUnit v3 cancels when the test is aborted.
 
 Use `HeadlessTerminalOptions` to pass component parameters, or to capture the ANSI output (`CaptureAnsiOutput`, read through `AnsiOutput`). The terminal always renders with the WidgetLayout pipeline.
 

@@ -1,15 +1,16 @@
 # Counter Example
 
-![alt text](../../assets/counter.png)
+<p align="center">
+  <img src="../../assets/counter.png" alt="The Counter example" width="645" />
+</p>
 
 A simple counter application demonstrating the basics of RazorConsole. This example shows how to:
 
 - Create interactive buttons with focus management
 - Handle click events
 - Update component state
-- Display styled text using Markup
-- Layout components using Columns and Rows
-- Use Panels and Figlet for visual appeal
+- Show the count in large Figlet digits whose color follows its sign
+- Center a layout with `Flex`
 
 ## Running the Example
 
@@ -27,20 +28,17 @@ dotnet run
 
 ## Features Demonstrated
 
-- **Interactive Buttons**: Three buttons (Increment, Decrement, Reset) with keyboard navigation
-- **State Management**: Counter value that updates in response to button clicks
-- **Styling**: Uses Spectre.Console colors and decorations for visual feedback
-- **Layout**: Organized UI using built-in layout components (Rows, Columns, Panel)
+- **Interactive Buttons**: three buttons (−, Reset, +) with keyboard navigation; `+` is focused first
+- **State Management**: the count updates in response to button presses
+- **Styling**: the RazorConsole logo colors: a purple and blue title, blue for positive counts, red for negative ones, and purple for the focused button
+- **Layout**: a centered column built with `Flex`
 
 ## Key Components Used
 
-- `Figlet` - ASCII art title
-- `Panel` - Bordered container with title
-- `Rows` - Vertical layout
-- `Columns` - Horizontal layout
+- `Flex` - Centered column and the row of buttons
+- `Figlet` - Large digits for the count
 - `TextButton` - Interactive button with focus states
-- `Markup` - Styled text with colors and decorations
-- `Newline` - Spacing between elements
+- `Markup` - The two-tone title, subtitle and key hints
 
 ## Code Structure
 

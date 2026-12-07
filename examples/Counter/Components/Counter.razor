@@ -6,34 +6,44 @@
 @using RazorConsole.Core.Renderables;
 @using Spectre.Console
 
-<Box Border="BoxBorder.Rounded" Padding="new (1)">
-    <Flex Direction="FlexDirection.Column" Expand="true" Align="FlexAlign.Center" Justify="FlexJustify.Center">
+<Flex Direction="FlexDirection.Column" Align="FlexAlign.Center" Justify="FlexJustify.Center" Gap="1" FillWidth="true" FillHeight="true">
 
-        <Rows>
-            <Columns>
-                <Markup Content="Current count:" Foreground="@Color.Grey70" />
-                <Markup Content="@currentCount.ToString()" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
-            </Columns>
-            <Newline />
-            <Columns>
-                <TextButton Content="Increment" OnClick="IncrementCount" BackgroundColor="@Color.Grey"
-                            FocusedColor="@Color.Blue" />
-                <TextButton Content="Decrement" OnClick="DecrementCount" BackgroundColor="@Color.Grey"
-                            FocusedColor="@Color.Red" />
-                <TextButton Content="Reset" OnClick="ResetCount" BackgroundColor="@Color.Grey"
-                            FocusedColor="@Color.Yellow" />
-            </Columns>
-        </Rows>
-
-        <Newline />
-        <Markup Content="Press Tab to change focus • Press Enter to click • Press Ctrl+C to exit"
-                Foreground="@Color.Grey58" />
-
+    <Flex Direction="FlexDirection.Column" Align="FlexAlign.Center">
+        <Flex Direction="FlexDirection.Row">
+            <Markup Content="Razor" Foreground="@BrandPurple" Decoration="@Decoration.Bold" />
+            <Markup Content="Console" Foreground="@BrandBlue" Decoration="@Decoration.Bold" />
+        </Flex>
+        <Markup Content="Counter · built with Razor components" Foreground="@Muted" />
     </Flex>
-</Box>
+
+    <Figlet Content="@currentCount.ToString()" Color="@CountColor" Justify="Justify.Left" />
+
+    <Flex Direction="FlexDirection.Row" Gap="2">
+        <TextButton Content="  −  " OnClick="DecrementCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" />
+        <TextButton Content=" Reset " OnClick="ResetCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" />
+        <TextButton Content="  +  " OnClick="IncrementCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" FocusOrder="0" />
+    </Flex>
+
+    <Markup Content="Tab to move  ·  Enter to press  ·  Ctrl+C to quit" Foreground="@Muted" />
+
+</Flex>
 
 @code {
+    // The colors of the RazorConsole logo.
+    private static readonly Color BrandPurple = new(192, 132, 252);
+    private static readonly Color BrandBlue = new(96, 165, 250);
+    private static readonly Color FocusColor = new(147, 51, 234);
+    private static readonly Color ButtonColor = new(52, 56, 68);
+    private static readonly Color Muted = new(120, 126, 142);
+
     private int currentCount = 0;
+
+    private Color CountColor => currentCount switch
+    {
+        > 0 => BrandBlue,
+        < 0 => new Color(248, 113, 113),
+        _ => Color.White,
+    };
 
     private void IncrementCount()
     {
