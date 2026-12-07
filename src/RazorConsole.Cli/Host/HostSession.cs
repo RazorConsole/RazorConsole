@@ -102,10 +102,12 @@ internal abstract class HostSession : IAsyncDisposable
         if (click.Element is { } selector)
         {
             var timeout = click.TimeoutMs is { } ms ? TimeSpan.FromMilliseconds(ms) : DefaultAppTimeout;
+            var started = Stopwatch.GetTimestamp();
             var (x, y) = await WaitForElementAsync(
                 callTimeout => CenterOfAsync(selector, callTimeout, cancellationToken),
                 timeout,
                 cancellationToken).ConfigureAwait(false);
+            await WaitForMouseInputAsync(timeout - Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             click = click with { X = x, Y = y, Text = null, Element = null };
         }
 
@@ -185,6 +187,13 @@ internal abstract class HostSession : IAsyncDisposable
         => code is DiagnosticsErrorCodes.ElementNotFound or DiagnosticsErrorCodes.ElementNotFocusable or DiagnosticsErrorCodes.ElementNotVisible;
 
     protected abstract Task<ClickResult> ClickCoreAsync(ClickParams click, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Waits, for at most <paramref name="timeout"/>, until the app can receive mouse input. The app layer can report
+    /// an element before the app has painted its first frame and turned mouse reporting on; a click sent then is lost.
+    /// When the wait runs out the click is sent anyway.
+    /// </summary>
+    protected virtual Task WaitForMouseInputAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
     /// The size of the screen that mouse coordinates refer to.

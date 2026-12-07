@@ -372,6 +372,33 @@ internal sealed class PtySession : HostSession
             },
             cancellationToken);
 
+    // A RazorConsole app turns mouse reporting on as it enters the alternate screen with its first frame. Mouse
+    // reporting alone is not enough: on Windows, ConPTY reports it on its own as soon as the app sets its console
+    // input mode, and still drops mouse input sent before the app's first frame.
+    protected override async Task WaitForMouseInputAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            await _terminal.WaitUntilAsync(
+                frame => frame.ActiveBuffer == TerminalScreenBuffer.Alternate && frame.MouseTracking != TerminalMouseTracking.None,
+                timeout,
+                "mouse reporting on the alternate screen",
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (TerminalTimeoutException)
+        {
+        }
+        catch (InvalidOperationException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The app exited: the click reports that itself.
+        }
+    }
+
     public override Task<MouseResult> MouseAsync(MouseParams mouse, CancellationToken cancellationToken)
         => InputAsync(
             async () =>
