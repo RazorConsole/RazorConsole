@@ -75,6 +75,8 @@ To change those, handle the enclosing element, for example the `<p>`.
 
 A translator can return any widget, not only a `SpectreWidget`. Translate child nodes with `context.Translate(child)`, which runs the whole chain again, and arrange them with the built-in widgets such as `FlexWidget`, `BoxWidget`, `StackWidget` or `TableWidget`.
 
+Translation runs when a frame is painted, on the frame loop rather than on the renderer's dispatcher, and only for the renders that reach the screen. A translator must therefore depend only on the node it is given (its attributes and children) and on services that are safe to call from any thread, not on component state.
+
 Use `next(node)` for the node you are handling and `context.Translate(child)` only for its children. Calling `context.Translate(node)` on the current node restarts the chain on the same node and recurses until the stack overflows. A translator must return a widget; returning `null` throws an `InvalidOperationException` that names the translator.
 
 To change how an existing element looks, call `next(node)` and wrap the result:

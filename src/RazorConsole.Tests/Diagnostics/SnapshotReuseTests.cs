@@ -23,23 +23,32 @@ public sealed class SnapshotReuseTests
     }
 
     [Fact]
-    public async Task RefreshSnapshot_AfterTheScrollStateChanged_BuildsANewSnapshot()
+    public async Task ScrollStateChanges_KeepTheSnapshot_AndItsSourceLaysTheTreeOutAgain()
     {
         var ct = TestContext.Current.CancellationToken;
         using var renderer = DiagnosticsHooksTests.CreateRenderer();
         var mounted = await renderer.MountComponentAsync<TextComponent>(ParameterView.Empty, ct);
         var registry = renderer.ScrollRegistry.ShouldNotBeNull();
+        var source = mounted.Source.ShouldNotBeNull();
+        source.Paint();
+        var layouts = renderer.Layouter.LayoutCount;
+
+        // A repaint with nothing changed paints the layout it has.
+        source.Paint();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts);
 
         registry.SetTop("a", 2, ScrollChangeSource.Parameter);
-        var afterOffset = renderer.RefreshSnapshot();
-        registry.SetSticky("a", true);
-        var afterSticky = renderer.RefreshSnapshot();
-        registry.Remove("a");
-        var afterRemove = renderer.RefreshSnapshot();
+        renderer.RefreshSnapshot().Sequence.ShouldBe(mounted.Sequence);
+        source.Paint();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts + 1);
 
-        afterOffset.Sequence.ShouldBeGreaterThan(mounted.Sequence);
-        afterSticky.Sequence.ShouldBeGreaterThan(afterOffset.Sequence);
-        afterRemove.Sequence.ShouldBeGreaterThan(afterSticky.Sequence);
+        registry.SetSticky("a", true);
+        source.Paint();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts + 2);
+
+        registry.Remove("a");
+        source.Paint();
+        renderer.Layouter.LayoutCount.ShouldBe(layouts + 3);
     }
 
     [Fact]
