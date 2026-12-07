@@ -15,7 +15,7 @@ The examples are xUnit v3 test bodies; `ct` is `TestContext.Current.Cancellation
 
 ## HeadlessTerminal
 
-Clicking the [README counter](https://github.com/RazorConsole/RazorConsole#basic-example) button with Enter:
+Clicking the [README counter](https://github.com/RazorConsole/RazorConsole#quick-start) button with Enter:
 
 ```csharp
 await using var terminal = await HeadlessTerminal.StartAsync<Counter>(width: 60, height: 10, cancellationToken: ct);
