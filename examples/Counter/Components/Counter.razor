@@ -8,14 +8,20 @@
 
 <Flex Direction="FlexDirection.Column" Align="FlexAlign.Center" Justify="FlexJustify.Center" Gap="1" FillWidth="true" FillHeight="true">
 
-    <Markup Content="COUNTER" Foreground="@Accent" Decoration="@Decoration.Bold" />
+    <Flex Direction="FlexDirection.Column" Align="FlexAlign.Center">
+        <Flex Direction="FlexDirection.Row">
+            <Markup Content="Razor" Foreground="@BrandPurple" Decoration="@Decoration.Bold" />
+            <Markup Content="Console" Foreground="@BrandBlue" Decoration="@Decoration.Bold" />
+        </Flex>
+        <Markup Content="Counter · built with Razor components" Foreground="@Muted" />
+    </Flex>
 
     <Figlet Content="@currentCount.ToString()" Color="@CountColor" Justify="Justify.Left" />
 
     <Flex Direction="FlexDirection.Row" Gap="2">
-        <TextButton Content="  −  " OnClick="DecrementCount" BackgroundColor="@ButtonColor" FocusedColor="@Accent" />
-        <TextButton Content=" Reset " OnClick="ResetCount" BackgroundColor="@ButtonColor" FocusedColor="@Accent" />
-        <TextButton Content="  +  " OnClick="IncrementCount" BackgroundColor="@ButtonColor" FocusedColor="@Accent" FocusOrder="0" />
+        <TextButton Content="  −  " OnClick="DecrementCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" />
+        <TextButton Content=" Reset " OnClick="ResetCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" />
+        <TextButton Content="  +  " OnClick="IncrementCount" BackgroundColor="@ButtonColor" FocusedColor="@FocusColor" FocusOrder="0" />
     </Flex>
 
     <Markup Content="Tab to move  ·  Enter to press  ·  Ctrl+C to quit" Foreground="@Muted" />
@@ -23,7 +29,10 @@
 </Flex>
 
 @code {
-    private static readonly Color Accent = new(124, 92, 255);
+    // The colors of the RazorConsole logo.
+    private static readonly Color BrandPurple = new(192, 132, 252);
+    private static readonly Color BrandBlue = new(96, 165, 250);
+    private static readonly Color FocusColor = new(147, 51, 234);
     private static readonly Color ButtonColor = new(52, 56, 68);
     private static readonly Color Muted = new(120, 126, 142);
 
@@ -31,8 +40,8 @@
 
     private Color CountColor => currentCount switch
     {
-        > 0 => new Color(80, 220, 160),
-        < 0 => new Color(255, 120, 120),
+        > 0 => BrandBlue,
+        < 0 => new Color(248, 113, 113),
         _ => Color.White,
     };
 

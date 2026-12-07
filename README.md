@@ -166,7 +166,9 @@ curl -fsSL https://raw.githubusercontent.com/RazorConsole/RazorConsole/main/scri
 
 Then run `razorconsole-gallery`. Add `--channel nightly` (`-Channel Nightly` on Windows) for the latest build from `main`. The [Component Gallery guide](https://razorconsole.com/docs/component-gallery/) covers manual downloads and checksums.
 
-![Component Gallery](./assets/gallery.png)
+<p align="center">
+  <img src="./assets/gallery.png" alt="The RazorConsole Component Gallery showing the syntax highlighter" width="800" />
+</p>
 
 Smaller samples live in [`examples/`](examples/), including [Counter](examples/Counter/), [Login Form](examples/LoginForm/), [File Explorer](examples/FileExplorer/), [Multipage App](examples/MultipageApp/) (routing), [LLM Agent TUI](examples/LLMAgentTUI/) (a chat interface on Microsoft.Extensions.AI) and [Custom Terminal](examples/CustomTerminal/) (a terminal backend of its own).
 
