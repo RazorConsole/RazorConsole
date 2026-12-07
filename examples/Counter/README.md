@@ -30,7 +30,7 @@ dotnet run
 
 - **Interactive Buttons**: three buttons (−, Reset, +) with keyboard navigation; `+` is focused first
 - **State Management**: the count updates in response to button presses
-- **Styling**: one accent color for focus, green for positive counts and red for negative ones
+- **Styling**: the RazorConsole logo colors: a purple and blue title, blue for positive counts, red for negative ones, and purple for the focused button
 - **Layout**: a centered column built with `Flex`
 
 ## Key Components Used
@@ -38,7 +38,7 @@ dotnet run
 - `Flex` - Centered column and the row of buttons
 - `Figlet` - Large digits for the count
 - `TextButton` - Interactive button with focus states
-- `Markup` - Styled title and key hints
+- `Markup` - The two-tone title, subtitle and key hints
 
 ## Code Structure
 
