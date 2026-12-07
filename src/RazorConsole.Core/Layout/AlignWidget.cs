@@ -1,7 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using Spectre.Console;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Core.Layout;
 
@@ -76,12 +75,13 @@ public sealed class AlignWidget : Widget
 
     private void PaintAlignedText(PaintContext context, TextWidget textWidget)
     {
-        var lines = textWidget.GetWrappedLines(textWidget.Bounds.Width);
+        var wrapped = textWidget.GetWrapped(textWidget.Bounds.Width);
+        var lines = wrapped.Lines;
         var maxLines = Math.Min(textWidget.Bounds.Height, lines.Length);
         for (var row = 0; row < maxLines; row++)
         {
             var line = lines[row];
-            var lineWidth = Math.Min(Segment.CellCount([new Segment(line)]), textWidget.Bounds.Width);
+            var lineWidth = Math.Min(wrapped.LineWidths[row], textWidget.Bounds.Width);
             var x = textWidget.Bounds.X + ResolveHorizontalOffset(textWidget.Bounds.Width, lineWidth);
             context.Canvas.Write(x, textWidget.Bounds.Y + row, line, Math.Max(0, textWidget.Bounds.Right - x), textWidget.Style, textWidget.Link);
         }

@@ -73,9 +73,10 @@ public interface IVNodeLayoutAccessor
 
 ## Threading/Snapshot Semantics
 
-- Layout data is snapshot-scoped.
+- Layout data is frame-scoped: the accessor reports the layout of the frame painted last, not of the latest render. A render is laid out when the frame loop paints it, so right after a render the accessor still reports the previous frame's layout, and a render replaced before it was painted is never reported.
+- A layout of an older render never replaces a newer one.
 - Accessor stores immutable dictionary snapshots and atomically swaps references under lock.
-- Invalid/empty render snapshots clear previously cached layout data.
+- An empty render (nothing mounted) clears previously cached layout data.
 
 ## Validation
 

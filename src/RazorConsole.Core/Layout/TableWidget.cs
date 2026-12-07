@@ -15,6 +15,7 @@ public enum TableWidgetBorderStyle
 public sealed class TableWidget : Widget
 {
     private readonly TableWidgetCell[] _allCells;
+    private readonly int _columnCount;
     private int[] _columnWidths = [];
     private int[] _preferredColumnWidths = [];
     private int[] _headerRowHeights = [];
@@ -47,6 +48,7 @@ public sealed class TableWidget : Widget
         Width = width;
         BorderStyle = borderStyle;
         _allCells = HeaderRows.Concat(BodyRows).SelectMany(row => row.Cells).ToArray();
+        _columnCount = Math.Max(MaxCellCount(HeaderRows), MaxCellCount(BodyRows));
     }
 
     public IReadOnlyList<TableWidgetRow> HeaderRows { get; }
@@ -63,9 +65,7 @@ public sealed class TableWidget : Widget
 
     public Style? BorderStyle { get; }
 
-    private int ColumnCount => Math.Max(
-        HeaderRows.Select(row => row.Cells.Count).DefaultIfEmpty(0).Max(),
-        BodyRows.Select(row => row.Cells.Count).DefaultIfEmpty(0).Max());
+    private int ColumnCount => _columnCount;
 
     private bool HasBorder => Border != TableWidgetBorderStyle.None;
 
@@ -136,8 +136,9 @@ public sealed class TableWidget : Widget
             cell.Child.Paint(context);
         }
 
-        foreach (var row in BodyRows)
+        for (var rowIndex = 0; rowIndex < BodyRows.Count; rowIndex++)
         {
+            var row = BodyRows[rowIndex];
             if (row.Background is { } background)
             {
                 var inset = HasBorder ? 1 : 0;
@@ -158,9 +159,10 @@ public sealed class TableWidget : Widget
 
     public override LayoutBox CreateLayoutBox()
     {
-        var headerBoxes = CreateRowLayoutBoxes(HeaderRows, "thead");
-        var bodyBoxes = CreateRowLayoutBoxes(BodyRows, "tbody");
-        return new LayoutBox(VNodeId, Bounds, ZIndex, headerBoxes.Concat(bodyBoxes).ToArray());
+        var boxes = new List<LayoutBox>(HeaderRows.Count + BodyRows.Count);
+        AddRowLayoutBoxes(boxes, HeaderRows, "thead");
+        AddRowLayoutBoxes(boxes, BodyRows, "tbody");
+        return new LayoutBox(VNodeId, Bounds, ZIndex, boxes.ToArray());
     }
 
     private void MeasureCells(LayoutContext context, BoxConstraints constraints)
@@ -176,8 +178,15 @@ public sealed class TableWidget : Widget
     // so wrapping content wraps (and grows the row) instead of being cropped.
     private void FitCellsToColumns(LayoutContext context, int maxHeight)
     {
-        foreach (var row in HeaderRows.Concat(BodyRows))
+        FitRowsToColumns(context, HeaderRows, maxHeight);
+        FitRowsToColumns(context, BodyRows, maxHeight);
+    }
+
+    private void FitRowsToColumns(LayoutContext context, IReadOnlyList<TableWidgetRow> rows, int maxHeight)
+    {
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
+            var row = rows[rowIndex];
             for (var column = 0; column < row.Cells.Count && column < _columnWidths.Length; column++)
             {
                 var cell = row.Cells[column];
@@ -194,14 +203,8 @@ public sealed class TableWidget : Widget
     private int[] CalculatePreferredColumnWidths()
     {
         var widths = new int[ColumnCount];
-        foreach (var row in HeaderRows.Concat(BodyRows))
-        {
-            for (var column = 0; column < row.Cells.Count; column++)
-            {
-                var cell = row.Cells[column];
-                widths[column] = Math.Max(widths[column], cell.Width ?? cell.Child.DesiredSize.Width + cell.PaddingLeft + cell.PaddingRight);
-            }
-        }
+        AccumulatePreferredWidths(HeaderRows, widths);
+        AccumulatePreferredWidths(BodyRows, widths);
 
         for (var column = 0; column < widths.Length; column++)
         {
@@ -209,6 +212,41 @@ public sealed class TableWidget : Widget
         }
 
         return widths;
+    }
+
+    private static void AccumulatePreferredWidths(IReadOnlyList<TableWidgetRow> rows, int[] widths)
+    {
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            for (var column = 0; column < row.Cells.Count; column++)
+            {
+                var cell = row.Cells[column];
+                widths[column] = Math.Max(widths[column], cell.Width ?? cell.Child.DesiredSize.Width + cell.PaddingLeft + cell.PaddingRight);
+            }
+        }
+    }
+
+    private static int MaxCellCount(IReadOnlyList<TableWidgetRow> rows)
+    {
+        var count = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            count = Math.Max(count, rows[i].Cells.Count);
+        }
+
+        return count;
+    }
+
+    private static int Sum(int[] values)
+    {
+        var total = 0;
+        foreach (var value in values)
+        {
+            total += value;
+        }
+
+        return total;
     }
 
     private int[] ResolveColumnWidths(int[] preferredColumns, int targetWidth)
@@ -219,22 +257,33 @@ public sealed class TableWidget : Widget
             return new int[preferredColumns.Length];
         }
 
-        var widths = preferredColumns.ToArray();
-        var preferred = widths.Sum();
+        var widths = (int[])preferredColumns.Clone();
+        var preferred = Sum(widths);
         if (available >= preferred)
         {
             // Like Spectre's TableColumn.Width: a column with a fixed width does not grow.
-            var growable = Enumerable.Range(0, widths.Length).Where(column => !IsFixedWidth(column)).ToArray();
-            if (growable.Length == 0)
+            var growable = new List<int>(widths.Length);
+            for (var column = 0; column < widths.Length; column++)
             {
-                growable = Enumerable.Range(0, widths.Length).ToArray();
+                if (!IsFixedWidth(column))
+                {
+                    growable.Add(column);
+                }
+            }
+
+            if (growable.Count == 0)
+            {
+                for (var column = 0; column < widths.Length; column++)
+                {
+                    growable.Add(column);
+                }
             }
 
             var remaining = available - preferred;
             var next = 0;
             while (remaining > 0)
             {
-                widths[growable[next % growable.Length]]++;
+                widths[growable[next % growable.Count]]++;
                 next++;
                 remaining--;
             }
@@ -242,7 +291,8 @@ public sealed class TableWidget : Widget
             return widths;
         }
 
-        while (widths.Sum() > available && widths.Any(width => width > 1))
+        var total = preferred;
+        while (total > available)
         {
             var widestIndex = 0;
             for (var i = 1; i < widths.Length; i++)
@@ -253,14 +303,33 @@ public sealed class TableWidget : Widget
                 }
             }
 
+            if (widths[widestIndex] <= 1)
+            {
+                break;
+            }
+
             widths[widestIndex]--;
+            total--;
         }
 
         return widths;
     }
 
-    private bool IsFixedWidth(int column) =>
-        HeaderRows.Concat(BodyRows).Any(row => column < row.Cells.Count && row.Cells[column].Width is not null);
+    private bool IsFixedWidth(int column)
+        => HasFixedWidth(HeaderRows, column) || HasFixedWidth(BodyRows, column);
+
+    private static bool HasFixedWidth(IReadOnlyList<TableWidgetRow> rows, int column)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (column < rows[i].Cells.Count && rows[i].Cells[column].Width is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private int[] CalculateRowHeights(IReadOnlyList<TableWidgetRow> rows, int[] columnWidths)
     {
@@ -332,23 +401,24 @@ public sealed class TableWidget : Widget
             return;
         }
 
+        var vertical = chars.Vertical.ToString();
         for (var y = Bounds.Y + 1; y < bottom; y++)
         {
-            canvas.Write(Bounds.X, y, chars.Vertical.ToString(), BorderStyle);
-            canvas.Write(right, y, chars.Vertical.ToString(), BorderStyle);
+            canvas.Write(Bounds.X, y, vertical, BorderStyle);
+            canvas.Write(right, y, vertical, BorderStyle);
 
             var x = Bounds.X;
             for (var column = 0; column < _columnWidths.Length - 1; column++)
             {
                 x += _columnWidths[column] + 1;
-                canvas.Write(x, y, chars.Vertical.ToString(), BorderStyle);
+                canvas.Write(x, y, vertical, BorderStyle);
             }
         }
 
         PaintHorizontalBorder(canvas, Bounds.Y, chars.TopLeft, chars.TopJoin, chars.TopRight, chars.Horizontal);
         if (HasHeaderSeparator)
         {
-            var separatorY = Bounds.Y + 1 + _headerRowHeights.Sum();
+            var separatorY = Bounds.Y + 1 + Sum(_headerRowHeights);
             if (separatorY < bottom)
             {
                 PaintHorizontalBorder(canvas, separatorY, chars.LeftJoin, chars.CenterJoin, chars.RightJoin, chars.Horizontal);
@@ -360,36 +430,41 @@ public sealed class TableWidget : Widget
 
     private void PaintHorizontalBorder(TerminalCanvas canvas, int y, char left, char join, char right, char horizontal)
     {
+        var joinText = join.ToString();
+        var rightText = right.ToString();
         canvas.Write(Bounds.X, y, left.ToString(), BorderStyle);
         var x = Bounds.X + 1;
         for (var column = 0; column < _columnWidths.Length; column++)
         {
             canvas.Fill(new LayoutRect(x, y, _columnWidths[column], 1), horizontal, BorderStyle);
             x += _columnWidths[column];
-            canvas.Write(x, y, column == _columnWidths.Length - 1 ? right.ToString() : join.ToString(), BorderStyle);
+            canvas.Write(x, y, column == _columnWidths.Length - 1 ? rightText : joinText, BorderStyle);
             x++;
         }
     }
 
-    private IEnumerable<LayoutBox> CreateRowLayoutBoxes(IReadOnlyList<TableWidgetRow> rows, string sectionName)
+    private void AddRowLayoutBoxes(List<LayoutBox> boxes, IReadOnlyList<TableWidgetRow> rows, string sectionName)
     {
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
-            yield return new LayoutBox(
-                $"{VNodeId}:{sectionName}:{rowIndex}",
-                row.Bounds,
-                ZIndex,
-                row.Cells.Select(cell => new LayoutBox(cell.VNodeId, cell.Bounds, ZIndex, [cell.Child.CreateLayoutBox()])).ToArray());
+            var cellBoxes = new LayoutBox[row.Cells.Count];
+            for (var i = 0; i < cellBoxes.Length; i++)
+            {
+                var cell = row.Cells[i];
+                cellBoxes[i] = new LayoutBox(cell.VNodeId, cell.Bounds, ZIndex, [cell.Child.CreateLayoutBox()]);
+            }
+
+            boxes.Add(new LayoutBox($"{VNodeId}:{sectionName}:{rowIndex}", row.Bounds, ZIndex, cellBoxes));
         }
     }
 
     private int CalculateTotalWidth(int[] columnWidths)
-        => columnWidths.Sum() + VerticalLineCount;
+        => Sum(columnWidths) + VerticalLineCount;
 
     private int CalculateTotalHeight(int[] headerRowHeights, int[] bodyRowHeights)
-        => headerRowHeights.Sum()
-            + bodyRowHeights.Sum()
+        => Sum(headerRowHeights)
+            + Sum(bodyRowHeights)
             + (HasBorder ? 2 : 0)
             + (HasHeaderSeparator ? 1 : 0);
 

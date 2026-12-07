@@ -1,7 +1,7 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using System.Text;
 using Spectre.Console;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Core.Layout;
 
@@ -28,6 +28,8 @@ public sealed class TextWidget : Widget
 
     public string? Link { get; }
 
+    private volatile WrappedText? measured;
+
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
     {
         if (Text.Length == 0 || constraints.MaxWidth == 0 || constraints.MaxHeight == 0)
@@ -35,11 +37,11 @@ public sealed class TextWidget : Widget
             return constraints.Constrain(LayoutSize.Empty);
         }
 
-        var lines = GetWrappedLines(constraints.MaxWidth)
-            .Take(constraints.MaxHeight)
-            .ToArray();
-        var width = lines.Select(GetCellCount).DefaultIfEmpty(0).Max();
-        var height = lines.Length;
+        var wrapped = GetWrapped(constraints.MaxWidth);
+        measured = wrapped;
+
+        var height = Math.Min(wrapped.Lines.Length, constraints.MaxHeight);
+        var width = wrapped.MaxLineWidthOfFirst(height);
 
         return constraints.Constrain(new LayoutSize(Math.Min(width, constraints.MaxWidth), height));
     }
@@ -55,7 +57,7 @@ public sealed class TextWidget : Widget
             return;
         }
 
-        var lines = GetWrappedLines(Bounds.Width);
+        var lines = GetWrapped(Bounds.Width).Lines;
         var maxLines = Math.Min(Bounds.Height, lines.Length);
         for (var i = 0; i < maxLines; i++)
         {
@@ -63,60 +65,102 @@ public sealed class TextWidget : Widget
         }
     }
 
-    private string[] GetLines()
-        => Text.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Split('\n');
+    internal string[] GetWrappedLines(int maxWidth) => GetWrapped(maxWidth).Lines;
 
-    internal string[] GetWrappedLines(int maxWidth)
+    /// <summary>
+    /// Wraps the text to <paramref name="maxWidth"/>, reusing the result of the last measure when the width matches
+    /// (paint wraps at the arranged width, which is normally the measured one) and the shared cache otherwise.
+    /// </summary>
+    internal WrappedText GetWrapped(int maxWidth)
+    {
+        var last = measured;
+        if (last is not null && last.WrapWidth == maxWidth)
+        {
+            return last;
+        }
+
+        var wrapped = TextLayoutCache.GetOrWrap(Text, maxWidth);
+        measured = wrapped;
+        return wrapped;
+    }
+
+    /// <summary>Wraps <paramref name="text"/> to <paramref name="maxWidth"/> cells without consulting any cache.</summary>
+    internal static WrappedText Wrap(string text, int maxWidth)
     {
         if (maxWidth <= 0)
         {
-            return [];
+            return new WrappedText(maxWidth, [], []);
         }
 
-        var wrapped = new List<string>();
-        foreach (var line in GetLines())
+        var lines = new List<string>();
+        var widths = new List<int>();
+        foreach (var line in SplitLines(text))
         {
-            var remaining = line;
-            if (remaining.Length == 0)
+            if (line.Length == 0)
             {
-                wrapped.Add(string.Empty);
+                lines.Add(string.Empty);
+                widths.Add(0);
                 continue;
             }
 
-            while (GetCellCount(remaining) > maxWidth)
+            // Printable ASCII is one cell per char, which makes every width check below a length comparison.
+            var ascii = TextMetrics.IsPrintableAscii(line);
+            var start = 0;
+            while (true)
             {
+                var remaining = line.AsSpan(start);
+                var remainingWidth = ascii ? remaining.Length : Math.Max(0, TextMetrics.CellWidth(remaining));
+                if (remainingWidth <= maxWidth)
+                {
+                    lines.Add(start == 0 ? line : remaining.ToString());
+                    widths.Add(remainingWidth);
+                    break;
+                }
+
                 var breakIndex = FindWrapIndex(remaining, maxWidth);
-                wrapped.Add(remaining[..breakIndex].TrimEnd());
-                remaining = remaining[breakIndex..].TrimStart();
-                if (remaining.Length == 0)
+                var piece = remaining[..breakIndex].TrimEnd();
+                lines.Add(piece.ToString());
+                widths.Add(ascii ? piece.Length : Math.Max(0, TextMetrics.CellWidth(piece)));
+
+                start += breakIndex;
+                while (start < line.Length && char.IsWhiteSpace(line[start]))
+                {
+                    start++;
+                }
+
+                if (start >= line.Length)
                 {
                     break;
                 }
             }
-
-            if (remaining.Length > 0)
-            {
-                wrapped.Add(remaining);
-            }
         }
 
-        return wrapped.ToArray();
+        return new WrappedText(maxWidth, lines.ToArray(), widths.ToArray());
     }
 
-    private static int FindWrapIndex(string text, int maxWidth)
+    private static string[] SplitLines(string text)
+        => text.AsSpan().IndexOfAny('\r', '\n') < 0
+            ? [text]
+            : text.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n')
+                .Split('\n');
+
+    /// <summary>
+    /// Returns the index to break <paramref name="text"/> at so that the first part fits in
+    /// <paramref name="maxWidth"/> cells.
+    /// </summary>
+    private static int FindWrapIndex(ReadOnlySpan<char> text, int maxWidth)
     {
         var width = 0;
         var stringIndex = 0;
         var lastWhitespaceIndex = -1;
         foreach (var rune in text.EnumerateRunes())
         {
-            var runeText = rune.ToString();
-            var runeWidth = GetCellCount(runeText);
+            var runeWidth = Math.Max(0, TextMetrics.CellWidth(rune));
+            var isWhitespace = Rune.IsWhiteSpace(rune);
             if (width + runeWidth > maxWidth)
             {
-                if (string.IsNullOrWhiteSpace(runeText) && stringIndex > 0)
+                if (isWhitespace && stringIndex > 0)
                 {
                     return stringIndex;
                 }
@@ -126,7 +170,7 @@ public sealed class TextWidget : Widget
 
             width += runeWidth;
             stringIndex += rune.Utf16SequenceLength;
-            if (string.IsNullOrWhiteSpace(runeText))
+            if (isWhitespace)
             {
                 lastWhitespaceIndex = stringIndex;
             }
@@ -134,7 +178,4 @@ public sealed class TextWidget : Widget
 
         return text.Length;
     }
-
-    private static int GetCellCount(string text)
-        => Math.Max(0, Segment.CellCount([new Segment(text)]));
 }

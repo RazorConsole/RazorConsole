@@ -2,7 +2,6 @@
 
 using RazorConsole.Core.Rendering;
 using Spectre.Console;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Core.Layout;
 
@@ -224,7 +223,7 @@ public sealed class BoxWidget : Widget
         var width = Width ?? (FillWidth ? Math.Max(0, constraints.MaxWidth - outerHorizontalInset - outsideWidth) : contentWidth);
         if (Title is not null)
         {
-            width = Math.Max(width, Segment.CellCount([new Segment(Title)]) + 4);
+            width = Math.Max(width, TextMetrics.CellWidth(Title) + 4);
         }
 
         var height = Height ?? (FillHeight ? constraints.ResolveFillHeight(outerVerticalInset, contentHeight) : contentHeight);
@@ -435,14 +434,10 @@ public sealed class BoxWidget : Widget
         };
 
     private static bool FillsWidth(Widget child)
-        => IsTruthy(child, "data-expand") || IsTruthy(child, "data-fill-width");
+        => child.IsExpand || child.IsFillWidth;
 
     private static bool FillsHeight(Widget child)
-        => IsTruthy(child, "data-expand") || IsTruthy(child, "data-fill-height");
-
-    private static bool IsTruthy(Widget child, string name)
-        => child.Attributes.TryGetValue(name, out var value)
-            && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+        => child.IsExpand || child.IsFillHeight;
 
     private readonly record struct BorderChars(
         char Horizontal,

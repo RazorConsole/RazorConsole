@@ -37,13 +37,39 @@ public abstract class Widget
 
     public LayoutRect Bounds { get; private set; }
 
-    internal bool IsAbsolutePositioned
-        => Attributes.TryGetValue("position", out var value)
-            && string.Equals(value, "absolute", StringComparison.OrdinalIgnoreCase);
+    // Layout attributes are read on every measure, arrange and paint of every widget, so they are resolved once,
+    // on first use, into bit flags instead of being looked up and compared as strings each time.
+    private const int FlagsResolved = 1;
+    private const int FlagAbsolute = 2;
+    private const int FlagCentered = 4;
+    private const int FlagExpand = 8;
+    private const int FlagFillWidth = 16;
+    private const int FlagFillHeight = 32;
 
-    private bool IsCentered
-        => Attributes.TryGetValue("data-centered", out var value)
-            && string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    private int _flags;
+    private IReadOnlyList<Widget>? _flowChildren;
+    private IReadOnlyList<Widget>? _paintOrderChildren;
+
+    internal bool IsAbsolutePositioned => (Flags & FlagAbsolute) != 0;
+
+    /// <summary>Gets a value indicating whether the widget has <c>data-expand</c> set.</summary>
+    internal bool IsExpand => (Flags & FlagExpand) != 0;
+
+    /// <summary>Gets a value indicating whether the widget has <c>data-fill-width</c> set.</summary>
+    internal bool IsFillWidth => (Flags & FlagFillWidth) != 0;
+
+    /// <summary>Gets a value indicating whether the widget has <c>data-fill-height</c> set.</summary>
+    internal bool IsFillHeight => (Flags & FlagFillHeight) != 0;
+
+    /// <summary>Gets the children that take part in the normal flow, i.e. the ones that are not absolutely positioned.</summary>
+    internal IReadOnlyList<Widget> FlowChildren => _flowChildren ??= ResolveFlowChildren();
+
+    /// <summary>Gets the children in paint order: lowest <see cref="ZIndex"/> first, ties in tree order.</summary>
+    internal IReadOnlyList<Widget> PaintOrderChildren => _paintOrderChildren ??= ResolvePaintOrderChildren();
+
+    private bool IsCentered => (Flags & FlagCentered) != 0;
+
+    private int Flags => _flags != 0 ? _flags : ResolveFlags();
 
     public LayoutSize Measure(LayoutContext context, BoxConstraints constraints)
     {
@@ -112,11 +138,102 @@ public abstract class Widget
         => PaintCore(context);
 
     public virtual LayoutBox CreateLayoutBox()
-        => new(
-            VNodeId,
-            Bounds,
-            ZIndex,
-            Children.Select(child => child.CreateLayoutBox()).ToArray());
+    {
+        var children = Children;
+        var boxes = new LayoutBox[children.Count];
+        for (var i = 0; i < boxes.Length; i++)
+        {
+            boxes[i] = children[i].CreateLayoutBox();
+        }
+
+        return new LayoutBox(VNodeId, Bounds, ZIndex, boxes);
+    }
+
+    private int ResolveFlags()
+    {
+        var flags = FlagsResolved;
+        if (Attributes.Count > 0)
+        {
+            flags |= IsAttributeSet("position", "absolute") ? FlagAbsolute : 0;
+            flags |= IsAttributeSet("data-centered", "true") ? FlagCentered : 0;
+            flags |= IsAttributeSet("data-expand", "true") ? FlagExpand : 0;
+            flags |= IsAttributeSet("data-fill-width", "true") ? FlagFillWidth : 0;
+            flags |= IsAttributeSet("data-fill-height", "true") ? FlagFillHeight : 0;
+        }
+
+        _flags = flags;
+        return flags;
+    }
+
+    private bool IsAttributeSet(string name, string expected)
+        => Attributes.TryGetValue(name, out var value)
+            && string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
+
+    private IReadOnlyList<Widget> ResolveFlowChildren()
+    {
+        var children = Children;
+        var absolute = 0;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (children[i].IsAbsolutePositioned)
+            {
+                absolute++;
+            }
+        }
+
+        if (absolute == 0)
+        {
+            return children;
+        }
+
+        var flow = new Widget[children.Count - absolute];
+        var next = 0;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (!children[i].IsAbsolutePositioned)
+            {
+                flow[next++] = children[i];
+            }
+        }
+
+        return flow;
+    }
+
+    private IReadOnlyList<Widget> ResolvePaintOrderChildren()
+    {
+        var children = Children;
+        var sorted = true;
+        for (var i = 1; i < children.Count; i++)
+        {
+            if (children[i].ZIndex < children[i - 1].ZIndex)
+            {
+                sorted = false;
+                break;
+            }
+        }
+
+        if (sorted)
+        {
+            return children;
+        }
+
+        // Insertion sort is stable, which keeps ties in tree order like OrderBy did.
+        var ordered = new Widget[children.Count];
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var child = children[i];
+            var j = i - 1;
+            while (j >= 0 && ordered[j].ZIndex > child.ZIndex)
+            {
+                ordered[j + 1] = ordered[j];
+                j--;
+            }
+
+            ordered[j + 1] = child;
+        }
+
+        return ordered;
+    }
 
     private LayoutRect ResolveAbsoluteBounds(LayoutContext context, LayoutSize document)
     {
