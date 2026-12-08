@@ -112,25 +112,25 @@ public sealed class DiagnosticsHooksTests
     }
 
     [Fact]
-    public async Task Observer_StartedAfterARefresh_PublishesTheReplayWithNothingToWaitFor()
+    public async Task Observer_StartedAfterARefresh_PublishesTheReplay_WhichFocusAlreadyHas()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new DiagnosticsState();
         using var renderer = CreateRenderer();
         var focus = new RazorConsole.Core.Focus.FocusManager();
-        using var focusSubscription = renderer.Subscribe(focus);
+        using var focusSubscription = await renderer.TrackAsync(focus);
         var mounted = await renderer.MountComponentAsync<HelloComponent>(ParameterView.Empty, ct);
-        (await focus.WaitForSnapshotAsync(mounted.Sequence, TimeSpan.FromSeconds(30), ct)).ShouldBeTrue();
+        focus.SnapshotSequence.ShouldBe(mounted.Sequence);
 
         // A refresh after a failed snapshot builds one that no observer is ever told about; Subscribe replays it.
         InvalidateSnapshot(renderer);
         var refreshed = renderer.RefreshSnapshot();
-        refreshed.Sequence.ShouldBeGreaterThan(focus.SnapshotSequence);
+
+        // The focus manager tracks the renderer, so it has this snapshot even though no observer is told about it.
+        focus.SnapshotSequence.ShouldBe(refreshed.Sequence);
         using var observer = new DiagnosticsSnapshotObserver(state, renderer);
         observer.Start();
 
-        // The focus manager can never reach the replayed sequence, so a frame carrying it would make every request
-        // wait out its catch-up timeout.
         var frame = state.LatestFrame.ShouldNotBeNull();
         frame.Root.ShouldBeSameAs(refreshed.Root);
         frame.RenderSequence.ShouldBeLessThanOrEqualTo(focus.SnapshotSequence);

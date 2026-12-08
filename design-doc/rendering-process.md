@@ -197,6 +197,15 @@ sequenceDiagram
 
 A terminal resize refreshes the snapshot through the same path, so the frame is laid out again at the new size. Render notifications and refreshed snapshots can arrive out of order, so the live display context never replaces a view with one from an earlier render (`FrameSource.RenderSequence`).
 
+### Observers and trackers
+
+The renderer hands its snapshots out in two ways:
+
+- **Observers** (`Subscribe`) display frames: the live display, diagnostics, `HeadlessTerminal` captures. They are notified later, on the thread pool, one after another, with the latest snapshot only. Skipping a render or seeing it a few milliseconds late is harmless for them.
+- **Trackers** (`IRenderTracker`, `TrackAsync`) make decisions from render state. Each one is called on the renderer's dispatcher, in the work item that records the snapshot, the one from which event dispatch resolves handler ids. `FocusManager` is a tracker, so the Tab order, refocusing when the focused element is removed, and `CurrentFocusKey` always match the render that events go to. A tracker runs inside the render batch, so it defers anything that runs handlers: `FocusChanged` and the `focusin`/`focusout`/`focus` events a render causes are delivered after the batch, in render order.
+
+Mouse hit-testing keeps using the frame the user saw, because the coordinates refer to it; only the handler id comes from the current render.
+
 Every presented `TerminalFrame` carries its `FrameSource` (internal; captured frames in `RazorConsole.Testing`, which derive from the same `TerminalFrame`, have none), which records the render it belongs to (sequence, tree and layout). `ITerminalFrameObserver`s get each frame after the terminal presented it: diagnostics records it and reads the presented cells instead of painting the widgets again, and only paints a frame itself when the display has not presented that source. `HeadlessTerminal` is a backend too: it records the frames the presenter presents (writing them as ANSI as well when `CaptureAnsiOutput` is set), and presents the latest render after each input so a frame records changes the tree does not show, such as a focus move.
 
 ## Event Handling and Re-render

@@ -65,7 +65,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var service = await StartAsync(state, focus);
 
@@ -418,7 +418,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var dispatcher = new RecordingDispatcher(renderer);
         var keyboard = new InputRouter(new KeyboardEventManager(focus, dispatcher));
@@ -461,7 +461,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state, out var provider);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var options = new ConsoleAppOptions();
         options.ConsoleLiveDisplayOptions.EnableMouseEvents = true;
@@ -488,7 +488,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var dispatcher = new RecordingDispatcher(renderer) { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
         var keyboard = new InputRouter(new KeyboardEventManager(focus, dispatcher));
@@ -532,7 +532,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var service = await StartAsync(state, focus, renderer: renderer);
         var client = await ConnectAsync(service, ct);
@@ -569,56 +569,47 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
     }
 
     [Fact(Timeout = TestTimeoutMs)]
-    public async Task Endpoint_WaitsForTheFocusManagerToSeeTheFrame_BeforeAnsweringWithFocusKeys()
+    public async Task Endpoint_AnswersWithFocusKeys_AsSoonAsTheFrameIsPublished()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
+        using var tracking = await renderer.TrackAsync(focus);
 
-        // The frame is published, the focus manager has not been told about it yet.
+        // The focus manager took the render in the work item that recorded it, so it is never behind a published frame.
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
-        state.LatestFrame!.RenderSequence.ShouldBeGreaterThan(0);
-        focus.SnapshotSequence.ShouldBe(0);
+        focus.SnapshotSequence.ShouldBeGreaterThanOrEqualTo(state.LatestFrame!.RenderSequence);
         var service = await StartAsync(state, focus, renderer: renderer);
         var client = await ConnectAsync(service, ct);
         await HelloAsync(client, ct);
 
-        var find = CallAsync(client, DiagnosticsAppMethods.Find, new FindParams("key:save"), DiagnosticsJsonContext.Default.FindParams, ct);
-        await Task.Delay(300, ct);
-        find.IsCompleted.ShouldBeFalse();
-
-        using var subscription = renderer.Subscribe(focus);
-
-        var match = Result(await find, DiagnosticsJsonContext.Default.FindResult).Matches.ShouldHaveSingleItem();
+        var match = Result(
+            await CallAsync(client, DiagnosticsAppMethods.Find, new FindParams("key:save"), DiagnosticsJsonContext.Default.FindParams, ct),
+            DiagnosticsJsonContext.Default.FindResult).Matches.ShouldHaveSingleItem();
         match.FocusKey.ShouldBe("save");
     }
 
     [Fact(Timeout = TestTimeoutMs)]
-    public async Task Endpoint_FocusNext_WaitsForTheFocusManager_SoItMovesBetweenTargetsAndNotOverNone()
+    public async Task Endpoint_FocusNext_MovesBetweenTheTargetsOfTheLatestRender()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
+        using var tracking = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var service = await StartAsync(state, focus, renderer: renderer);
         var client = await ConnectAsync(service, ct);
         await HelloAsync(client, ct);
 
-        var next = CallAsync(client, DiagnosticsAppMethods.FocusNext, ct);
-        await Task.Delay(300, ct);
-        next.IsCompleted.ShouldBeFalse();
-
-        using var subscription = renderer.Subscribe(focus);
-
-        var result = Result(await next, DiagnosticsJsonContext.Default.FocusChangeResult);
+        var result = Result(await CallAsync(client, DiagnosticsAppMethods.FocusNext, ct), DiagnosticsJsonContext.Default.FocusChangeResult);
         result.Changed.ShouldBeTrue();
         result.Current.ShouldBe("cancel");
     }
 
     [Fact(Timeout = TestTimeoutMs)]
-    public async Task Endpoint_AnswersAfterTheCatchUpTimeout_WhenTheFocusManagerNeverSeesTheFrame()
+    public async Task Endpoint_AnswersWithoutFocusKeys_WhenTheFocusManagerDoesNotTrackTheRenderer()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new DiagnosticsState();
@@ -653,7 +644,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         var state = new DiagnosticsState();
         var focus = new FocusManager();
         using var renderer = DiagnosticsHooksTests.CreateObservedRenderer(state);
-        using var subscription = renderer.Subscribe(focus);
+        using var subscription = await renderer.TrackAsync(focus);
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
         var service = await StartAsync(state, focus);
         var client = await ConnectAsync(service, ct);

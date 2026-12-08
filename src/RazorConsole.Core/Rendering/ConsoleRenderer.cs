@@ -43,6 +43,8 @@ internal sealed class ConsoleRenderer(
     private readonly Lock _observersSync = new();
     private readonly List<IObserver<RenderSnapshot>> _observers = [];
     private readonly Lock _observerNotificationSync = new();
+    private readonly Lock _trackersSync = new();
+    private IRenderTracker[] _trackers = [];
 
     private TaskCompletionSource<RenderSnapshot>? _pendingRender;
     private RenderSnapshot? _pendingObserverSnapshot;
@@ -532,7 +534,63 @@ internal sealed class ConsoleRenderer(
         var snapshot = CreateSnapshotCore(sequence) with { Sequence = sequence };
         _snapshotTreeVersion = _snapshotFailed ? null : treeVersion;
         _lastSnapshot = snapshot;
+        NotifyTrackers(snapshot);
         return snapshot;
+    }
+
+    /// <summary>
+    /// Starts telling <paramref name="tracker"/> about every snapshot this renderer records, on the dispatcher in the
+    /// work item that records it, beginning with the current one. Event dispatch resolves handler ids from the same
+    /// snapshot (<see cref="DispatchEventAsync"/>), so the tracker never trails the render that events go to.
+    /// </summary>
+    /// <returns>A task that completes once the tracker has the current snapshot, with the subscription that stops it.</returns>
+    internal Task<IDisposable> TrackAsync(IRenderTracker tracker)
+    {
+        ArgumentNullException.ThrowIfNull(tracker);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return Dispatcher.InvokeAsync<IDisposable>(() =>
+        {
+            lock (_trackersSync)
+            {
+                _trackers = [.. _trackers, tracker];
+            }
+
+            NotifyTracker(tracker, _lastSnapshot);
+            return new Tracking(this, tracker);
+        });
+    }
+
+    private void NotifyTrackers(RenderSnapshot snapshot)
+    {
+        foreach (var tracker in Volatile.Read(ref _trackers))
+        {
+            NotifyTracker(tracker, snapshot);
+        }
+    }
+
+    private void NotifyTracker(IRenderTracker tracker, RenderSnapshot snapshot)
+    {
+        try
+        {
+            tracker.OnRender(snapshot);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogErrorNotifyingObserverOfSnapshot(ex);
+        }
+    }
+
+    private void Untrack(IRenderTracker tracker)
+    {
+        lock (_trackersSync)
+        {
+            var index = Array.IndexOf(_trackers, tracker);
+            if (index >= 0)
+            {
+                _trackers = [.. _trackers[..index], .. _trackers[(index + 1)..]];
+            }
+        }
     }
 
     private RenderSnapshot CreateSnapshotCore(long sequence)
@@ -873,7 +931,7 @@ internal sealed class ConsoleRenderer(
     /// Dispatches an event to the handler that <paramref name="resolveHandlerId"/> picks from the root of the current
     /// render, without waiting for the handler to finish. Both run in one dispatcher work item, so no render can replace
     /// the id in between: the renderer records a render's snapshot in the same batch in which Blazor retires the ids
-    /// it replaced. Callers that hold an older snapshot (focus targets, a frame on screen) name the node, not the id.
+    /// it replaced. Callers name the node, not the id: a focus target read off the dispatcher, or a frame on screen, can be older.
     /// </summary>
     /// <returns>
     /// A task that completes once the handler's synchronous part (and any render it queued) has run, with
@@ -979,6 +1037,11 @@ internal sealed class ConsoleRenderer(
                 _logger.LogErrorCompletingObserversDuringDispose(ex);
             }
 
+            lock (_trackersSync)
+            {
+                _trackers = [];
+            }
+
             _componentRoots.Clear();
             _cursor.Clear();
             _pendingRender?.TrySetCanceled();
@@ -1005,6 +1068,19 @@ internal sealed class ConsoleRenderer(
             if (observer is not null)
             {
                 owner.Unsubscribe(observer);
+            }
+        }
+    }
+
+    private sealed class Tracking(ConsoleRenderer owner, IRenderTracker tracker) : IDisposable
+    {
+        private IRenderTracker? _tracker = tracker;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _tracker, null) is { } tracker)
+            {
+                owner.Untrack(tracker);
             }
         }
     }

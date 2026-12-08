@@ -89,7 +89,6 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         var options = _serviceProvider.GetRequiredService<IOptions<ConsoleAppOptions>>().Value;
 
         var snapshot = await _consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, default).ConfigureAwait(false);
-        _focusSubscription = _consoleRenderer.Subscribe(focusManager);
 
         var initialView = ConsoleViewResult.FromSnapshot(snapshot);
         var terminalMonitor = _serviceProvider.GetRequiredService<TerminalMonitor>();
@@ -116,6 +115,9 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         // Pass the actual initialView to FocusManager so it knows about the initial focusable elements.
         var focusSession = focusManager.BeginSession(consoleLiveDisplayContext, initialView, CancellationToken.None);
         _focusSession = focusSession;
+
+        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        _focusSubscription = await _consoleRenderer.TrackAsync(focusManager).ConfigureAwait(false);
         await focusSession.InitializationTask.ConfigureAwait(false);
         _inputLoop = _input.RunAsync(input: null, _shutdown.Token);
     }
@@ -196,8 +198,9 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         {
             await _shutdown.CancelAsync().ConfigureAwait(false);
             await _inputLoop.ConfigureAwait(false);
-            _focusSession?.Dispose();
+            // Stop tracking first: a render after the session ended would bring focus targets back.
             _focusSubscription?.Dispose();
+            _focusSession?.Dispose();
             // Async: on the single-threaded browser runtime, a blocking dispose would wait on the frame loop forever.
             if (_liveContext is not null)
             {

@@ -1,5 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using System.ComponentModel;
 using Microsoft.AspNetCore.Components.Web;
 using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Rendering;
@@ -10,7 +11,11 @@ namespace RazorConsole.Core.Focus;
 /// <summary>
 /// Tracks focusable elements within the current virtual DOM and coordinates focus changes.
 /// </summary>
-public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
+/// <remarks>
+/// The focus targets are updated on the renderer's dispatcher in the work item that records each render, so Tab order,
+/// refocusing and <see cref="CurrentFocusKey"/> always match the render that events are dispatched to.
+/// </remarks>
+public sealed class FocusManager : IRenderTracker
 {
     private readonly IFocusEventDispatcher? _eventDispatcher;
     private readonly Lock _sync = new();
@@ -20,8 +25,10 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
     private string? _pendingFocusKey;
     private bool _hasPendingFocusRetry;
     private ConsoleLiveDisplayContext? _context;
-    private TaskCompletionSource _snapshotSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? _sessionCts;
+
+    // Focus changes caused by a render, delivered in order once the render batch they come from is over.
+    private Task _renderFocusChanges = Task.CompletedTask;
 
     /// <summary>
     /// Raised when the focused element changes.
@@ -77,36 +84,9 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
 
     /// <summary>
     /// Gets the highest render snapshot sequence processed so far. It never goes down, and a session reset keeps it.
+    /// While the manager tracks a renderer it is that renderer's latest snapshot.
     /// </summary>
     internal long SnapshotSequence => Volatile.Read(ref _snapshotSequence);
-
-    /// <summary>
-    /// Waits until a snapshot with at least <paramref name="sequence"/> has been processed.
-    /// Observers get snapshots asynchronously, so the targets can trail the newest render.
-    /// </summary>
-    /// <returns><see langword="true"/> when the manager caught up; <see langword="false"/> on timeout.</returns>
-    internal async Task<bool> WaitForSnapshotAsync(long sequence, TimeSpan timeout, CancellationToken token)
-    {
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeoutCts.CancelAfter(timeout);
-        try
-        {
-            while (true)
-            {
-                var next = Volatile.Read(ref _snapshotSignal).Task;
-                if (SnapshotSequence >= sequence)
-                {
-                    return true;
-                }
-
-                await next.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            return SnapshotSequence >= sequence;
-        }
-    }
 
     /// <summary>
     /// Determines whether the supplied focus key corresponds to the active focus target.
@@ -276,8 +256,8 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
 
     /// <summary>
     /// Attempts to focus the target that matches the supplied key.
-    /// If the target does not exist in the current snapshot, the request is stored and applied
-    /// when a later snapshot contains it, unless focus is moved explicitly first.
+    /// If the target does not exist in the current render, the request is stored and applied
+    /// when a later render contains it, unless focus is moved explicitly first.
     /// </summary>
     /// <param name="key">Focus key to activate.</param>
     /// <param name="token">Cancellation token.</param>
@@ -506,6 +486,12 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
         var sequence = 0;
         CollectRecursive(root, path, targets, ref sequence);
 
+        // Runs in every render batch: without any focus order, DOM order stands and there is nothing to sort.
+        if (!targets.Exists(static target => target.Attributes.ContainsKey("data-focus-order")))
+        {
+            return targets;
+        }
+
         // Sort by focus order if specified, maintaining DOM order for elements with same/no order
         targets = targets
             .Select(static (target, index) => new
@@ -566,15 +552,25 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
         return element.Key ?? string.Join('.', path);
     }
 
+    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
+    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public void OnCompleted()
     {
     }
 
+    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
+    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public void OnError(Exception error)
     {
     }
 
-    void IObserver<ConsoleRenderer.RenderSnapshot>.OnNext(ConsoleRenderer.RenderSnapshot value)
+    /// <summary>
+    /// Takes the focus targets from a render. The renderer calls this on its dispatcher, inside the render batch, so the
+    /// targets change together with the render; the focus events a change causes are delivered after the batch.
+    /// </summary>
+    void IRenderTracker.OnRender(ConsoleRenderer.RenderSnapshot value)
     {
         FocusTarget? previousFocusTarget;
         FocusTarget? newFocus;
@@ -583,10 +579,10 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
 
         lock (_sync)
         {
-            // A replay on subscribing can race a delivery and hand over a render that is already out of date: its handler
-            // ids are disposed, and it must neither replace the focus targets nor wake the waiters. Unsequenced snapshots
-            // (sequence 0) are not ordered against the others.
-            if (value.Sequence > 0 && value.Sequence <= _snapshotSequence)
+            // Renders come in order, but a render older than one already taken must not replace its targets (e.g. a
+            // manager fed by hand). The same render again is taken: tracking replays the current one, also after a
+            // session reset. Unsequenced snapshots (sequence 0) are not ordered against the others.
+            if (value.Sequence > 0 && value.Sequence < _snapshotSequence)
             {
                 return;
             }
@@ -621,36 +617,55 @@ public sealed class FocusManager : IObserver<ConsoleRenderer.RenderSnapshot>
                     _hasPendingFocusRetry = false;
                 }
             }
-        }
 
-        Interlocked.Exchange(ref _snapshotSignal, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-
-        if (pendingFocusTarget is not null)
-        {
-            if (previousFocusTarget?.Key != pendingFocusTarget.Key)
+            var focused = pendingFocusTarget ?? newFocus;
+            if (focused is not null)
             {
-                TriggerFocusChangedAsync(previousFocusTarget, pendingFocusTarget, sessionToken).ConfigureAwait(false);
+                if (previousFocusTarget?.Key != focused.Key)
+                {
+                    QueueRenderFocusChange_NoLock(previousFocusTarget, focused, sessionToken, rendered: false);
+                }
+                else
+                {
+                    QueueRenderFocusChange_NoLock(null, focused, sessionToken, rendered: true);
+                }
             }
-            else
-            {
-                TriggerFocusChangedAsync(null, pendingFocusTarget, sessionToken, rendered: true).ConfigureAwait(false);
-            }
-
-            return;
         }
+    }
 
-        if (newFocus is null)
+    /// <summary>
+    /// Completes once the focus changes that renders so far caused have been delivered (<see cref="FocusChanged"/>
+    /// raised and the focus events dispatched).
+    /// </summary>
+    internal Task WhenRenderFocusChangesDeliveredAsync()
+    {
+        lock (_sync)
         {
-            return;
+            return _renderFocusChanges;
         }
+    }
 
-        if (previousFocusTarget?.Key != newFocus.Key)
+    // Raising FocusChanged or dispatching focus events inside the render batch would run handlers in the middle of it
+    // (a nested batch), so they run on the thread pool after it, one change after the other in render order.
+    private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target, CancellationToken token, bool rendered)
+    {
+        _renderFocusChanges = _renderFocusChanges.ContinueWith(
+            _ => DeliverRenderFocusChangeAsync(previousTarget, target, token, rendered),
+            CancellationToken.None,
+            TaskContinuationOptions.DenyChildAttach,
+            TaskScheduler.Default).Unwrap();
+    }
+
+    private async Task DeliverRenderFocusChangeAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token, bool rendered)
+    {
+        try
         {
-            TriggerFocusChangedAsync(previousFocusTarget, newFocus, sessionToken).ConfigureAwait(false);
+            await TriggerFocusChangedAsync(previousTarget, target, token, rendered).ConfigureAwait(false);
         }
-        else
+        catch
         {
-            TriggerFocusChangedAsync(null, newFocus, sessionToken, rendered: true).ConfigureAwait(false);
+            // Nobody awaits a change a render caused: a session that ended, a renderer that is gone or a failing
+            // FocusChanged handler must not stop the changes after it.
         }
     }
 

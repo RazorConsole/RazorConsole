@@ -613,7 +613,7 @@ public class KeyboardEventManagerTests
             if (view.VdomRoot is not null)
             {
                 var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables);
-                ((IObserver<ConsoleRenderer.RenderSnapshot>)focusManager).OnNext(snapshot);
+                ((IRenderTracker)focusManager).OnRender(snapshot);
             }
             await session.InitializationTask.ConfigureAwait(false);
 
@@ -627,7 +627,7 @@ public class KeyboardEventManagerTests
             Dispatcher.RenderedRoot = view.VdomRoot;
             if (view.VdomRoot is not null)
             {
-                ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
+                ((IRenderTracker)FocusManager).OnRender(
                     new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
             }
         }
@@ -640,7 +640,7 @@ public class KeyboardEventManagerTests
         public void PushSnapshotOnly(params FocusElementSpec[] elements)
         {
             var view = BuildView(elements);
-            ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
+            ((IRenderTracker)FocusManager).OnRender(
                 new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
         }
 

@@ -529,9 +529,10 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         {
         }
 
+        // Stop tracking first: a render after the session ended would bring focus targets back.
+        _focusSubscription?.Dispose();
         _focusSession?.Dispose();
         _focusManager.FocusChanged -= OnFocusChanged;
-        _focusSubscription?.Dispose();
         _snapshotSubscription?.Dispose();
         if (_liveContext is not null)
         {
@@ -565,8 +566,10 @@ public sealed class HeadlessTerminal : IAsyncDisposable
             _terminalMonitor,
             view);
         _liveContext.Present(renderSnapshot);
-        _focusSubscription = _renderer.Subscribe(_focusManager);
         _focusSession = _focusManager.BeginSession(_liveContext, view, _shutdown.Token);
+
+        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        _focusSubscription = await _renderer.TrackAsync(_focusManager).ConfigureAwait(false);
         await _focusSession.InitializationTask.ConfigureAwait(false);
         _inputLoop = _input.RunAsync(input: null, _shutdown.Token);
         await PresentLatestAsync(cancellationToken).ConfigureAwait(false);

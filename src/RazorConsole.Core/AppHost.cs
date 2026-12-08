@@ -154,8 +154,10 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
             consoleRenderer,
             terminalMonitor,
             null);
-        using var _ = consoleRenderer.Subscribe(focusManager);
         using var focusSession = focusManager.BeginSession(liveContext, initialView, token);
+
+        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        using var focusTracking = await consoleRenderer.TrackAsync(focusManager).ConfigureAwait(false);
         await focusSession.InitializationTask.ConfigureAwait(false);
         var inputTask = inputRouter.RunAsync(terminal.Input, token);
 

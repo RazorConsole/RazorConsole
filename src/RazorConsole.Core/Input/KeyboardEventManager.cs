@@ -205,7 +205,7 @@ internal sealed class KeyboardEventManager
         }
     }
 
-    // The focused target can be renders behind the renderer, so its own handler ids may be replaced ones: the id is
+    // A render can replace the target's handler ids between reading the focused target and dispatching: the id is
     // taken from the target's current render, on the dispatcher.
     private async Task DispatchAsync(FocusManager.FocusTarget target, VNodeEvent @event, EventArgs args, CancellationToken token)
     {

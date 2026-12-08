@@ -7,14 +7,13 @@ using RazorConsole.Core.Rendering;
 namespace RazorConsole.Core.Diagnostics;
 
 /// <summary>
-/// Fills <see cref="DiagnosticsState"/> from the renderer's snapshots, the way the focus manager follows them, so the
-/// renderer itself knows nothing about diagnostics.
+/// Fills <see cref="DiagnosticsState"/> from the renderer's snapshots, so the renderer itself knows nothing about diagnostics.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Each delivered snapshot becomes a frame. Its <see cref="DiagnosticsFrame.RenderSequence"/> is the snapshot's own
-/// sequence, which is what <see cref="Focus.FocusManager.WaitForSnapshotAsync"/> waits for, so it does not matter which
-/// observer is notified first.
+/// sequence. The focus manager tracks the renderer synchronously (<see cref="Rendering.IRenderTracker"/>), so it has
+/// always seen at least that render.
 /// </para>
 /// <para>
 /// Hosted, so it subscribes when the app starts. It does nothing when the options opt out of diagnostics

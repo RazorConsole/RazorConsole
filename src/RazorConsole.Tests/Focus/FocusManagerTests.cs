@@ -202,7 +202,7 @@ public sealed class FocusManagerTests
     }
 
     [Fact]
-    public async Task OnNext_AutomaticallyRefocusesWhenCurrentElementRemoved()
+    public async Task OnRender_AutomaticallyRefocusesWhenCurrentElementRemoved()
     {
         var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
@@ -271,7 +271,12 @@ public sealed class FocusManagerTests
             updatedView.Source,
             updatedView.AnimatedRenderables);
 
-        ((IObserver<ConsoleRenderer.RenderSnapshot>)manager).OnNext(snapshot);
+        ((IRenderTracker)manager).OnRender(snapshot);
+
+        // The refocus happens with the render; its focus events follow once the render batch is over.
+        manager.CurrentFocusKey.ShouldBe("first");
+        await manager.WhenRenderFocusChangesDeliveredAsync();
+
         await manager.FocusAsync("third", CancellationToken.None);
 
         // Wait a bit for the async dispatch to complete
@@ -293,7 +298,7 @@ public sealed class FocusManagerTests
     }
 
     [Fact]
-    public async Task OnNext_ClearsFocusWhenAllElementsRemoved()
+    public async Task OnRender_ClearsFocusWhenAllElementsRemoved()
     {
         var manager = new FocusManager();
         var keys = new[] { "first", "second" };
@@ -318,7 +323,7 @@ public sealed class FocusManagerTests
             emptyView.Source,
             emptyView.AnimatedRenderables);
 
-        ((IObserver<ConsoleRenderer.RenderSnapshot>)manager).OnNext(snapshot);
+        ((IRenderTracker)manager).OnRender(snapshot);
 
         // Focus should be cleared
         manager.HasFocusables.ShouldBeFalse();
@@ -326,35 +331,25 @@ public sealed class FocusManagerTests
     }
 
     [Fact]
-    public async Task WaitForSnapshotAsync_CompletesOnceASnapshotWithThatSequenceIsProcessed()
+    public void OnRender_TakesTheSameRenderAgain_ButNeverAnOlderOne()
     {
         var manager = new FocusManager();
-        var view = CreateView(["first"], focusedKey: null);
-        var observer = (IObserver<ConsoleRenderer.RenderSnapshot>)manager;
-        var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot!, view.Source, view.AnimatedRenderables);
-        var token = TestContext.Current.CancellationToken;
+        var tracker = (IRenderTracker)manager;
+        var first = CreateView(["first"], focusedKey: null);
+        var second = CreateView(["second"], focusedKey: null);
 
-        manager.SnapshotSequence.ShouldBe(0);
-        (await manager.WaitForSnapshotAsync(0, TimeSpan.Zero, token)).ShouldBeTrue();
-
-        var waiting = manager.WaitForSnapshotAsync(3, TimeSpan.FromSeconds(30), token);
-        observer.OnNext(snapshot with { Sequence = 2 });
-        waiting.IsCompleted.ShouldBeFalse();
-
-        observer.OnNext(snapshot with { Sequence = 3 });
-        (await waiting).ShouldBeTrue();
-
-        // An older snapshot never lowers it, so a replay cannot make a caught-up manager wait again.
-        observer.OnNext(snapshot with { Sequence = 1 });
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(first.VdomRoot!, first.Source, first.AnimatedRenderables) { Sequence = 3 });
         manager.SnapshotSequence.ShouldBe(3);
-    }
+        manager.CurrentFocusKey.ShouldBe("first");
 
-    [Fact]
-    public async Task WaitForSnapshotAsync_ReturnsFalseWhenTheSnapshotDoesNotComeInTime()
-    {
-        var manager = new FocusManager();
+        // An older render never replaces the targets nor lowers the sequence.
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(second.VdomRoot!, second.Source, second.AnimatedRenderables) { Sequence = 1 });
+        manager.SnapshotSequence.ShouldBe(3);
+        manager.CurrentFocusKey.ShouldBe("first");
 
-        (await manager.WaitForSnapshotAsync(5, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken)).ShouldBeFalse();
+        // The same render again is taken: tracking replays the current render when it starts, also after a session reset.
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(second.VdomRoot!, second.Source, second.AnimatedRenderables) { Sequence = 3 });
+        manager.CurrentFocusKey.ShouldBe("second");
     }
 
     [Fact]
@@ -804,12 +799,12 @@ public sealed class FocusManagerTests
         }
 
         var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables);
-        ((IObserver<ConsoleRenderer.RenderSnapshot>)manager).OnNext(snapshot);
+        ((IRenderTracker)manager).OnRender(snapshot);
     }
 
     private static void PushSnapshot(FocusManager manager, ConsoleRenderer.RenderSnapshot snapshot)
     {
-        ((IObserver<ConsoleRenderer.RenderSnapshot>)manager).OnNext(snapshot);
+        ((IRenderTracker)manager).OnRender(snapshot);
     }
 
     private static bool HasFocusableCount(VNode? node, int expectedCount)
