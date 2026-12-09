@@ -331,25 +331,49 @@ public sealed class FocusManagerTests
     }
 
     [Fact]
-    public void OnRender_TakesTheSameRenderAgain_ButNeverAnOlderOne()
+    public async Task OnRender_FocusStaysOnTheSameNode_WhenARenderMovesIt()
     {
         var manager = new FocusManager();
         var tracker = (IRenderTracker)manager;
-        var first = CreateView(["first"], focusedKey: null);
-        var second = CreateView(["second"], focusedKey: null);
+        var save = VNode.CreateElement("button");
+        save.SetEvent("onclick", 1UL);
+        var cancel = VNode.CreateElement("button");
+        cancel.SetEvent("onclick", 2UL);
+        var root = VNode.CreateElement("div");
+        root.AddChild(save);
+        root.AddChild(cancel);
 
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(first.VdomRoot!, first.Source, first.AnimatedRenderables) { Sequence = 3 });
-        manager.SnapshotSequence.ShouldBe(3);
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
+        await manager.FocusNextAsync(TestContext.Current.CancellationToken);
+        manager.CurrentFocusKey.ShouldBe("0.1");
+
+        // A button inserted ahead moves "cancel" to another path: the focus is the node, not the position.
+        var inserted = VNode.CreateElement("button");
+        inserted.SetEvent("onclick", 3UL);
+        root.InsertChild(0, inserted);
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
+
+        manager.TryGetFocusedTarget(out var focused).ShouldBeTrue();
+        focused!.VNodeId.ShouldBe(cancel.ID);
+        manager.CurrentFocusKey.ShouldBe("0.2");
+    }
+
+    [Fact]
+    public async Task OnRender_FocusMovesToTheFirstTarget_WhenTheFocusedNodeIsReplaced()
+    {
+        var manager = new FocusManager();
+        var tracker = (IRenderTracker)manager;
+        var first = CreateView(["first", "second"], focusedKey: null);
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(first.VdomRoot!, first.Source, first.AnimatedRenderables));
+        (await manager.FocusAsync("second", TestContext.Current.CancellationToken)).ShouldBeTrue();
+
+        // A render that replaced the element (a new node with the same key) took the focused element away, like a DOM
+        // element that is removed and created again.
+        var replaced = CreateView(["first", "second"], focusedKey: null);
+        replaced.VdomRoot!.Children[1].ID = "another-node";
+        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(replaced.VdomRoot, replaced.Source, replaced.AnimatedRenderables));
+
         manager.CurrentFocusKey.ShouldBe("first");
-
-        // An older render never replaces the targets nor lowers the sequence.
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(second.VdomRoot!, second.Source, second.AnimatedRenderables) { Sequence = 1 });
-        manager.SnapshotSequence.ShouldBe(3);
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        // The same render again is taken: tracking replays the current render when it starts, also after a session reset.
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(second.VdomRoot!, second.Source, second.AnimatedRenderables) { Sequence = 3 });
-        manager.CurrentFocusKey.ShouldBe("second");
     }
 
     [Fact]
@@ -749,37 +773,18 @@ public sealed class FocusManagerTests
         dispatcher.Events.ShouldBeEmpty();
     }
 
-    [Fact]
-    public void OlderSnapshot_ArrivingAfterANewerOne_IsIgnored()
-    {
-        var manager = new FocusManager(new TestFocusEventDispatcher());
-        var newer = CreateInputsView(firstIdBase: 10UL);
-        var older = CreateInputsView(firstIdBase: 1UL);
-        older.VdomRoot!.Children[0].SetKey("other");
-        older.VdomRoot.Children[1].SetKey("another");
-
-        PushSnapshot(manager, ToSnapshot(newer, sequence: 5));
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        // A replay racing a delivery can hand over a render that is already out of date.
-        PushSnapshot(manager, ToSnapshot(older, sequence: 4));
-
-        manager.CurrentFocusKey.ShouldBe("first");
-        manager.SnapshotSequence.ShouldBe(5);
-    }
-
-    private static ConsoleRenderer.RenderSnapshot ToSnapshot(ConsoleViewResult view, long sequence)
-        => new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables) with { Sequence = sequence };
-
     private static ConsoleViewResult CreateInputsView(ulong firstIdBase)
     {
+        // The same nodes in every view, as the renderer keeps an element that a render does not replace.
         var first = VNode.CreateElement("input");
+        first.ID = "node-first";
         first.SetKey("first");
         first.SetEvent("onfocus", firstIdBase);
         first.SetEvent("onfocusin", firstIdBase + 1);
         first.SetEvent("onfocusout", firstIdBase + 2);
 
         var second = VNode.CreateElement("input");
+        second.ID = "node-second";
         second.SetKey("second");
         second.SetEvent("onfocus", 4UL);
         second.SetEvent("onfocusin", 5UL);
@@ -841,7 +846,9 @@ public sealed class FocusManagerTests
         var children = new List<VNode>(keys.Count);
         foreach (var key in keys)
         {
+            // The same node identity for a key in every view, as the renderer keeps an element that a render does not replace.
             var element = VNode.CreateElement("span");
+            element.ID = "node-" + key;
             element.SetAttribute("data-focusable", "true");
             element.SetKey(key);
             element.SetAttribute("data-text", "true");

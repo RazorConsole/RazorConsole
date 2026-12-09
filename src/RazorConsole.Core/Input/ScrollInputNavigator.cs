@@ -143,12 +143,6 @@ internal sealed class ScrollInputNavigator
 
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
     {
-        // The element was only rendered again: the focus did not move, so the user's scroll position stands.
-        if (e.Rendered)
-        {
-            return;
-        }
-
         // The element this change focused: by the time the scroll runs the focus may have moved on, and each element
         // it passed still scrolls into view in turn.
         if (!_focus.TryGetFocusedTarget(out var target) || target is null)

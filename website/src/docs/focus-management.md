@@ -209,11 +209,13 @@ Subscribe to the `FocusChanged` event to react to focus changes:
         currentFocus = FocusManager.CurrentFocusKey;
     }
 
+    // FocusChanged is not raised on the renderer's dispatcher, so the update goes through InvokeAsync.
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
-    {
-        currentFocus = e.Key;
-        StateHasChanged();
-    }
+        => _ = InvokeAsync(() =>
+        {
+            currentFocus = e.Key;
+            StateHasChanged();
+        });
 
     public void Dispose()
     {
@@ -301,17 +303,19 @@ Fired when an element loses focus:
 Focus management operates within a session that tracks the current render context. Sessions are automatically managed by RazorConsole when your application starts. The `FocusManager`:
 
 - Automatically selects the first focusable element when a session begins
-- Maintains focus state across re-renders
-- Automatically refocuses when the currently focused element is removed from the DOM
+- Keeps the focus on an element for as long as renders keep that element, even when it moves, as a browser keeps `document.activeElement`
+- Moves the focus to the first focusable element of the render that removes the focused element
 - Clears focus when all focusable elements are removed
+
+The focus follows each render as it happens: Tab, Enter and the other keys always go by the render on screen, never by an older one.
 
 ## Navigation Between Pages
 
 When navigating between pages or components, focus management automatically adapts:
 
 1. **New Page Loads**: The first focusable element is automatically focused
-2. **Component Changes**: Focus is maintained if the same element exists in the new view
-3. **Element Removal**: If the focused element is removed, focus moves to the next available element
+2. **Component Changes**: Focus stays on an element that the new view keeps. An element that is rendered again in its place (removed and created anew) is a new element, so it does not keep the focus
+3. **Element Removal**: If the focused element is removed, focus moves to the first focusable element
 
 Example with navigation:
 
@@ -387,11 +391,13 @@ Here's a complete example demonstrating focus management:
         currentFocus = FocusManager.CurrentFocusKey;
     }
 
+    // FocusChanged is not raised on the renderer's dispatcher, so the update goes through InvokeAsync.
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
-    {
-        currentFocus = e.Key;
-        StateHasChanged();
-    }
+        => _ = InvokeAsync(() =>
+        {
+            currentFocus = e.Key;
+            StateHasChanged();
+        });
 
     private async Task FocusFirst()
     {

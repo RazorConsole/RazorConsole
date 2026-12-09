@@ -9,21 +9,36 @@ using RazorConsole.Core.Vdom;
 namespace RazorConsole.Core.Focus;
 
 /// <summary>
-/// Tracks focusable elements within the current virtual DOM and coordinates focus changes.
+/// Tracks which element of the current render has the focus, and moves it.
 /// </summary>
 /// <remarks>
-/// The focus targets are updated on the renderer's dispatcher in the work item that records each render, so Tab order,
-/// refocusing and <see cref="CurrentFocusKey"/> always match the render that events are dispatched to.
+/// <para>
+/// Focus works like it does in a browser. The focus is one element of the rendered tree, held by its node identity
+/// (<see cref="VNode.ID"/>), the way <c>document.activeElement</c> holds a DOM node: an element that a render keeps
+/// keeps the focus, wherever it moves. The Tab order is worked out from the current tree when it is needed, and focus
+/// events go to the focused node of the current render.
+/// </para>
+/// <para>
+/// The manager tracks the renderer (<see cref="IRenderTracker"/>): it gets each render on the renderer's dispatcher,
+/// in the work item that records it, so it always has the render that events are dispatched to. When a render removes
+/// the focused element, the focus moves to the first focusable element of that render.
+/// </para>
 /// </remarks>
 public sealed class FocusManager : IRenderTracker
 {
     private readonly IFocusEventDispatcher? _eventDispatcher;
     private readonly Lock _sync = new();
-    private List<FocusTarget> _focusTargets = new();
-    private int _currentIndex = -1;
-    private long _snapshotSequence;
+
+    // The tree of the latest render, and its focus targets in focus order, worked out the first time they are needed.
+    private VNode? _root;
+    private List<FocusTarget>? _targets;
+
+    // A node of _root, or null when nothing has the focus.
+    private FocusTarget? _focused;
+
+    // A FocusAsync key whose element has not rendered yet: it gets the focus when a render has it, unless the focus is moved first.
     private string? _pendingFocusKey;
-    private bool _hasPendingFocusRetry;
+
     private ConsoleLiveDisplayContext? _context;
     private CancellationTokenSource? _sessionCts;
 
@@ -48,10 +63,19 @@ public sealed class FocusManager : IRenderTracker
     /// <summary>
     /// Gets the key of the currently focused element.
     /// </summary>
-    public string? CurrentFocusKey { get; private set; }
+    public string? CurrentFocusKey
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _focused?.Key;
+            }
+        }
+    }
 
     /// <summary>
-    /// Gets a value indicating whether the manager has active focusable targets.
+    /// Gets a value indicating whether the current render has focusable elements.
     /// </summary>
     public bool HasFocusables
     {
@@ -59,7 +83,7 @@ public sealed class FocusManager : IRenderTracker
         {
             lock (_sync)
             {
-                return _focusTargets.Count > 0;
+                return Targets_NoLock().Count > 0;
             }
         }
     }
@@ -71,22 +95,17 @@ public sealed class FocusManager : IRenderTracker
     {
         lock (_sync)
         {
-            var result = new FocusTargetInfo[_focusTargets.Count];
+            var targets = Targets_NoLock();
+            var result = new FocusTargetInfo[targets.Count];
             for (var i = 0; i < result.Length; i++)
             {
-                var target = _focusTargets[i];
-                result[i] = new FocusTargetInfo(target.Key, target.VNodeId, i == _currentIndex);
+                var target = targets[i];
+                result[i] = new FocusTargetInfo(target.Key, target.VNodeId, target.VNodeId == _focused?.VNodeId);
             }
 
             return result;
         }
     }
-
-    /// <summary>
-    /// Gets the highest render snapshot sequence processed so far. It never goes down, and a session reset keeps it.
-    /// While the manager tracks a renderer it is that renderer's latest snapshot.
-    /// </summary>
-    internal long SnapshotSequence => Volatile.Read(ref _snapshotSequence);
 
     /// <summary>
     /// Determines whether the supplied focus key corresponds to the active focus target.
@@ -97,7 +116,7 @@ public sealed class FocusManager : IRenderTracker
         => key is not null && string.Equals(CurrentFocusKey, key, StringComparison.Ordinal);
 
     /// <summary>
-    /// Attempts to retrieve metadata associated with the currently focused target.
+    /// Attempts to retrieve the focused element of the current render.
     /// </summary>
     /// <param name="snapshot">Populated with focus target details when available.</param>
     /// <returns><see langword="true"/> when a focus target is active; otherwise <see langword="false"/>.</returns>
@@ -105,80 +124,44 @@ public sealed class FocusManager : IRenderTracker
     {
         lock (_sync)
         {
-            if (_currentIndex < 0 || _currentIndex >= _focusTargets.Count)
-            {
-                snapshot = default;
-                return false;
-            }
-
-            snapshot = _focusTargets[_currentIndex];
-            return true;
+            snapshot = _focused;
+            return snapshot is not null;
         }
     }
 
     /// <summary>
-    /// Begins a new focus session that tracks updates on the provided live display context.
+    /// Begins a new focus session on the provided live display context.
     /// </summary>
     /// <param name="context">Live display context associated with the current console render.</param>
     /// <param name="initialView">The initial view rendered to the console.</param>
     /// <param name="shutdownToken">Token that signals when the session should be cancelled.</param>
-    /// <returns>A disposable scope that tears down focus tracking when disposed.</returns>
+    /// <returns>A disposable scope that ends the session when disposed.</returns>
     internal FocusSession BeginSession(ConsoleLiveDisplayContext context, ConsoleViewResult initialView, CancellationToken shutdownToken)
     {
-        if (context is null)
-        {
-            throw new ArgumentNullException(nameof(context));
-        }
-
-        if (initialView is null)
-        {
-            throw new ArgumentNullException(nameof(initialView));
-        }
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(initialView);
 
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
-
-        FocusTarget? initialFocus = null;
+        FocusTarget? initialFocus;
 
         lock (_sync)
         {
-            // Components can request focus while mounting, before the session starts; keep that request.
-            var requestedKey = _hasPendingFocusRetry ? _pendingFocusKey : CurrentFocusKey;
-            var requestPending = _hasPendingFocusRetry;
+            // Components can focus an element, or ask for one not rendered yet, while mounting, before the session
+            // starts; keep both.
+            var pendingKey = _pendingFocusKey;
+            var focused = _focused;
 
             ResetState_NoLock();
-
             _context = context;
             _sessionCts = linkedCts;
+            _pendingFocusKey = pendingKey;
+            _focused = focused;
 
-            if (initialView.VdomRoot is not null)
-            {
-                var snapshot = new ConsoleRenderer.RenderSnapshot(
-                    initialView.VdomRoot,
-                    initialView.Source,
-                    initialView.AnimatedRenderables);
-
-                initialFocus = UpdateFocusTargets(snapshot);
-            }
-
-            if (requestedKey is not null)
-            {
-                var requestedIndex = _focusTargets.FindIndex(t => string.Equals(t.Key, requestedKey, StringComparison.Ordinal));
-                if (requestedIndex >= 0)
-                {
-                    _currentIndex = requestedIndex;
-                    CurrentFocusKey = requestedKey;
-                    initialFocus = _focusTargets[requestedIndex];
-                }
-                else if (requestPending)
-                {
-                    _pendingFocusKey = requestedKey;
-                    _hasPendingFocusRetry = true;
-                }
-            }
+            initialFocus = ApplyRender_NoLock(initialView.VdomRoot);
         }
 
         var initializationTask = initialFocus is not null
-            ? TriggerFocusChangedAsync(null, initialFocus!, linkedCts.Token)
+            ? TriggerFocusChangedAsync(null, initialFocus, linkedCts.Token)
             : Task.CompletedTask;
 
         return new FocusSession(this, context, linkedCts, initializationTask);
@@ -189,69 +172,43 @@ public sealed class FocusManager : IRenderTracker
     /// </summary>
     /// <param name="token">Cancellation token.</param>
     /// <returns><see langword="true"/> when focus changed; otherwise <see langword="false"/>.</returns>
-    public async Task<bool> FocusNextAsync(CancellationToken token = default)
-    {
-        if (!TryMoveFocus(+1, out var previousTarget, out var nextTarget))
-        {
-            return false;
-        }
-
-        await TriggerFocusChangedAsync(previousTarget, nextTarget!, token).ConfigureAwait(false);
-        return true;
-    }
+    public Task<bool> FocusNextAsync(CancellationToken token = default)
+        => MoveFocusAsync(+1, token);
 
     /// <summary>
     /// Moves focus to the previous focusable target in traversal order.
     /// </summary>
     /// <param name="token">Cancellation token.</param>
     /// <returns><see langword="true"/> when focus changed; otherwise <see langword="false"/>.</returns>
-    public async Task<bool> FocusPreviousAsync(CancellationToken token = default)
-    {
-        if (!TryMoveFocus(-1, out var previousTarget, out var nextTarget))
-        {
-            return false;
-        }
+    public Task<bool> FocusPreviousAsync(CancellationToken token = default)
+        => MoveFocusAsync(-1, token);
 
-        await TriggerFocusChangedAsync(previousTarget, nextTarget!, token).ConfigureAwait(false);
-        return true;
-    }
-
-    private bool TryMoveFocus(int direction, out FocusTarget? previousTarget, out FocusTarget? nextTarget)
+    private async Task<bool> MoveFocusAsync(int direction, CancellationToken token)
     {
-        previousTarget = null;
-        nextTarget = null;
+        FocusTarget? previous;
+        FocusTarget next;
 
         lock (_sync)
         {
-            if (_focusTargets.Count == 0)
+            var targets = Targets_NoLock();
+            if (targets.Count == 0)
             {
                 return false;
             }
 
             // Explicit navigation wins over a request still waiting for its target to render.
             _pendingFocusKey = null;
-            _hasPendingFocusRetry = false;
 
-            if (_currentIndex >= 0 && _currentIndex < _focusTargets.Count)
-            {
-                previousTarget = _focusTargets[_currentIndex];
-            }
-
-            int nextIndex;
-            if (_currentIndex < 0)
-            {
-                nextIndex = direction > 0 ? 0 : _focusTargets.Count - 1;
-            }
-            else
-            {
-                nextIndex = (_currentIndex + direction + _focusTargets.Count) % _focusTargets.Count;
-            }
-
-            _currentIndex = nextIndex;
-            CurrentFocusKey = _focusTargets[nextIndex].Key;
-            nextTarget = _focusTargets[nextIndex];
-            return true;
+            previous = _focused;
+            var index = previous is null ? -1 : targets.FindIndex(t => t.VNodeId == previous.VNodeId);
+            next = index < 0
+                ? targets[direction > 0 ? 0 : targets.Count - 1]
+                : targets[(index + direction + targets.Count) % targets.Count];
+            _focused = next;
         }
+
+        await TriggerFocusChangedAsync(previous, next, token).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -272,46 +229,30 @@ public sealed class FocusManager : IRenderTracker
             throw new ArgumentException("Focus key cannot be null or whitespace.", nameof(key));
         }
 
-        FocusTarget? previousTarget = null;
-        FocusTarget? target;
+        FocusTarget? previous;
+        FocusTarget target;
 
         lock (_sync)
         {
-            if (_focusTargets.Count == 0)
+            var found = FindByKey_NoLock(key);
+            if (found is null)
             {
                 _pendingFocusKey = key;
-                _hasPendingFocusRetry = true;
                 return false;
             }
 
-            var index = _focusTargets.FindIndex(t => string.Equals(t.Key, key, StringComparison.Ordinal));
-            if (index < 0)
-            {
-                _pendingFocusKey = key;
-                _hasPendingFocusRetry = true;
-                return false;
-            }
-
-            if (_currentIndex == index)
-            {
-                _pendingFocusKey = null;
-                _hasPendingFocusRetry = false;
-                return false;
-            }
-
-            if (_currentIndex >= 0 && _currentIndex < _focusTargets.Count)
-            {
-                previousTarget = _focusTargets[_currentIndex];
-            }
-
-            _currentIndex = index;
-            CurrentFocusKey = _focusTargets[index].Key;
             _pendingFocusKey = null;
-            _hasPendingFocusRetry = false;
-            target = _focusTargets[index];
+            if (found.VNodeId == _focused?.VNodeId)
+            {
+                return false;
+            }
+
+            previous = _focused;
+            target = found;
+            _focused = found;
         }
 
-        await TriggerFocusChangedAsync(previousTarget, target!, token).ConfigureAwait(false);
+        await TriggerFocusChangedAsync(previous, target, token).ConfigureAwait(false);
         return true;
     }
 
@@ -319,316 +260,26 @@ public sealed class FocusManager : IRenderTracker
     {
         lock (_sync)
         {
-            if (!ReferenceEquals(_context, context))
+            if (ReferenceEquals(_context, context))
             {
-                return;
+                ResetState_NoLock();
             }
-
-            ResetState_NoLock();
-        }
-    }
-
-    private async Task TriggerFocusChangedAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token, bool rendered = false)
-    {
-        if (token.IsCancellationRequested)
-        {
-            return;
-        }
-
-        FocusChanged?.Invoke(this, new FocusChangedEventArgs(target.Key) { Rendered = rendered });
-
-        await DispatchFocusEventsAsync(previousTarget, target, token).ConfigureAwait(false);
-    }
-
-    private async Task DispatchFocusEventsAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
-    {
-        var dispatcher = _eventDispatcher;
-        if (dispatcher is null)
-        {
-            return;
-        }
-
-        token.ThrowIfCancellationRequested();
-
-        if (previousTarget is not null)
-        {
-            await DispatchToLatestAsync(dispatcher, previousTarget, "onfocusout", "focusout", focused: false, token).ConfigureAwait(false);
-        }
-
-        await DispatchToLatestAsync(dispatcher, target, "onfocusin", "focusin", focused: true, token).ConfigureAwait(false);
-        await DispatchToLatestAsync(dispatcher, target, "onfocus", "focus", focused: true, token).ConfigureAwait(false);
-    }
-
-    // Goes to the target's current render, which can be newer than the snapshot it was taken from. A target that is
-    // gone (e.g. after navigation) is skipped, and so is an event that focus has since overtaken: a late "focus" would
-    // mark an element focused after focus moved on.
-    private Task DispatchToLatestAsync(IFocusEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
-        => dispatcher.DispatchAsync(
-            root => IsCurrentFocus(target) == focused ? FindHandlerId(root, target, eventName) : null,
-            new FocusEventArgs { Type = eventType },
-            token);
-
-    private bool IsCurrentFocus(FocusTarget target)
-    {
-        lock (_sync)
-        {
-            return string.Equals(CurrentFocusKey, target.Key, StringComparison.Ordinal);
         }
     }
 
     /// <summary>
-    /// Finds <paramref name="target"/>'s handler for <paramref name="eventName"/> in a render rooted at
-    /// <paramref name="root"/>, matching the target by its key and its component instance (data-focus-key).
-    /// </summary>
-    /// <returns><see langword="null"/> when that render has no such target, or the target no such handler.</returns>
-    internal static ulong? FindHandlerId(VNode? root, FocusTarget target, string eventName)
-    {
-        if (root is null)
-        {
-            return null;
-        }
-
-        target.Attributes.TryGetValue("data-focus-key", out var focusKey);
-        var targets = new List<FocusTarget>();
-        var sequence = 0;
-        CollectRecursive(root, [0], targets, ref sequence);
-        var render = targets.FirstOrDefault(t =>
-            string.Equals(t.Key, target.Key, StringComparison.Ordinal)
-            && string.Equals(t.Attributes.GetValueOrDefault("data-focus-key"), focusKey, StringComparison.Ordinal));
-
-        return render is not null && render.Events.TryGetEvent(eventName, out var nodeEvent) ? nodeEvent.HandlerId : null;
-    }
-
-    private void ResetState_NoLock()
-    {
-        _context = null;
-        _sessionCts = null;
-        _focusTargets = new List<FocusTarget>();
-        _currentIndex = -1;
-        _pendingFocusKey = null;
-        _hasPendingFocusRetry = false;
-        CurrentFocusKey = null;
-    }
-
-    private FocusTarget? UpdateFocusTargets(ConsoleRenderer.RenderSnapshot view)
-    {
-        lock (_sync)
-        {
-            return UpdateFocusTargets_NoLock(view);
-        }
-    }
-
-    private FocusTarget? UpdateFocusTargets_NoLock(ConsoleRenderer.RenderSnapshot view)
-    {
-        var targets = view.Root is null
-            ? new List<FocusTarget>()
-            : CollectTargets(view.Root);
-
-        if (targets.Count == 0)
-        {
-            ResetState_NoLock();
-
-            return null;
-        }
-
-        if (_currentIndex == -1)
-        {
-            _focusTargets = targets;
-            _currentIndex = 0;
-            CurrentFocusKey = targets[0].Key;
-            return targets[0];
-        }
-
-        var previousFocusTarget = _focusTargets[_currentIndex];
-
-        // Try to find a matching target by both Key (path) AND data-focus-key (component instance GUID).
-        // This ensures that when navigating between pages, we don't accidentally focus a component
-        // at the same position but with a different identity.
-        previousFocusTarget.Attributes.TryGetValue("data-focus-key", out var previousFocusKey);
-        var matchIndex = targets.FindIndex(t =>
-        {
-            if (!string.Equals(t.Key, previousFocusTarget.Key, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            // If the previous target had a data-focus-key, the new target must have the same one
-            if (previousFocusKey is not null)
-            {
-                t.Attributes.TryGetValue("data-focus-key", out var newFocusKey);
-                return string.Equals(previousFocusKey, newFocusKey, StringComparison.Ordinal);
-            }
-
-            return true;
-        });
-
-        _focusTargets = targets;
-        var currentFocusTarget = matchIndex >= 0
-            ? _focusTargets[matchIndex]
-            : _focusTargets[0];
-
-        if (matchIndex >= 0)
-        {
-            _currentIndex = matchIndex;
-            CurrentFocusKey = _focusTargets[matchIndex].Key;
-            return previousFocusTarget == currentFocusTarget ? null : currentFocusTarget;
-        }
-
-        _currentIndex = 0;
-        CurrentFocusKey = _focusTargets[0].Key;
-        return _focusTargets[0];
-    }
-
-    private static List<FocusTarget> CollectTargets(VNode root)
-    {
-        var targets = new List<FocusTarget>();
-        var path = new List<int> { 0 };
-        var sequence = 0;
-        CollectRecursive(root, path, targets, ref sequence);
-
-        // Runs in every render batch: without any focus order, DOM order stands and there is nothing to sort.
-        if (!targets.Exists(static target => target.Attributes.ContainsKey("data-focus-order")))
-        {
-            return targets;
-        }
-
-        // Sort by focus order if specified, maintaining DOM order for elements with same/no order
-        targets = targets
-            .Select(static (target, index) => new
-            {
-                Target = target,
-                OriginalIndex = index,
-                FocusOrder = target.Attributes.TryGetValue("data-focus-order", out var orderStr) &&
-                             int.TryParse(orderStr, out var order)
-                    ? order
-                    : int.MaxValue // Elements without focus order come last
-            })
-            .OrderBy(static item => item.FocusOrder)
-            .ThenBy(static item => item.OriginalIndex) // Maintain DOM order as tiebreaker
-            .Select(static item => item.Target)
-            .ToList();
-
-        return targets;
-    }
-
-    private static void CollectRecursive(VNode node, List<int> path, List<FocusTarget> targets, ref int sequence)
-    {
-        if (node.Kind == VNodeKind.Element && IsFocusable(node))
-        {
-            targets.Add(new FocusTarget(node, [.. path]));
-        }
-
-        var children = node.Children;
-        for (var i = 0; i < children.Count; i++)
-        {
-            path.Add(i);
-            CollectRecursive(children[i], path, targets, ref sequence);
-            path.RemoveAt(path.Count - 1);
-        }
-    }
-
-    private static bool IsFocusable(VNode element)
-    {
-        if (element.Kind != VNodeKind.Element)
-        {
-            return false;
-        }
-
-        if (!element.Attributes.TryGetValue("data-focusable", out var focusableValue) || string.IsNullOrWhiteSpace(focusableValue))
-        {
-            return element.Events.Count > 0;
-        }
-
-        if (bool.TryParse(focusableValue, out var focusable))
-        {
-            return focusable;
-        }
-
-        return element.Events.Count > 0;
-    }
-
-    private static string ResolveKey(VNode element, IReadOnlyList<int> path)
-    {
-        return element.Key ?? string.Join('.', path);
-    }
-
-    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
-    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public void OnCompleted()
-    {
-    }
-
-    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
-    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public void OnError(Exception error)
-    {
-    }
-
-    /// <summary>
-    /// Takes the focus targets from a render. The renderer calls this on its dispatcher, inside the render batch, so the
-    /// targets change together with the render; the focus events a change causes are delivered after the batch.
+    /// Takes a render. The renderer calls this on its dispatcher, inside the render batch, so the focus always belongs
+    /// to the render that events go to; the focus events a change causes are delivered after the batch.
     /// </summary>
     void IRenderTracker.OnRender(ConsoleRenderer.RenderSnapshot value)
     {
-        FocusTarget? previousFocusTarget;
-        FocusTarget? newFocus;
-        FocusTarget? pendingFocusTarget = null;
-        CancellationToken sessionToken;
-
         lock (_sync)
         {
-            // Renders come in order, but a render older than one already taken must not replace its targets (e.g. a
-            // manager fed by hand). The same render again is taken: tracking replays the current one, also after a
-            // session reset. Unsequenced snapshots (sequence 0) are not ordered against the others.
-            if (value.Sequence > 0 && value.Sequence < _snapshotSequence)
-            {
-                return;
-            }
-
-            previousFocusTarget = _currentIndex >= 0 ? _focusTargets[_currentIndex] : null;
-            sessionToken = _sessionCts?.Token ?? CancellationToken.None;
-
-            newFocus = UpdateFocusTargets_NoLock(value);
-            if (value.Sequence > _snapshotSequence)
-            {
-                Volatile.Write(ref _snapshotSequence, value.Sequence);
-            }
-
-            if (_hasPendingFocusRetry && !string.IsNullOrWhiteSpace(_pendingFocusKey))
-            {
-                var pendingKey = _pendingFocusKey;
-                var pendingIndex = _focusTargets.FindIndex(t => string.Equals(t.Key, pendingKey, StringComparison.Ordinal));
-                if (pendingIndex >= 0 && pendingIndex != _currentIndex)
-                {
-                    previousFocusTarget = _currentIndex >= 0 && _currentIndex < _focusTargets.Count
-                        ? _focusTargets[_currentIndex]
-                        : null;
-                    _currentIndex = pendingIndex;
-                    CurrentFocusKey = _focusTargets[pendingIndex].Key;
-                    pendingFocusTarget = _focusTargets[pendingIndex];
-                    _pendingFocusKey = null;
-                    _hasPendingFocusRetry = false;
-                }
-                else if (pendingIndex >= 0)
-                {
-                    _pendingFocusKey = null;
-                    _hasPendingFocusRetry = false;
-                }
-            }
-
-            var focused = pendingFocusTarget ?? newFocus;
+            var previous = _focused;
+            var focused = ApplyRender_NoLock(value.Root);
             if (focused is not null)
             {
-                if (previousFocusTarget?.Key != focused.Key)
-                {
-                    QueueRenderFocusChange_NoLock(previousFocusTarget, focused, sessionToken, rendered: false);
-                }
-                else
-                {
-                    QueueRenderFocusChange_NoLock(null, focused, sessionToken, rendered: true);
-                }
+                QueueRenderFocusChange_NoLock(previous, focused, _sessionCts?.Token ?? CancellationToken.None);
             }
         }
     }
@@ -645,22 +296,65 @@ public sealed class FocusManager : IRenderTracker
         }
     }
 
+    /// <summary>
+    /// Makes <paramref name="root"/> the current render and finds the focus in it: the element a pending
+    /// <see cref="FocusAsync"/> asked for, else the focused element when the render kept it, else the first target.
+    /// </summary>
+    /// <returns>The newly focused target, or <see langword="null"/> when the focus did not move to another element.</returns>
+    private FocusTarget? ApplyRender_NoLock(VNode? root)
+    {
+        _root = root;
+        _targets = null;
+        var previous = _focused;
+
+        if (_pendingFocusKey is { } pendingKey && FindByKey_NoLock(pendingKey) is { } requested)
+        {
+            _pendingFocusKey = null;
+            _focused = requested;
+        }
+        else
+        {
+            // The same node, found again in this render: its key can change when it moved, its attributes and handlers too.
+            _focused = previous is not null && FindFocusableById(root, previous.VNodeId) is { } kept
+                ? kept
+                : Targets_NoLock().FirstOrDefault();
+        }
+
+        return _focused is not null && _focused.VNodeId != previous?.VNodeId ? _focused : null;
+    }
+
+    private List<FocusTarget> Targets_NoLock()
+        => _targets ??= _root is null ? [] : CollectTargets(_root);
+
+    private FocusTarget? FindByKey_NoLock(string key)
+        => Targets_NoLock().Find(t => string.Equals(t.Key, key, StringComparison.Ordinal));
+
+    private void ResetState_NoLock()
+    {
+        _context = null;
+        _sessionCts = null;
+        _root = null;
+        _targets = null;
+        _focused = null;
+        _pendingFocusKey = null;
+    }
+
     // Raising FocusChanged or dispatching focus events inside the render batch would run handlers in the middle of it
     // (a nested batch), so they run on the thread pool after it, one change after the other in render order.
-    private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target, CancellationToken token, bool rendered)
+    private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
     {
         _renderFocusChanges = _renderFocusChanges.ContinueWith(
-            _ => DeliverRenderFocusChangeAsync(previousTarget, target, token, rendered),
+            _ => DeliverRenderFocusChangeAsync(previousTarget, target, token),
             CancellationToken.None,
             TaskContinuationOptions.DenyChildAttach,
             TaskScheduler.Default).Unwrap();
     }
 
-    private async Task DeliverRenderFocusChangeAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token, bool rendered)
+    private async Task DeliverRenderFocusChangeAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
     {
         try
         {
-            await TriggerFocusChangedAsync(previousTarget, target, token, rendered).ConfigureAwait(false);
+            await TriggerFocusChangedAsync(previousTarget, target, token).ConfigureAwait(false);
         }
         catch
         {
@@ -669,85 +363,221 @@ public sealed class FocusManager : IRenderTracker
         }
     }
 
+    private async Task TriggerFocusChangedAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
+    {
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        FocusChanged?.Invoke(this, new FocusChangedEventArgs(target.Key));
+
+        if (_eventDispatcher is not { } dispatcher)
+        {
+            return;
+        }
+
+        token.ThrowIfCancellationRequested();
+
+        if (previousTarget is not null)
+        {
+            await DispatchFocusEventAsync(dispatcher, previousTarget, "onfocusout", "focusout", focused: false, token).ConfigureAwait(false);
+        }
+
+        await DispatchFocusEventAsync(dispatcher, target, "onfocusin", "focusin", focused: true, token).ConfigureAwait(false);
+        await DispatchFocusEventAsync(dispatcher, target, "onfocus", "focus", focused: true, token).ConfigureAwait(false);
+    }
+
+    // Goes to the node in the render current when the event is dispatched. A node that is gone is skipped, and so is an
+    // event that the focus has since overtaken: a late "focus" would mark an element focused after the focus moved on.
+    private Task DispatchFocusEventAsync(IFocusEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
+        => dispatcher.DispatchAsync(
+            root => IsFocusedNode(target) == focused ? FindHandlerId(root, target, eventName) : null,
+            new FocusEventArgs { Type = eventType },
+            token);
+
+    private bool IsFocusedNode(FocusTarget target)
+    {
+        lock (_sync)
+        {
+            return _focused?.VNodeId == target.VNodeId;
+        }
+    }
+
+    /// <summary>
+    /// Finds <paramref name="target"/>'s handler for <paramref name="eventName"/> in a render rooted at
+    /// <paramref name="root"/>, matching the target by its node identity.
+    /// </summary>
+    /// <returns><see langword="null"/> when that render does not have the node, or the node has no such handler.</returns>
+    internal static ulong? FindHandlerId(VNode? root, FocusTarget target, string eventName)
+        => FindNode(root, target.VNodeId) is { } node && node.Events.TryGetEvent(eventName, out var nodeEvent)
+            ? nodeEvent.HandlerId
+            : null;
+
+    private static VNode? FindNode(VNode? node, string id)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node.Kind == VNodeKind.Element && node.ID == id)
+        {
+            return node;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (FindNode(child, id) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    // Walks the tree without collecting every target: this runs in every render batch.
+    private static FocusTarget? FindFocusableById(VNode? root, string id)
+    {
+        if (root is null)
+        {
+            return null;
+        }
+
+        var path = new List<int> { 0 };
+        return Find(root, path);
+
+        FocusTarget? Find(VNode node, List<int> path)
+        {
+            if (node.Kind == VNodeKind.Element && node.ID == id)
+            {
+                return IsFocusable(node) ? new FocusTarget(node, [.. path]) : null;
+            }
+
+            var children = node.Children;
+            for (var i = 0; i < children.Count; i++)
+            {
+                path.Add(i);
+                var found = Find(children[i], path);
+                path.RemoveAt(path.Count - 1);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private static List<FocusTarget> CollectTargets(VNode root)
+    {
+        var targets = new List<FocusTarget>();
+        CollectRecursive(root, [0], targets);
+
+        // Without any focus order, DOM order stands and there is nothing to sort.
+        if (!targets.Exists(static target => target.Attributes.ContainsKey("data-focus-order")))
+        {
+            return targets;
+        }
+
+        // Elements with a focus order come first, by that order; DOM order breaks ties and orders the rest.
+        return targets
+            .Select(static (target, index) => new
+            {
+                Target = target,
+                OriginalIndex = index,
+                FocusOrder = target.Attributes.TryGetValue("data-focus-order", out var orderStr) && int.TryParse(orderStr, out var order)
+                    ? order
+                    : int.MaxValue,
+            })
+            .OrderBy(static item => item.FocusOrder)
+            .ThenBy(static item => item.OriginalIndex)
+            .Select(static item => item.Target)
+            .ToList();
+    }
+
+    private static void CollectRecursive(VNode node, List<int> path, List<FocusTarget> targets)
+    {
+        if (node.Kind == VNodeKind.Element && IsFocusable(node))
+        {
+            targets.Add(new FocusTarget(node, [.. path]));
+        }
+
+        var children = node.Children;
+        for (var i = 0; i < children.Count; i++)
+        {
+            path.Add(i);
+            CollectRecursive(children[i], path, targets);
+            path.RemoveAt(path.Count - 1);
+        }
+    }
+
+    private static bool IsFocusable(VNode element)
+    {
+        if (element.Kind != VNodeKind.Element)
+        {
+            return false;
+        }
+
+        if (element.Attributes.TryGetValue("data-focusable", out var focusableValue)
+            && !string.IsNullOrWhiteSpace(focusableValue)
+            && bool.TryParse(focusableValue, out var focusable))
+        {
+            return focusable;
+        }
+
+        return element.Events.Count > 0;
+    }
+
+    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
+    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void OnCompleted()
+    {
+    }
+
+    /// <summary>This method does nothing. The focus manager no longer observes the renderer; it tracks it.</summary>
+    [Obsolete("FocusManager is no longer a render snapshot observer. This method does nothing.")]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void OnError(Exception error)
+    {
+    }
+
     internal readonly record struct FocusTargetInfo(string Key, string VNodeId, bool IsFocused);
 
-    internal sealed class FocusTarget : IEquatable<FocusTarget>
+    /// <summary>
+    /// A focusable element of one render: its node, and the key it is known by (its <c>@key</c>, else its path).
+    /// </summary>
+    internal sealed class FocusTarget
     {
         private readonly VNode _vnode;
-        private readonly int[] _path;
 
         public FocusTarget(VNode vnode, int[] path)
         {
             _vnode = vnode;
-            _path = path;
-
-            Key = ResolveKey(_vnode, _path);
+            Key = vnode.Key ?? string.Join('.', path);
         }
 
         public string Key { get; }
 
+        /// <summary>Gets the node's identity, which stays the same in every render that keeps the element.</summary>
         public string VNodeId => _vnode.ID;
 
         public IReadOnlyDictionary<string, string?> Attributes => _vnode.Attributes;
 
         public IReadOnlyCollection<VNodeEvent> Events => _vnode.Events;
-
-        public bool Equals(FocusTarget? other)
-        {
-            if (other is null)
-            {
-                return false;
-            }
-
-            if (ReferenceEquals(this, other))
-            {
-                return true;
-            }
-
-            return _vnode == other._vnode
-                && Key == other.Key;
-        }
-
-        public override bool Equals(object? obj)
-            => Equals(obj as FocusTarget);
-
-        public override int GetHashCode()
-        {
-            var hash = new HashCode();
-            hash.Add(_vnode);
-
-            foreach (var segment in _path)
-            {
-                hash.Add(segment);
-            }
-
-            return hash.ToHashCode();
-        }
-
-        public static bool operator ==(FocusTarget? left, FocusTarget? right)
-        {
-            if (left is null)
-            {
-                return right is null;
-            }
-
-            return left.Equals(right);
-        }
-
-        public static bool operator !=(FocusTarget? left, FocusTarget? right)
-            => !(left == right);
     }
 
-
     /// <summary>
-    /// Disposable scope representing an active focus tracking session.
+    /// Disposable scope representing an active focus session.
     /// </summary>
     internal sealed class FocusSession : IDisposable
     {
         private readonly FocusManager _manager;
         private readonly ConsoleLiveDisplayContext _context;
         private readonly CancellationTokenSource _cts;
-        private readonly Task _initializationTask;
         private bool _disposed;
 
         internal FocusSession(FocusManager manager, ConsoleLiveDisplayContext context, CancellationTokenSource cts, Task initializationTask)
@@ -755,7 +585,7 @@ public sealed class FocusManager : IRenderTracker
             _manager = manager;
             _context = context;
             _cts = cts;
-            _initializationTask = initializationTask ?? Task.CompletedTask;
+            InitializationTask = initializationTask ?? Task.CompletedTask;
         }
 
         /// <summary>
@@ -766,7 +596,7 @@ public sealed class FocusManager : IRenderTracker
         /// <summary>
         /// Gets a task that completes once the initial focus state has been propagated.
         /// </summary>
-        public Task InitializationTask => _initializationTask;
+        public Task InitializationTask { get; }
 
         /// <inheritdoc />
         public void Dispose()
@@ -808,9 +638,4 @@ public sealed class FocusChangedEventArgs : EventArgs
     /// Gets the focus key associated with the active target.
     /// </summary>
     public string Key { get; }
-
-    /// <summary>
-    /// Gets a value indicating whether the key is the one that already had the focus and only its element was rendered again.
-    /// </summary>
-    internal bool Rendered { get; init; }
 }

@@ -657,7 +657,9 @@ public class KeyboardEventManagerTests
             var root = VNode.CreateElement("div");
             foreach (var element in elements)
             {
+                // The same node identity for a key in every render, as the renderer keeps an element it does not replace.
                 var node = VNode.CreateElement(element.TagName);
+                node.ID = "node-" + element.Key;
                 node.SetAttribute("data-focusable", "true");
                 node.SetKey(element.Key);
                 if (!string.IsNullOrEmpty(element.Value))

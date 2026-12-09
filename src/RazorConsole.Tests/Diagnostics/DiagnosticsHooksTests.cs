@@ -112,28 +112,22 @@ public sealed class DiagnosticsHooksTests
     }
 
     [Fact]
-    public async Task Observer_StartedAfterARefresh_PublishesTheReplay_WhichFocusAlreadyHas()
+    public async Task Observer_StartedAfterARefresh_PublishesTheReplay()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new DiagnosticsState();
         using var renderer = CreateRenderer();
-        var focus = new RazorConsole.Core.Focus.FocusManager();
-        using var focusSubscription = await renderer.TrackAsync(focus);
-        var mounted = await renderer.MountComponentAsync<HelloComponent>(ParameterView.Empty, ct);
-        focus.SnapshotSequence.ShouldBe(mounted.Sequence);
+        await renderer.MountComponentAsync<HelloComponent>(ParameterView.Empty, ct);
 
         // A refresh after a failed snapshot builds one that no observer is ever told about; Subscribe replays it.
         InvalidateSnapshot(renderer);
         var refreshed = renderer.RefreshSnapshot();
 
-        // The focus manager tracks the renderer, so it has this snapshot even though no observer is told about it.
-        focus.SnapshotSequence.ShouldBe(refreshed.Sequence);
         using var observer = new DiagnosticsSnapshotObserver(state, renderer);
         observer.Start();
 
         var frame = state.LatestFrame.ShouldNotBeNull();
         frame.Root.ShouldBeSameAs(refreshed.Root);
-        frame.RenderSequence.ShouldBeLessThanOrEqualTo(focus.SnapshotSequence);
     }
 
     [Fact]

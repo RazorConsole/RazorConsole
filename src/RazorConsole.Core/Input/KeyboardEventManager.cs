@@ -67,8 +67,9 @@ internal sealed class KeyboardEventManager
     private readonly FocusManager _focusManager;
     private readonly IKeyboardEventDispatcher _dispatcher;
     private readonly ILogger<KeyboardEventManager> _logger;
+    // Keyed by node identity: an element keeps its buffer when a render moves it.
     private readonly ConcurrentDictionary<string, StringBuilder> _buffers = new(StringComparer.Ordinal);
-    private volatile string? _activeFocusKey;
+    private volatile string? _activeFocusNodeId;
     private readonly ScrollInputNavigator? _scroll;
 
     public KeyboardEventManager(
@@ -179,7 +180,7 @@ internal sealed class KeyboardEventManager
     {
         // Activate only the element that received the key. When its keydown handler moved focus (for
         // example by navigating), the newly focused element must not be clicked by the same Enter.
-        if (!_focusManager.TryGetFocusedTarget(out var target) || target is null || target.Key != keyTarget.Key)
+        if (!_focusManager.TryGetFocusedTarget(out var target) || target is null || target.VNodeId != keyTarget.VNodeId)
         {
             return;
         }
@@ -269,7 +270,7 @@ internal sealed class KeyboardEventManager
 
     private StringBuilder GetOrCreateBuffer(FocusManager.FocusTarget target)
     {
-        return _buffers.GetOrAdd(target.Key, _ => new StringBuilder(ResolveInitialValue(target)));
+        return _buffers.GetOrAdd(target.VNodeId, _ => new StringBuilder(ResolveInitialValue(target)));
     }
 
 
@@ -429,8 +430,8 @@ internal sealed class KeyboardEventManager
         }
 
         _focusManager.TryGetFocusedTarget(out var target);
-        var nextKey = target?.Key;
-        var previousFocusKey = Interlocked.Exchange(ref _activeFocusKey, nextKey);
+        var nextKey = target?.VNodeId;
+        var previousFocusKey = Interlocked.Exchange(ref _activeFocusNodeId, nextKey);
         if (previousFocusKey == nextKey)
         {
             return;

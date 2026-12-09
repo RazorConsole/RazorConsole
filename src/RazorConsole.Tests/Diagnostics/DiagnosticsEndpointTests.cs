@@ -579,7 +579,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
 
         // The focus manager took the render in the work item that recorded it, so it is never behind a published frame.
         await DiagnosticsHooksTests.MountAsync<FormComponent>(renderer, state, ct);
-        focus.SnapshotSequence.ShouldBeGreaterThanOrEqualTo(state.LatestFrame!.RenderSequence);
+        focus.CurrentFocusKey.ShouldNotBeNull();
         var service = await StartAsync(state, focus, renderer: renderer);
         var client = await ConnectAsync(service, ct);
         await HelloAsync(client, ct);
