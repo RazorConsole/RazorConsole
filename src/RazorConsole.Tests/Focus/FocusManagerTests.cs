@@ -15,20 +15,13 @@ namespace RazorConsole.Tests.Focus;
 public sealed class FocusManagerTests
 {
     [Fact]
-    public async Task BeginSession_SelectsFirstFocusable()
+    public async Task FirstRender_SelectsFirstFocusable()
     {
         var manager = new FocusManager();
         var keys = new[] { "first", "second" };
         var initial = CreateView(keys, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("first");
@@ -41,20 +34,13 @@ public sealed class FocusManagerTests
         var keys = new[] { "first", "second", "third" };
         var initial = CreateView(keys, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
+        await PushInitialSnapshotAsync(manager, initial);
 
-        PushInitialSnapshot(manager, initial);
-
-        await manager.FocusNextAsync(session.Token);
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("third");
 
-        var changed = await manager.FocusPreviousAsync(session.Token);
+        var changed = await manager.FocusPreviousAsync(CancellationToken.None);
 
         changed.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("second");
@@ -69,15 +55,8 @@ public sealed class FocusManagerTests
         var keys = new[] { "first", "second", "third" };
         var initial = CreateView(keys, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
-        await manager.FocusNextAsync(session.Token);
+        await PushInitialSnapshotAsync(manager, initial);
+        await manager.FocusNextAsync(CancellationToken.None);
 
         var targets = manager.GetFocusTargets();
 
@@ -87,7 +66,7 @@ public sealed class FocusManagerTests
     }
 
     [Fact]
-    public async Task BeginSession_SelectsElementWithInteractiveEventsWhenNoFocusableAttribute()
+    public async Task FirstRender_SelectsElementWithInteractiveEventsWhenNoFocusableAttribute()
     {
         var manager = new FocusManager();
 
@@ -105,15 +84,7 @@ public sealed class FocusManagerTests
             TestFrames.Of(new FakeRenderable("interactive")),
             Array.Empty<IAnimatedConsoleRenderable>());
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            view,
-            new VdomDiffService());
-
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
 
         manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("interactive");
@@ -148,15 +119,7 @@ public sealed class FocusManagerTests
             TestFrames.Of(new FakeRenderable("focus")),
             Array.Empty<IAnimatedConsoleRenderable>());
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            view,
-            new VdomDiffService());
-
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
 
         dispatcher.Events.ShouldBe(new[]
         {
@@ -166,7 +129,7 @@ public sealed class FocusManagerTests
 
         dispatcher.Events.Clear();
 
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
 
         dispatcher.Events.ShouldBe(new[]
         {
@@ -183,19 +146,12 @@ public sealed class FocusManagerTests
         var keys = new[] { "first", "second", "third" };
         var initial = CreateView(keys, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("first");
 
-        var changed = await manager.FocusNextAsync(session.Token);
+        var changed = await manager.FocusNextAsync(CancellationToken.None);
 
         changed.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("second");
@@ -237,19 +193,12 @@ public sealed class FocusManagerTests
             TestFrames.Of(new FakeRenderable("focus")),
             Array.Empty<IAnimatedConsoleRenderable>());
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            view,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
 
         manager.CurrentFocusKey.ShouldBe("first");
 
         // Move focus to the second element
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("second");
 
         dispatcher.Events.Clear();
@@ -304,14 +253,7 @@ public sealed class FocusManagerTests
         var keys = new[] { "first", "second" };
         var initial = CreateView(keys, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("first");
@@ -413,29 +355,21 @@ public sealed class FocusManagerTests
             TestFrames.Of(new FakeRenderable("focus-order")),
             Array.Empty<IAnimatedConsoleRenderable>());
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            view,
-            new VdomDiffService());
-
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
 
         // First focus should be on element with order 2
         manager.CurrentFocusKey.ShouldBe("second");
 
         // Next should be element with order 3
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("third");
 
         // Next should be element with order 4
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("fourth");
 
         // Next should wrap to element with order 2
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("second");
     }
 
@@ -481,33 +415,25 @@ public sealed class FocusManagerTests
             TestFrames.Of(new FakeRenderable("focus-order")),
             Array.Empty<IAnimatedConsoleRenderable>());
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            view,
-            new VdomDiffService());
-
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
 
         // First focus should be on element with order 2
         manager.CurrentFocusKey.ShouldBe("second");
 
         // Next should be element with order 3
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("third");
 
         // Next should be first element without order (DOM order)
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("first");
 
         // Next should be fourth element without order (DOM order)
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("fourth");
 
         // Next should wrap to element with order 2
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("second");
     }
 
@@ -526,12 +452,6 @@ public sealed class FocusManagerTests
             initialSnapshot.AnimatedRenderables);
 
         var manager = new FocusManager();
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initialView,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initialView, CancellationToken.None);
-        await session.InitializationTask;
 
         PushSnapshot(manager, initialSnapshot);
 
@@ -554,7 +474,7 @@ public sealed class FocusManagerTests
 
         await updateReceived.Task.WaitAsync(TimeSpan.FromSeconds(2), Xunit.TestContext.Current.CancellationToken);
 
-        var focusedByKey = await manager.FocusAsync("test", session.Token);
+        var focusedByKey = await manager.FocusAsync("test", CancellationToken.None);
 
         focusedByKey.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("test");
@@ -566,14 +486,7 @@ public sealed class FocusManagerTests
         var manager = new FocusManager();
         var initial = CreateView(new[] { "first" }, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         manager.CurrentFocusKey.ShouldBe("first");
 
@@ -582,7 +495,7 @@ public sealed class FocusManagerTests
         manager.CurrentFocusKey.ShouldBe("first");
 
         var updated = CreateView(new[] { "first", "later" }, focusedKey: null);
-        PushInitialSnapshot(manager, updated);
+        await PushInitialSnapshotAsync(manager, updated);
 
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
 
@@ -595,25 +508,18 @@ public sealed class FocusManagerTests
         var manager = new FocusManager();
         var initial = CreateView(new[] { "first" }, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         var focusedImmediately = await manager.FocusAsync("later", CancellationToken.None);
         focusedImmediately.ShouldBeFalse();
 
         var updated = CreateView(new[] { "first", "later" }, focusedKey: null);
-        PushInitialSnapshot(manager, updated);
+        await PushInitialSnapshotAsync(manager, updated);
 
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         manager.CurrentFocusKey.ShouldBe("later");
 
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("first");
     }
 
@@ -623,23 +529,16 @@ public sealed class FocusManagerTests
         var manager = new FocusManager();
         var initial = CreateView(new[] { "first" }, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
 
         // Snapshots rendered before the target exists must not drop the request.
-        PushInitialSnapshot(manager, CreateView(new[] { "first" }, focusedKey: null));
-        PushInitialSnapshot(manager, CreateView(new[] { "first" }, focusedKey: null));
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
         manager.CurrentFocusKey.ShouldBe("first");
 
-        PushInitialSnapshot(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
 
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         manager.CurrentFocusKey.ShouldBe("later");
@@ -651,55 +550,40 @@ public sealed class FocusManagerTests
         var manager = new FocusManager();
         var initial = CreateView(new[] { "first", "second" }, focusedKey: null);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(
-            new TestCanvas(),
-            initial,
-            new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
-
-        PushInitialSnapshot(manager, initial);
+        await PushInitialSnapshotAsync(manager, initial);
 
         (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
-        await manager.FocusNextAsync(session.Token);
+        await manager.FocusNextAsync(CancellationToken.None);
         manager.CurrentFocusKey.ShouldBe("second");
 
-        PushInitialSnapshot(manager, CreateView(new[] { "first", "second", "later" }, focusedKey: null));
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "second", "later" }, focusedKey: null));
 
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         manager.CurrentFocusKey.ShouldBe("second");
     }
 
     [Fact]
-    public async Task BeginSession_KeepsFocusRequestedWhileMounting()
+    public async Task FirstRender_GivesTheFocusToTheElementRequestedWhileMounting()
     {
+        // Components can ask for focus while mounting, before tracking hands the manager its first render.
         var manager = new FocusManager();
-        var view = CreateView(new[] { "first", "second" }, focusedKey: null);
-        PushInitialSnapshot(manager, view);
-        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
+        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeFalse();
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "second" }, focusedKey: null));
 
         manager.CurrentFocusKey.ShouldBe("second");
     }
 
     [Fact]
-    public async Task BeginSession_KeepsPendingFocusForTargetNotYetRendered()
+    public async Task FirstRender_KeepsPendingFocusForTargetNotYetRendered()
     {
         var manager = new FocusManager();
         (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
 
-        var initial = CreateView(new[] { "first" }, focusedKey: null);
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), initial, new VdomDiffService());
-        using var session = manager.BeginSession(context, initial, CancellationToken.None);
-        await session.InitializationTask;
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
         manager.CurrentFocusKey.ShouldBe("first");
 
-        PushInitialSnapshot(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
-
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
         manager.CurrentFocusKey.ShouldBe("later");
     }
 
@@ -711,10 +595,7 @@ public sealed class FocusManagerTests
         var view = CreateInputsView(firstIdBase: 1UL);
         dispatcher.RenderedRoot = view.VdomRoot;
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
         manager.CurrentFocusKey.ShouldBe("first");
 
         // "first" re-renders (new handler ids) before FocusManager sees that render.
@@ -734,16 +615,13 @@ public sealed class FocusManagerTests
         var view = CreateInputsView(firstIdBase: 1UL);
         dispatcher.RenderedRoot = view.VdomRoot;
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-
         // "first" takes focus, but its focus events wait for the busy dispatcher; meanwhile focus moves on,
         // like a page focusing its table after loading.
-        PushInitialSnapshot(manager, view);
+        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
         var focusSecond = manager.FocusAsync("second", CancellationToken.None);
         dispatcher.Gate.SetResult();
         (await focusSecond).ShouldBeTrue();
-        await session.InitializationTask;
+        await manager.WhenRenderFocusChangesDeliveredAsync();
 
         manager.CurrentFocusKey.ShouldBe("second");
         dispatcher.Events.ShouldNotContain(("focusin", 2UL));
@@ -759,10 +637,7 @@ public sealed class FocusManagerTests
         var view = CreateInputsView(firstIdBase: 1UL);
         dispatcher.RenderedRoot = view.VdomRoot;
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new TestCanvas(), view, new VdomDiffService());
-        using var session = manager.BeginSession(context, view, CancellationToken.None);
-        await session.InitializationTask;
-        PushInitialSnapshot(manager, view);
+        await PushInitialSnapshotAsync(manager, view);
         dispatcher.Events.Clear();
 
         // Both inputs are gone from the current render; FocusManager has not seen that render yet.
@@ -796,15 +671,11 @@ public sealed class FocusManagerTests
         return ConsoleViewResult.Create("focus", root, TestFrames.Of(new FakeRenderable("focus")), Array.Empty<IAnimatedConsoleRenderable>());
     }
 
-    private static void PushInitialSnapshot(FocusManager manager, ConsoleViewResult view)
+    // A render reaches the manager as the renderer would hand it over, and the focus events it causes are delivered.
+    private static async Task PushInitialSnapshotAsync(FocusManager manager, ConsoleViewResult view)
     {
-        if (view.VdomRoot is null)
-        {
-            return;
-        }
-
-        var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables);
-        ((IRenderTracker)manager).OnRender(snapshot);
+        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
+        await manager.WhenRenderFocusChangesDeliveredAsync();
     }
 
     private static void PushSnapshot(FocusManager manager, ConsoleRenderer.RenderSnapshot snapshot)

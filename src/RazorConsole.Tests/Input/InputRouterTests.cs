@@ -214,8 +214,6 @@ public sealed class InputRouterTests
         private readonly List<string> _pressed = [];
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly VNode _root;
-        private ConsoleLiveDisplayContext? _context;
-        private FocusManager.FocusSession? _session;
 
         private KeyRecorder()
         {
@@ -252,11 +250,9 @@ public sealed class InputRouterTests
         {
             var recorder = new KeyRecorder();
             var view = ConsoleViewResult.Create("<div></div>", recorder._root, TestFrames.Of(new Text("")), Array.Empty<IAnimatedConsoleRenderable>());
-            recorder._context = ConsoleLiveDisplayContext.CreateForTesting(Substitute.For<ConsoleLiveDisplayContext.ILiveDisplayCanvas>(), view, new VdomDiffService());
-            recorder._session = recorder.FocusManager.BeginSession(recorder._context, view, CancellationToken.None);
             ((IRenderTracker)recorder.FocusManager).OnRender(
                 new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-            await recorder._session.InitializationTask;
+            await recorder.FocusManager.WhenRenderFocusChangesDeliveredAsync();
             recorder.FocusManager.CurrentFocusKey.ShouldBe("target");
             return recorder;
         }
@@ -290,11 +286,7 @@ public sealed class InputRouterTests
         }
 
         public ValueTask DisposeAsync()
-        {
-            _session?.Dispose();
-            _context?.Dispose();
-            return ValueTask.CompletedTask;
-        }
+            => ValueTask.CompletedTask;
     }
 
     private sealed class QueuedConsole(string keys) : IConsoleInput

@@ -298,11 +298,11 @@ Fired when an element loses focus:
 }
 ```
 
-## Focus Sessions
+## How the Focus Follows Renders
 
-Focus management operates within a session that tracks the current render context. Sessions are automatically managed by RazorConsole when your application starts. The `FocusManager`:
+RazorConsole connects the `FocusManager` to the renderer when your application starts. From then on the `FocusManager`:
 
-- Automatically selects the first focusable element when a session begins
+- Gives the focus to the first focusable element of the first render, unless a `FocusAsync` call asked for another element while the app was mounting
 - Keeps the focus on an element for as long as renders keep that element, even when it moves, as a browser keeps `document.activeElement`
 - Moves the focus to the first focusable element of the render that removes the focused element
 - Clears focus when all focusable elements are removed

@@ -56,7 +56,6 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     private RazorConsole.Core.Layout.ScrollStateRegistry? _scrollRegistry;
     private IDisposable? _focusSubscription;
     private ConsoleLiveDisplayContext? _liveContext;
-    private FocusManager.FocusSession? _focusSession;
     private Exception? _observerError;
     private long _capturedSequence = long.MinValue;
     private volatile bool _disposed;
@@ -529,9 +528,7 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         {
         }
 
-        // Stop tracking first: a render after the session ended would bring focus targets back.
         _focusSubscription?.Dispose();
-        _focusSession?.Dispose();
         _focusManager.FocusChanged -= OnFocusChanged;
         _snapshotSubscription?.Dispose();
         if (_liveContext is not null)
@@ -566,11 +563,9 @@ public sealed class HeadlessTerminal : IAsyncDisposable
             _terminalMonitor,
             view);
         _liveContext.Present(renderSnapshot);
-        _focusSession = _focusManager.BeginSession(_liveContext, view, _shutdown.Token);
-
-        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
         _focusSubscription = await _renderer.TrackAsync(_focusManager).ConfigureAwait(false);
-        await _focusSession.InitializationTask.ConfigureAwait(false);
+        await _focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
         _inputLoop = _input.RunAsync(input: null, _shutdown.Token);
         await PresentLatestAsync(cancellationToken).ConfigureAwait(false);
 

@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RazorConsole.Core;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
@@ -39,7 +38,6 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
     private readonly TerminalInputDecoder _decoder = new();
     private TerminalMonitor? _terminalMonitor;
     private ConsoleLiveDisplayContext? _liveContext;
-    private FocusManager.FocusSession? _focusSession;
     private IDisposable? _focusSubscription;
     private bool _disposed;
     private readonly SemaphoreSlim _inputGate = new(1, 1);
@@ -88,9 +86,8 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         var focusManager = _serviceProvider.GetRequiredService<FocusManager>();
         var options = _serviceProvider.GetRequiredService<IOptions<ConsoleAppOptions>>().Value;
 
-        var snapshot = await _consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, default).ConfigureAwait(false);
+        await _consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, default).ConfigureAwait(false);
 
-        var initialView = ConsoleViewResult.FromSnapshot(snapshot);
         var terminalMonitor = _serviceProvider.GetRequiredService<TerminalMonitor>();
         _terminalMonitor = terminalMonitor;
         // Every presented frame is written to the component's xterm.js terminal as ANSI.
@@ -112,13 +109,9 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         var consoleLiveDisplayContext = new ConsoleLiveDisplayContext(_canvas, _consoleRenderer, terminalMonitor);
         _liveContext = consoleLiveDisplayContext;
 
-        // Pass the actual initialView to FocusManager so it knows about the initial focusable elements.
-        var focusSession = focusManager.BeginSession(consoleLiveDisplayContext, initialView, CancellationToken.None);
-        _focusSession = focusSession;
-
-        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
         _focusSubscription = await _consoleRenderer.TrackAsync(focusManager).ConfigureAwait(false);
-        await focusSession.InitializationTask.ConfigureAwait(false);
+        await focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
         _inputLoop = _input.RunAsync(input: null, _shutdown.Token);
     }
 
@@ -198,9 +191,7 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         {
             await _shutdown.CancelAsync().ConfigureAwait(false);
             await _inputLoop.ConfigureAwait(false);
-            // Stop tracking first: a render after the session ended would bring focus targets back.
             _focusSubscription?.Dispose();
-            _focusSession?.Dispose();
             // Async: on the single-threaded browser runtime, a blocking dispose would wait on the frame loop forever.
             if (_liveContext is not null)
             {

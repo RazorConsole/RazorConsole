@@ -2,7 +2,6 @@
 
 using System.ComponentModel;
 using Microsoft.AspNetCore.Components.Web;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 
@@ -20,8 +19,10 @@ namespace RazorConsole.Core.Focus;
 /// </para>
 /// <para>
 /// The manager tracks the renderer (<see cref="IRenderTracker"/>): it gets each render on the renderer's dispatcher,
-/// in the work item that records it, so it always has the render that events are dispatched to. When a render removes
-/// the focused element, the focus moves to the first focusable element of that render.
+/// in the work item that records it, so it always has the render that events are dispatched to. Tracking starts with
+/// the current render, whose first focusable element takes the focus unless a <see cref="FocusAsync"/> asked for
+/// another one first. When a render removes the focused element, the focus moves to the first focusable element of that
+/// render.
 /// </para>
 /// </remarks>
 public sealed class FocusManager : IRenderTracker
@@ -38,9 +39,6 @@ public sealed class FocusManager : IRenderTracker
 
     // A FocusAsync key whose element has not rendered yet: it gets the focus when a render has it, unless the focus is moved first.
     private string? _pendingFocusKey;
-
-    private ConsoleLiveDisplayContext? _context;
-    private CancellationTokenSource? _sessionCts;
 
     // Focus changes caused by a render, delivered in order once the render batch they come from is over.
     private Task _renderFocusChanges = Task.CompletedTask;
@@ -127,44 +125,6 @@ public sealed class FocusManager : IRenderTracker
             snapshot = _focused;
             return snapshot is not null;
         }
-    }
-
-    /// <summary>
-    /// Begins a new focus session on the provided live display context.
-    /// </summary>
-    /// <param name="context">Live display context associated with the current console render.</param>
-    /// <param name="initialView">The initial view rendered to the console.</param>
-    /// <param name="shutdownToken">Token that signals when the session should be cancelled.</param>
-    /// <returns>A disposable scope that ends the session when disposed.</returns>
-    internal FocusSession BeginSession(ConsoleLiveDisplayContext context, ConsoleViewResult initialView, CancellationToken shutdownToken)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(initialView);
-
-        var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
-        FocusTarget? initialFocus;
-
-        lock (_sync)
-        {
-            // Components can focus an element, or ask for one not rendered yet, while mounting, before the session
-            // starts; keep both.
-            var pendingKey = _pendingFocusKey;
-            var focused = _focused;
-
-            ResetState_NoLock();
-            _context = context;
-            _sessionCts = linkedCts;
-            _pendingFocusKey = pendingKey;
-            _focused = focused;
-
-            initialFocus = ApplyRender_NoLock(initialView.VdomRoot);
-        }
-
-        var initializationTask = initialFocus is not null
-            ? TriggerFocusChangedAsync(null, initialFocus, linkedCts.Token)
-            : Task.CompletedTask;
-
-        return new FocusSession(this, context, linkedCts, initializationTask);
     }
 
     /// <summary>
@@ -256,17 +216,6 @@ public sealed class FocusManager : IRenderTracker
         return true;
     }
 
-    internal void EndSession(ConsoleLiveDisplayContext context)
-    {
-        lock (_sync)
-        {
-            if (ReferenceEquals(_context, context))
-            {
-                ResetState_NoLock();
-            }
-        }
-    }
-
     /// <summary>
     /// Takes a render. The renderer calls this on its dispatcher, inside the render batch, so the focus always belongs
     /// to the render that events go to; the focus events a change causes are delivered after the batch.
@@ -279,14 +228,15 @@ public sealed class FocusManager : IRenderTracker
             var focused = ApplyRender_NoLock(value.Root);
             if (focused is not null)
             {
-                QueueRenderFocusChange_NoLock(previous, focused, _sessionCts?.Token ?? CancellationToken.None);
+                QueueRenderFocusChange_NoLock(previous, focused);
             }
         }
     }
 
     /// <summary>
     /// Completes once the focus changes that renders so far caused have been delivered (<see cref="FocusChanged"/>
-    /// raised and the focus events dispatched).
+    /// raised and the focus events dispatched). Hosts wait for it after tracking starts, so input begins with the
+    /// first element's focus events already run.
     /// </summary>
     internal Task WhenRenderFocusChangesDeliveredAsync()
     {
@@ -329,37 +279,27 @@ public sealed class FocusManager : IRenderTracker
     private FocusTarget? FindByKey_NoLock(string key)
         => Targets_NoLock().Find(t => string.Equals(t.Key, key, StringComparison.Ordinal));
 
-    private void ResetState_NoLock()
-    {
-        _context = null;
-        _sessionCts = null;
-        _root = null;
-        _targets = null;
-        _focused = null;
-        _pendingFocusKey = null;
-    }
-
     // Raising FocusChanged or dispatching focus events inside the render batch would run handlers in the middle of it
     // (a nested batch), so they run on the thread pool after it, one change after the other in render order.
-    private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
+    private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target)
     {
         _renderFocusChanges = _renderFocusChanges.ContinueWith(
-            _ => DeliverRenderFocusChangeAsync(previousTarget, target, token),
+            _ => DeliverRenderFocusChangeAsync(previousTarget, target),
             CancellationToken.None,
             TaskContinuationOptions.DenyChildAttach,
             TaskScheduler.Default).Unwrap();
     }
 
-    private async Task DeliverRenderFocusChangeAsync(FocusTarget? previousTarget, FocusTarget target, CancellationToken token)
+    private async Task DeliverRenderFocusChangeAsync(FocusTarget? previousTarget, FocusTarget target)
     {
         try
         {
-            await TriggerFocusChangedAsync(previousTarget, target, token).ConfigureAwait(false);
+            await TriggerFocusChangedAsync(previousTarget, target, CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {
-            // Nobody awaits a change a render caused: a session that ended, a renderer that is gone or a failing
-            // FocusChanged handler must not stop the changes after it.
+            // Nobody awaits a change a render caused: a renderer that is gone or a failing FocusChanged handler must not
+            // stop the changes after it.
         }
     }
 
@@ -570,58 +510,6 @@ public sealed class FocusManager : IRenderTracker
         public IReadOnlyCollection<VNodeEvent> Events => _vnode.Events;
     }
 
-    /// <summary>
-    /// Disposable scope representing an active focus session.
-    /// </summary>
-    internal sealed class FocusSession : IDisposable
-    {
-        private readonly FocusManager _manager;
-        private readonly ConsoleLiveDisplayContext _context;
-        private readonly CancellationTokenSource _cts;
-        private bool _disposed;
-
-        internal FocusSession(FocusManager manager, ConsoleLiveDisplayContext context, CancellationTokenSource cts, Task initializationTask)
-        {
-            _manager = manager;
-            _context = context;
-            _cts = cts;
-            InitializationTask = initializationTask ?? Task.CompletedTask;
-        }
-
-        /// <summary>
-        /// Gets a token that is cancelled when the session ends.
-        /// </summary>
-        public CancellationToken Token => _cts.Token;
-
-        /// <summary>
-        /// Gets a task that completes once the initial focus state has been propagated.
-        /// </summary>
-        public Task InitializationTask { get; }
-
-        /// <inheritdoc />
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            try
-            {
-                _cts.Cancel();
-            }
-            catch
-            {
-                // Ignore cancellation exceptions during teardown.
-            }
-            finally
-            {
-                _cts.Dispose();
-                _manager.EndSession(_context);
-            }
-        }
-    }
 }
 
 /// <summary>

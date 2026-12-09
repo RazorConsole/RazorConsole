@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
@@ -137,7 +136,7 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
     {
         // The app is laid out for the terminal's size, and again after each resize when resizing is enabled.
         terminalMonitor.Follow(terminal, options.EnableTerminalResizing);
-        var initialView = await RenderComponentInternalAsync(token).ConfigureAwait(false);
+        await MountComponentAsync(token).ConfigureAwait(false);
 
         if (options.AutoClearConsole)
         {
@@ -154,17 +153,15 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
             consoleRenderer,
             terminalMonitor,
             null);
-        using var focusSession = focusManager.BeginSession(liveContext, initialView, token);
-
-        // From here on the focus targets follow every render, starting with the latest one, which can be newer than the initial view.
+        // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
         using var focusTracking = await consoleRenderer.TrackAsync(focusManager).ConfigureAwait(false);
-        await focusSession.InitializationTask.ConfigureAwait(false);
+        await focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
         var inputTask = inputRouter.RunAsync(terminal.Input, token);
 
         await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
     }
 
-    private async Task<ConsoleViewResult> RenderComponentInternalAsync(CancellationToken cancellationToken)
+    private async Task MountComponentAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -172,11 +169,9 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             var parameterView = CreateParameterView();
-            var snapshot = await consoleRenderer.MountComponentAsync<TComponent>(parameterView, cancellationToken).ConfigureAwait(false);
+            await consoleRenderer.MountComponentAsync<TComponent>(parameterView, cancellationToken).ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
-
-            return ConsoleViewResult.FromSnapshot(snapshot);
         }
         finally
         {
