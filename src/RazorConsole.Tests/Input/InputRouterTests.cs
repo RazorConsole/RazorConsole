@@ -210,6 +210,12 @@ public sealed class InputRouterTests
     /// <summary>One focused element with a keydown handler; records the keys dispatched to it, in order.</summary>
     private sealed class KeyRecorder : IRenderEventDispatcher, IAsyncDisposable
     {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
         private const ulong KeyDownHandler = 1;
         private readonly List<string> _pressed = [];
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);

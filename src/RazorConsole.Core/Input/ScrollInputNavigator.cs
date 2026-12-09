@@ -150,9 +150,8 @@ internal sealed class ScrollInputNavigator
             return;
         }
 
-        // The focus moves on the input loop, a thread pool thread: waiting there for a busy dispatcher can starve the
-        // pool that the dispatcher itself runs on. Queue the scroll on the dispatcher instead. A render or snapshot
-        // requested after this focus change is queued behind it, so it already shows the scrolled position.
+        // FocusChanged runs on the dispatcher, so the scroll runs right here, before the focus events of this change.
+        // A render or snapshot requested after this focus change already shows the scrolled position.
         _ = ScrollIntoViewOnDispatcherAsync(target.VNodeId);
     }
 

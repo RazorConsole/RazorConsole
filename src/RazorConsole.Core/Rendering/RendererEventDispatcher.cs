@@ -32,6 +32,21 @@ internal sealed class RendererEventDispatcher : IRenderEventDispatcher
             : _renderer.DispatchEventAsync(resolveHandlerId, eventArgs);
     }
 
+    public Task InvokeAsync(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        return _renderer.Dispatcher.CheckAccess()
+            ? InvokeAfterCurrentWorkAsync(action)
+            : _renderer.Dispatcher.InvokeAsync(action);
+    }
+
+    private async Task InvokeAfterCurrentWorkAsync(Action action)
+    {
+        await Task.Yield();
+        await _renderer.Dispatcher.InvokeAsync(action).ConfigureAwait(false);
+    }
+
     private async Task<bool> DispatchAfterCurrentWorkAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
     {
         await Task.Yield();

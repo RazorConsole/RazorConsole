@@ -754,6 +754,12 @@ public class KeyboardEventManagerTests
 
     private sealed class TestKeyboardEventDispatcher : IRenderEventDispatcher
     {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
         private readonly List<DispatchedEvent> _events = new();
 
         public IReadOnlyList<DispatchedEvent> Events => _events;

@@ -128,7 +128,7 @@
             return;
         }
 
-        _ = InvokeAsync(StateHasChanged);
+        StateHasChanged();
     }
 
     private string? ResolveTargetVNodeId()

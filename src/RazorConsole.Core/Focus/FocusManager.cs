@@ -46,6 +46,12 @@ public sealed class FocusManager : IRenderTracker
     /// <summary>
     /// Raised when the focused element changes.
     /// </summary>
+    /// <remarks>
+    /// In an app, handlers run on the renderer's dispatcher, where component code runs, never inside a render batch:
+    /// a component can update its state and call <c>StateHasChanged</c> directly. Changes are reported in the order
+    /// they happen, before the <c>focusout</c>, <c>focusin</c> and <c>focus</c> events they cause. A change that the
+    /// focus has moved past by the time it would be reported is skipped, so the last one raised names the focused element.
+    /// </remarks>
     public event EventHandler<FocusChangedEventArgs>? FocusChanged;
 
     public FocusManager()
@@ -280,7 +286,8 @@ public sealed class FocusManager : IRenderTracker
         => Targets_NoLock().Find(t => string.Equals(t.Key, key, StringComparison.Ordinal));
 
     // Raising FocusChanged or dispatching focus events inside the render batch would run handlers in the middle of it
-    // (a nested batch), so they run on the thread pool after it, one change after the other in render order.
+    // (a nested batch), so they are delivered after it, one change after the other in render order; both still run on
+    // the dispatcher.
     private void QueueRenderFocusChange_NoLock(FocusTarget? previousTarget, FocusTarget target)
     {
         _renderFocusChanges = _renderFocusChanges.ContinueWith(
@@ -310,12 +317,20 @@ public sealed class FocusManager : IRenderTracker
             return;
         }
 
-        FocusChanged?.Invoke(this, new FocusChangedEventArgs(target.Key));
-
         if (_eventDispatcher is not { } dispatcher)
         {
+            // No renderer to run component code on: report the change where it happened.
+            FocusChanged?.Invoke(this, new FocusChangedEventArgs(target.Key));
             return;
         }
+
+        await dispatcher.InvokeAsync(() =>
+        {
+            if (IsFocusedNode(target))
+            {
+                FocusChanged?.Invoke(this, new FocusChangedEventArgs(target.Key));
+            }
+        }).ConfigureAwait(false);
 
         token.ThrowIfCancellationRequested();
 

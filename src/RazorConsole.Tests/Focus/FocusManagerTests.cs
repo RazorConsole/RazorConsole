@@ -789,6 +789,12 @@ public sealed class FocusManagerTests
 
     private sealed class TestFocusEventDispatcher : IRenderEventDispatcher
     {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
         public List<(string EventType, ulong HandlerId)> Events { get; } = new();
 
         /// <summary>The root of the renderer's current render: handler ids are resolved from it, as the renderer does.</summary>

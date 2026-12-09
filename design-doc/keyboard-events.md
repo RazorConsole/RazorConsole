@@ -215,6 +215,6 @@ The remaining details help contributors reason about the underlying mechanics. S
 - `Backspace` updates the buffer in place before events are dispatched.
 
 ### Related components
-- `FocusManager` tracks focusable targets and raises `FocusChanged` notifications consumed by the keyboard manager.
+- `FocusManager` tracks focusable targets and raises `FocusChanged` notifications consumed by the keyboard manager. It raises them on the renderer's dispatcher (through `IRenderEventDispatcher.InvokeAsync`, which never runs inside a render batch), whichever thread moved the focus, before the focus events of that change; a change the focus has moved past by then is skipped.
 - `RendererEventDispatcher` bridges handler invocations to `ConsoleRenderer.DispatchEventAsync`.
 - `ConsoleLiveDisplayContext` ensures focus changes trigger re-renders so UI reflects the current target.
