@@ -11,45 +11,34 @@ namespace RazorConsole.Core.Rendering;
 /// Events still reach the dispatcher one at a time, in arrival order. The handler id is resolved there, from the
 /// current render, so an event never reaches a handler a newer render replaced.
 /// </summary>
-internal sealed class RendererEventDispatcher : IRenderEventDispatcher
+internal sealed class RendererEventDispatcher(ConsoleRenderer renderer) : IRenderEventDispatcher
 {
-    private readonly ConsoleRenderer _renderer;
-
-    public RendererEventDispatcher(ConsoleRenderer renderer)
-    {
-        _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-    }
-
     public Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(resolveHandlerId);
         ArgumentNullException.ThrowIfNull(eventArgs);
         cancellationToken.ThrowIfCancellationRequested();
-
-        // On the dispatcher (e.g. FocusAsync from OnAfterRenderAsync) a render batch may be in progress, and Blazor would apply its diffs again in a nested batch.
-        return _renderer.Dispatcher.CheckAccess()
-            ? DispatchAfterCurrentWorkAsync(resolveHandlerId, eventArgs)
-            : _renderer.DispatchEventAsync(resolveHandlerId, eventArgs);
+        return AfterCurrentWork(() => renderer.DispatchEventAsync(resolveHandlerId, eventArgs));
     }
 
     public Task InvokeAsync(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-
-        return _renderer.Dispatcher.CheckAccess()
-            ? InvokeAfterCurrentWorkAsync(action)
-            : _renderer.Dispatcher.InvokeAsync(action);
+        return AfterCurrentWork(() => renderer.Dispatcher.InvokeAsync(() =>
+        {
+            action();
+            return true;
+        }));
     }
 
-    private async Task InvokeAfterCurrentWorkAsync(Action action)
-    {
-        await Task.Yield();
-        await _renderer.Dispatcher.InvokeAsync(action).ConfigureAwait(false);
-    }
+    // On the dispatcher (e.g. FocusAsync from OnAfterRenderAsync) a render batch may be in progress, and Blazor would
+    // apply its diffs again in a nested batch: the work starts after the current work item.
+    private Task<bool> AfterCurrentWork(Func<Task<bool>> start)
+        => renderer.Dispatcher.CheckAccess() ? YieldThenAsync(start) : start();
 
-    private async Task<bool> DispatchAfterCurrentWorkAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
+    private static async Task<bool> YieldThenAsync(Func<Task<bool>> start)
     {
         await Task.Yield();
-        return await _renderer.DispatchEventAsync(resolveHandlerId, eventArgs).ConfigureAwait(false);
+        return await start().ConfigureAwait(false);
     }
 }

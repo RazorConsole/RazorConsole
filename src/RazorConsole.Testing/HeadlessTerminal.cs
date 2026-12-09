@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RazorConsole.Core;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
@@ -554,14 +553,12 @@ public sealed class HeadlessTerminal : IAsyncDisposable
 
         // Frames are recorded by the backend as the presenter presents them, so this terminal sees exactly the frames
         // an ANSI terminal would be sent, painted once.
-        var view = ConsoleViewResult.FromSnapshot(renderSnapshot);
         _liveContext = new ConsoleLiveDisplayContext(
             new FramePresenter(
                 _backend,
                 _services.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>()),
             _renderer,
-            _terminalMonitor,
-            view);
+            _terminalMonitor);
         _liveContext.Present(renderSnapshot);
         // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
         _focusSubscription = await _renderer.TrackAsync(_focusManager).ConfigureAwait(false);

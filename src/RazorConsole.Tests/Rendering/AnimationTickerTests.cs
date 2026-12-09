@@ -1,6 +1,5 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
@@ -83,7 +82,8 @@ public sealed class AnimationTickerTests
             .ToArray();
         var view = CreateView("spinners", animations);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), view, new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), new VdomDiffService());
+        context.UpdateView(view);
 
         context.AnimationInterval.ShouldBe(TimeSpan.FromSeconds(10));
 
@@ -95,18 +95,19 @@ public sealed class AnimationTickerTests
     public void LiveDisplayContext_UpdateSourceStopsAnimations()
     {
         var view = CreateView("spinner", [new FakeAnimation(TimeSpan.FromSeconds(10))]);
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), view, new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), new VdomDiffService());
+        context.UpdateView(view);
 
         context.UpdateSource(TestFrames.Of(new Text("custom")));
 
         context.AnimationInterval.ShouldBeNull();
     }
 
-    private static ConsoleViewResult CreateView(string text, IReadOnlyCollection<IAnimatedConsoleRenderable> animations)
+    private static ConsoleRenderer.RenderSnapshot CreateView(string text, IReadOnlyCollection<IAnimatedConsoleRenderable> animations)
     {
         var root = VNode.CreateElement("div");
         root.AddChild(VNode.CreateText(text));
-        return ConsoleViewResult.Create(text, root, TestFrames.Of(new Text(text)), animations);
+        return new ConsoleRenderer.RenderSnapshot(root, TestFrames.Of(new Text(text)), animations);
     }
 
     private sealed class FakeAnimation(TimeSpan interval) : IAnimatedConsoleRenderable

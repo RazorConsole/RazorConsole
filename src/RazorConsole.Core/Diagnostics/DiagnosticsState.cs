@@ -62,12 +62,11 @@ internal sealed class DiagnosticsState
         IReadOnlyCollection<VNodeLayoutInfo>? layouts,
         IReadOnlyDictionary<string, string?>? layoutParents,
         FrameSource? source = null,
-        long renderSequence = 0,
         int viewportWidth = 0,
         int viewportHeight = 0)
     {
         var frame = new DiagnosticsFrame(
-            Interlocked.Increment(ref _frameSequence), root, layouts, layoutParents, renderSequence, source, viewportWidth, viewportHeight)
+            Interlocked.Increment(ref _frameSequence), root, layouts, layoutParents, source, viewportWidth, viewportHeight)
         {
             PresentedCanvas = PresentedCanvasFor,
         };
@@ -112,10 +111,6 @@ internal sealed class DiagnosticsState
 /// <see cref="Source"/>, which lays its tree out on first use if the display has not painted it.
 /// </param>
 /// <param name="LayoutParents">Layout parent per node ID, when the pipeline provides it; from <see cref="Source"/> when not given.</param>
-/// <param name="RenderSequence">
-/// The render snapshot sequence observers must have processed to match this frame, or 0 when there is nothing to wait for.
-/// Observers get snapshots asynchronously, so a frame can be published before the focus manager has seen it.
-/// </param>
 /// <param name="Source">What the display paints for this frame, or <see langword="null"/> when nothing is mounted.</param>
 /// <param name="ViewportWidth">The terminal width when the frame was published, to tell whether a resize made it stale.</param>
 /// <param name="ViewportHeight">The terminal height when the frame was published.</param>
@@ -124,7 +119,6 @@ internal sealed record DiagnosticsFrame(
     VNode? Root,
     IReadOnlyCollection<VNodeLayoutInfo>? Layouts,
     IReadOnlyDictionary<string, string?>? LayoutParents,
-    long RenderSequence = 0,
     FrameSource? Source = null,
     int ViewportWidth = 0,
     int ViewportHeight = 0)

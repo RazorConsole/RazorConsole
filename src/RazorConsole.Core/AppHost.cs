@@ -106,8 +106,6 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
     ILoggerFactory loggerFactory,
     IEnumerable<ITerminalFrameObserver>? frameObservers = null) : BackgroundService where TComponent : IComponent
 {
-    private readonly SemaphoreSlim _renderSemaphore = new(1, 1);
-
     /// <summary>
     /// Ensures exceptions that occur during component execution are surfaced when the host stops.
     /// </summary>
@@ -136,7 +134,8 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
     {
         // The app is laid out for the terminal's size, and again after each resize when resizing is enabled.
         terminalMonitor.Follow(terminal, options.EnableTerminalResizing);
-        await MountComponentAsync(token).ConfigureAwait(false);
+        await consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
 
         if (options.AutoClearConsole)
         {
@@ -151,8 +150,7 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 loggerFactory.CreateLogger<FramePresenter>(),
                 frameObservers),
             consoleRenderer,
-            terminalMonitor,
-            null);
+            terminalMonitor);
         // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
         using var focusTracking = await consoleRenderer.TrackAsync(focusManager).ConfigureAwait(false);
         await focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
@@ -160,24 +158,4 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
         await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
     }
-
-    private async Task MountComponentAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await _renderSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var parameterView = CreateParameterView();
-            await consoleRenderer.MountComponentAsync<TComponent>(parameterView, cancellationToken).ConfigureAwait(false);
-
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-        finally
-        {
-            _renderSemaphore.Release();
-        }
-    }
-
-    private static ParameterView CreateParameterView() => ParameterView.Empty;
 }

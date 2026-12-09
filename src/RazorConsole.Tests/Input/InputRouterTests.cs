@@ -2,11 +2,9 @@
 
 using Microsoft.AspNetCore.Components.Web;
 using RazorConsole.Core;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
 using Spectre.Console;
 
@@ -255,9 +253,8 @@ public sealed class InputRouterTests
         public static async Task<KeyRecorder> CreateAsync()
         {
             var recorder = new KeyRecorder();
-            var view = ConsoleViewResult.Create("<div></div>", recorder._root, TestFrames.Of(new Text("")), Array.Empty<IAnimatedConsoleRenderable>());
             ((IRenderTracker)recorder.FocusManager).OnRender(
-                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
+                new ConsoleRenderer.RenderSnapshot(recorder._root, TestFrames.Of(new Text("")), []));
             await recorder.FocusManager.WhenRenderFocusChangesDeliveredAsync();
             recorder.FocusManager.CurrentFocusKey.ShouldBe("target");
             return recorder;

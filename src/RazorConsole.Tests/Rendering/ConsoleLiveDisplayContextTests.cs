@@ -1,6 +1,5 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
@@ -15,11 +14,11 @@ public sealed class ConsoleLiveDisplayContextTests
     {
         var canvas = new RecordingCanvas();
         var later = Snapshot("later", 5);
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(canvas, null, new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(canvas, new VdomDiffService());
 
         context.Present(later);
         context.Present(Snapshot("earlier", 3));
-        context.UpdateView(ConsoleViewResult.FromSnapshot(Snapshot("also earlier", 4)));
+        context.UpdateView(Snapshot("also earlier", 4));
 
         canvas.Targets.ShouldBe([later.Source]);
     }
@@ -30,10 +29,10 @@ public sealed class ConsoleLiveDisplayContextTests
         var canvas = new RecordingCanvas();
         var first = Snapshot("same", 1);
         var second = Snapshot("same", 2);
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(canvas, null, new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(canvas, new VdomDiffService());
 
-        context.UpdateView(ConsoleViewResult.FromSnapshot(first)).ShouldBeTrue();
-        context.UpdateView(ConsoleViewResult.FromSnapshot(second)).ShouldBeFalse();
+        context.UpdateView(first).ShouldBeTrue();
+        context.UpdateView(second).ShouldBeFalse();
         context.Present(second);
 
         canvas.Targets.ShouldBe([first.Source, second.Source]);

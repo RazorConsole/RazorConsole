@@ -2,6 +2,7 @@
 
 #nullable enable
 #pragma warning disable BL0006 // RenderTree types are "internal-ish"; acceptable for console renderer.
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -43,8 +44,7 @@ internal sealed class ConsoleRenderer(
     private readonly Lock _observersSync = new();
     private readonly List<IObserver<RenderSnapshot>> _observers = [];
     private readonly Lock _observerNotificationSync = new();
-    private readonly Lock _trackersSync = new();
-    private IRenderTracker[] _trackers = [];
+    private ImmutableArray<IRenderTracker> _trackers = [];
 
     private TaskCompletionSource<RenderSnapshot>? _pendingRender;
     private RenderSnapshot? _pendingObserverSnapshot;
@@ -551,19 +551,15 @@ internal sealed class ConsoleRenderer(
 
         return Dispatcher.InvokeAsync<IDisposable>(() =>
         {
-            lock (_trackersSync)
-            {
-                _trackers = [.. _trackers, tracker];
-            }
-
+            ImmutableInterlocked.Update(ref _trackers, trackers => trackers.Add(tracker));
             NotifyTracker(tracker, _lastSnapshot);
-            return new Tracking(this, tracker);
+            return new Tracking(() => ImmutableInterlocked.Update(ref _trackers, trackers => trackers.Remove(tracker)));
         });
     }
 
     private void NotifyTrackers(RenderSnapshot snapshot)
     {
-        foreach (var tracker in Volatile.Read(ref _trackers))
+        foreach (var tracker in _trackers)
         {
             NotifyTracker(tracker, snapshot);
         }
@@ -578,18 +574,6 @@ internal sealed class ConsoleRenderer(
         catch (Exception ex)
         {
             _logger.LogErrorNotifyingObserverOfSnapshot(ex);
-        }
-    }
-
-    private void Untrack(IRenderTracker tracker)
-    {
-        lock (_trackersSync)
-        {
-            var index = Array.IndexOf(_trackers, tracker);
-            if (index >= 0)
-            {
-                _trackers = [.. _trackers[..index], .. _trackers[(index + 1)..]];
-            }
         }
     }
 
@@ -1037,10 +1021,7 @@ internal sealed class ConsoleRenderer(
                 _logger.LogErrorCompletingObserversDuringDispose(ex);
             }
 
-            lock (_trackersSync)
-            {
-                _trackers = [];
-            }
+            _trackers = [];
 
             _componentRoots.Clear();
             _cursor.Clear();
@@ -1072,17 +1053,11 @@ internal sealed class ConsoleRenderer(
         }
     }
 
-    private sealed class Tracking(ConsoleRenderer owner, IRenderTracker tracker) : IDisposable
+    private sealed class Tracking(Action untrack) : IDisposable
     {
-        private IRenderTracker? _tracker = tracker;
+        private Action? _untrack = untrack;
 
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _tracker, null) is { } tracker)
-            {
-                owner.Untrack(tracker);
-            }
-        }
+        public void Dispose() => Interlocked.Exchange(ref _untrack, null)?.Invoke();
     }
 
     private sealed class NoopDisposable : IDisposable

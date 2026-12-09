@@ -2,7 +2,6 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Rendering;
@@ -20,7 +19,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
     private int _scrollRepaintPending;
     private readonly Lock _repaintSync = new();
     private Task _repaints = Task.CompletedTask;
-    private ConsoleViewResult? _currentView;
+    private ConsoleRenderer.RenderSnapshot? _current;
     private readonly IDisposable? _snapshotSubscription;
     private readonly AnimationTicker _animationTicker;
     private readonly TerminalMonitor _terminalMonitor;
@@ -29,7 +28,6 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         ILiveDisplayCanvas canvas,
         ConsoleRenderer renderer,
         TerminalMonitor terminalMonitor,
-        ConsoleViewResult? initialView = null,
         VdomDiffService? diffService = null)
     {
         _canvas = canvas ?? throw new ArgumentNullException(nameof(canvas));
@@ -42,33 +40,24 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
             scrollRegistry.RepaintRequested += HandleScrollRepaintRequested;
         }
 
-        if (initialView is not null)
-        {
-            _currentView = initialView;
-        }
-
         _canvas.Refreshed += OnFrameRefreshed;
         _snapshotSubscription = renderer.Subscribe(this);
         _diffService = diffService ?? new VdomDiffService();
-
-        if (initialView is not null)
-        {
-            UpdateAnimations(initialView);
-        }
     }
 
     /// <summary>
-    /// Updates the live display with a new view when the HTML differs from the last rendered HTML.
+    /// Updates the live display with a render when its tree differs from the current one.
     /// </summary>
-    /// <param name="view">The view to display.</param>
+    /// <param name="view">The render to display.</param>
     /// <returns><see langword="true"/> when the view was updated; otherwise <see langword="false"/>.</returns>
-    public bool UpdateView(ConsoleViewResult view)
+    public bool UpdateView(ConsoleRenderer.RenderSnapshot view)
     {
-        if (view is null || view.Source is null)
-        {
-            throw new ArgumentNullException(nameof(view));
-        }
+        ArgumentNullException.ThrowIfNull(view.Source, nameof(view));
+        return Show(view, always: false);
+    }
 
+    private bool Show(ConsoleRenderer.RenderSnapshot view, bool always)
+    {
         lock (_sync)
         {
             if (IsOlderThanCurrent_NoLock(view))
@@ -76,20 +65,17 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
                 return false;
             }
 
-            var previous = _currentView;
-            var previousRoot = previous?.VdomRoot;
-            var currentRoot = view.VdomRoot;
-
             // An unchanged tree keeps the current output; any change repaints the whole frame.
-            var updated = previousRoot is null
-                || currentRoot is null
+            var updated = always
+                || _current?.Root is not { } previousRoot
+                || view.Root is not { } currentRoot
                 || _diffService.HasChanges(previousRoot, currentRoot);
             if (updated)
             {
                 _canvas.UpdateTarget(view.Source);
             }
 
-            _currentView = view;
+            _current = view;
             UpdateAnimations(view);
             return updated;
         }
@@ -104,7 +90,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         _canvas.UpdateTarget(source);
         lock (_sync)
         {
-            _currentView = null;
+            _current = null;
             _animationTicker.Update(null);
         }
     }
@@ -180,32 +166,19 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
     /// </summary>
     internal void Present(ConsoleRenderer.RenderSnapshot snapshot)
     {
-        if (snapshot.Source is null)
+        if (snapshot.Source is not null)
         {
-            return;
-        }
-
-        var view = ConsoleViewResult.FromSnapshot(snapshot);
-        lock (_sync)
-        {
-            if (IsOlderThanCurrent_NoLock(view))
-            {
-                return;
-            }
-
-            _canvas.UpdateTarget(view.Source);
-            _currentView = view;
-            UpdateAnimations(view);
+            Show(snapshot, always: true);
         }
     }
 
     // Render notifications and refreshed snapshots (resize, scroll, headless captures) reach this context on different
     // threads, so an earlier render can arrive after a later one; it must never replace it. A source that does not
     // come from a render (sequence 0) is always taken.
-    private bool IsOlderThanCurrent_NoLock(ConsoleViewResult view)
-        => view.Source.RenderSequence > 0
-            && _currentView is { } current
-            && view.Source.RenderSequence < current.Source.RenderSequence;
+    private bool IsOlderThanCurrent_NoLock(ConsoleRenderer.RenderSnapshot view)
+        => view.Source!.RenderSequence > 0
+            && _current?.Source is { } current
+            && view.Source.RenderSequence < current.RenderSequence;
 
     /// <summary>
     /// Returns a task that completes once the frames requested so far, including the repaints queued for terminal
@@ -277,14 +250,8 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         return true;
     }
 
-    internal static ConsoleLiveDisplayContext CreateForTesting(
-        ILiveDisplayCanvas canvas,
-        ConsoleViewResult? initialView,
-        VdomDiffService? diffService)
-    {
-        var renderer = CreateTestRenderer();
-        return new ConsoleLiveDisplayContext(canvas, renderer, new TerminalMonitor(), initialView, diffService: diffService);
-    }
+    internal static ConsoleLiveDisplayContext CreateForTesting(ILiveDisplayCanvas canvas, VdomDiffService? diffService)
+        => new(canvas, CreateTestRenderer(), new TerminalMonitor(), diffService);
 
     private static ConsoleRenderer CreateTestRenderer()
     {
@@ -306,8 +273,10 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
     {
         try
         {
-            var view = ConsoleViewResult.FromSnapshot(value);
-            UpdateView(view);
+            if (value.Source is not null)
+            {
+                UpdateView(value);
+            }
         }
         catch
         {
@@ -317,7 +286,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
 
     // A render's animated content is found when its tree is laid out, which happens when the frame loop paints it, so
     // its animations start with its first frame (OnFrameRefreshed). Until then the current animations keep running.
-    private void UpdateAnimations(ConsoleViewResult view)
+    private void UpdateAnimations(ConsoleRenderer.RenderSnapshot view)
     {
         if (view.Source is VdomFrameSource source)
         {
@@ -337,7 +306,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
     {
         lock (_sync)
         {
-            if (!_disposed && _currentView is { } view)
+            if (!_disposed && _current is { } view)
             {
                 UpdateAnimations(view);
             }

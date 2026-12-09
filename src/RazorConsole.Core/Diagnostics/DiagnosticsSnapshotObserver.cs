@@ -11,9 +11,8 @@ namespace RazorConsole.Core.Diagnostics;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each delivered snapshot becomes a frame. Its <see cref="DiagnosticsFrame.RenderSequence"/> is the snapshot's own
-/// sequence. The focus manager tracks the renderer synchronously (<see cref="Rendering.IRenderTracker"/>), so it has
-/// always seen at least that render.
+/// Each delivered snapshot becomes a frame. The focus manager tracks the renderer synchronously
+/// (<see cref="Rendering.IRenderTracker"/>), so it has always seen at least that render.
 /// </para>
 /// <para>
 /// Hosted, so it subscribes when the app starts. It does nothing when the options opt out of diagnostics
@@ -34,7 +33,6 @@ internal sealed partial class DiagnosticsSnapshotObserver(
     private readonly Lock _sync = new();
     private IDisposable? _subscription;
     private bool _replaying;
-    private long _lastDeliveredSequence;
     private long _latestSnapshotSequence;
     private bool _hasRenderedFrame;
 
@@ -89,36 +87,22 @@ internal sealed partial class DiagnosticsSnapshotObserver(
 
         lock (_sync)
         {
-            // Nothing is mounted yet (the replay of a fresh renderer, or a snapshot built before the root rendered):
-            // that is "no frame yet", not an app that renders nothing, so no frame is published and requests keep
-            // waiting. Once a frame with a tree exists, a later empty snapshot is a real state and is published.
-            if (snapshot.Root is null && !_hasRenderedFrame)
-            {
-                if (!_replaying)
-                {
-                    _lastDeliveredSequence = Math.Max(_lastDeliveredSequence, snapshot.Sequence);
-                    state!.RecordDeliveredFrame();
-                }
-
-                return;
-            }
-
             // The replay on subscribing is the renderer's last snapshot, which can be one built for a hit test or a
-            // resize that no observer is ever told about. The focus manager never reaches its sequence, so the frame
-            // names none to wait for. A snapshot that is delivered later replaces it with its own.
-            var replayed = _replaying;
-            if (!replayed)
+            // resize that no observer is ever told about: it is not counted as delivered.
+            if (!_replaying)
             {
-                _lastDeliveredSequence = Math.Max(_lastDeliveredSequence, snapshot.Sequence);
                 state!.RecordDeliveredFrame();
             }
 
+            // Nothing is mounted yet (the replay of a fresh renderer, or a snapshot built before the root rendered):
+            // that is "no frame yet", not an app that renders nothing, so no frame is published and requests keep
+            // waiting. Once a frame with a tree exists, a later empty snapshot is a real state and is published.
             // Snapshots can arrive out of order (a replay racing a delivery, or a refresh built meanwhile); the
             // frame never goes back to an older one.
-            if (snapshot.Sequence >= _latestSnapshotSequence)
+            if ((snapshot.Root is not null || _hasRenderedFrame) && snapshot.Sequence >= _latestSnapshotSequence)
             {
                 _latestSnapshotSequence = snapshot.Sequence;
-                Publish(snapshot, replayed ? 0 : snapshot.Sequence, viewport?.Width ?? 0, viewport?.Height ?? 0);
+                Publish(snapshot, viewport?.Width ?? 0, viewport?.Height ?? 0);
             }
         }
     }
@@ -158,7 +142,7 @@ internal sealed partial class DiagnosticsSnapshotObserver(
                 if (snapshot.Sequence >= _latestSnapshotSequence && (snapshot.Root is not null || _hasRenderedFrame))
                 {
                     _latestSnapshotSequence = snapshot.Sequence;
-                    Publish(snapshot, _lastDeliveredSequence, width, height);
+                    Publish(snapshot, width, height);
                 }
             }
         }
@@ -184,7 +168,7 @@ internal sealed partial class DiagnosticsSnapshotObserver(
         }
     }
 
-    private void Publish(ConsoleRenderer.RenderSnapshot snapshot, long renderSequence, int width, int height)
+    private void Publish(ConsoleRenderer.RenderSnapshot snapshot, int width, int height)
     {
         _hasRenderedFrame |= snapshot.Root is not null;
         state!.PublishFrame(
@@ -192,7 +176,6 @@ internal sealed partial class DiagnosticsSnapshotObserver(
             layouts: null,
             layoutParents: null,
             snapshot.Source,
-            renderSequence,
             width,
             height);
     }

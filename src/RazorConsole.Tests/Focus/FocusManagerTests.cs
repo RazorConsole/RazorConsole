@@ -121,8 +121,7 @@ public sealed class FocusManagerTests
         root.InsertChild(0, Button());
         await RenderAsync(manager, root);
 
-        manager.TryGetFocusedTarget(out var focused).ShouldBeTrue();
-        focused!.VNodeId.ShouldBe(cancel.ID);
+        manager.FocusedNode.ShouldNotBeNull().ID.ShouldBe(cancel.ID);
         manager.CurrentFocusKey.ShouldBe(cancel.ID);
     }
 
