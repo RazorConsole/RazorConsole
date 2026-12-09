@@ -934,6 +934,8 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
 
         public IReadOnlyCollection<(ulong HandlerId, EventArgs Args)> Events => _events;
 
+        public Task InvokeAsync(Action action) => renderer.Dispatcher.InvokeAsync(action);
+
         public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
         {
             if (resolveHandlerId((await renderer.RefreshSnapshotAsync()).Root) is not { } handlerId)

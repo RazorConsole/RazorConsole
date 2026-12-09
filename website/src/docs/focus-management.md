@@ -191,7 +191,7 @@ Check if an element is currently focused:
 
 ### Subscribing to Focus Changes
 
-Subscribe to the `FocusChanged` event to react to focus changes:
+Subscribe to the `FocusChanged` event to react to focus changes. Handlers run on the renderer's dispatcher, where component code runs, whichever thread moved the focus, and never in the middle of a render. A component can update its state and call `StateHasChanged` directly; wrapping the update in `InvokeAsync` still works. Changes are reported in order, before the `focusout`, `focusin` and `focus` events they cause, and a change the focus has already moved past is skipped:
 
 ```razor
 @using RazorConsole.Core.Focus
@@ -209,13 +209,11 @@ Subscribe to the `FocusChanged` event to react to focus changes:
         currentFocus = FocusManager.CurrentFocusKey;
     }
 
-    // FocusChanged is not raised on the renderer's dispatcher, so the update goes through InvokeAsync.
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
-        => _ = InvokeAsync(() =>
-        {
-            currentFocus = e.Key;
-            StateHasChanged();
-        });
+    {
+        currentFocus = e.Key;
+        StateHasChanged();
+    }
 
     public void Dispose()
     {
@@ -391,13 +389,11 @@ Here's a complete example demonstrating focus management:
         currentFocus = FocusManager.CurrentFocusKey;
     }
 
-    // FocusChanged is not raised on the renderer's dispatcher, so the update goes through InvokeAsync.
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
-        => _ = InvokeAsync(() =>
-        {
-            currentFocus = e.Key;
-            StateHasChanged();
-        });
+    {
+        currentFocus = e.Key;
+        StateHasChanged();
+    }
 
     private async Task FocusFirst()
     {

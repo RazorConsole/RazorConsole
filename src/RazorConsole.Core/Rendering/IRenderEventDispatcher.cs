@@ -5,7 +5,8 @@ using RazorConsole.Core.Vdom;
 namespace RazorConsole.Core.Rendering;
 
 /// <summary>
-/// Sends an event to a handler of the current render. Keyboard, mouse and focus events all reach components this way.
+/// Sends an event to a handler of the current render. Keyboard, mouse and focus events all reach components this way,
+/// and so do notifications that components handle, such as <see cref="Focus.FocusManager.FocusChanged"/>.
 /// </summary>
 /// <remarks>
 /// Callers name the node, not the handler id: the resolver picks the id from the root of the
@@ -23,4 +24,11 @@ internal interface IRenderEventDispatcher
     /// <paramref name="resolveHandlerId"/> picked none.
     /// </returns>
     Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="action"/> on the renderer's dispatcher, where component code runs, and never inside a render
+    /// batch: called on the dispatcher, it runs after the current work item.
+    /// </summary>
+    /// <returns>A task that completes when <paramref name="action"/> has run, or faults with its exception.</returns>
+    Task InvokeAsync(Action action);
 }
