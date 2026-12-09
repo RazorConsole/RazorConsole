@@ -205,8 +205,8 @@ RazorConsole keeps a per-element buffer to help with text fields:
 The remaining details help contributors reason about the underlying mechanics. Skip this section if you only consume the events.
 
 ### Dispatch pipeline
-- `KeyboardEventManager` orchestrates the lifecycle, retrieving the focus snapshot from `FocusManager` and invoking handlers through the renderer dispatcher.
-- Focus snapshots expose the focus `Key`, immutable attribute bag, and the list of registered `VNodeEvent` handlers used to route events.
+- `KeyboardEventManager` orchestrates the lifecycle, reading the focused element of the current render from `FocusManager` and invoking handlers through the renderer dispatcher.
+- The focused element is one node, held by its identity (`VNode.ID`) like `document.activeElement`. It exposes the focus `Key`, its attributes and the `VNodeEvent` handlers used to route events; the handler id is resolved on the dispatcher, from the node with that identity in the render current when the event is dispatched. Text buffers are kept per node identity, so an element keeps its buffer when a render moves it.
 - Handler names are resolved case-insensitively. Missing handlers simply skip dispatch; exceptions are logged and do not break the input loop.
 
 ### Text buffer storage
@@ -215,6 +215,6 @@ The remaining details help contributors reason about the underlying mechanics. S
 - `Backspace` updates the buffer in place before events are dispatched.
 
 ### Related components
-- `FocusManager` tracks focusable targets and raises `FocusChanged` notifications consumed by the keyboard manager.
-- `RendererKeyboardEventDispatcher` bridges handler invocations to `ConsoleRenderer.DispatchEventAsync`.
+- `FocusManager` tracks focusable targets and raises `FocusChanged` notifications consumed by the keyboard manager. It raises them on the renderer's dispatcher (through `IRenderEventDispatcher.InvokeAsync`, which never runs inside a render batch), whichever thread moved the focus, before the focus events of that change; a change the focus has moved past by then is skipped.
+- `RendererEventDispatcher` bridges handler invocations to `ConsoleRenderer.DispatchEventAsync`.
 - `ConsoleLiveDisplayContext` ensures focus changes trigger re-renders so UI reflects the current target.

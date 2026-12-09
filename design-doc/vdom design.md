@@ -86,7 +86,7 @@ flowchart TD
 ### Target pipeline (after refactor)
 1. `ConsoleRenderer` (new) mounts the root Razor component and produces a `VNode` tree directly from the render batch.
 2. `VNode` snapshot is passed to `SpectreRenderableFactory` to build the Spectre renderable.
-3. `ConsoleViewResult` carries the VDOM plus an optional HTML snapshot (generated from the VDOM only when required for diagnostics/tests).
+3. A render snapshot (`ConsoleRenderer.RenderSnapshot`) carries the VDOM and the frame source the display paints.
 4. `ConsoleLiveDisplayContext` diffs successive `VNode` snapshots and drives Spectre updates.
 
 > Reference: mirrors the approach in `RazorCliVdom.TerminalRenderer`, adapted to RazorConsole services and Spectre integration.
@@ -103,7 +103,7 @@ flowchart TD
 	- Indexes event descriptors by sequence + frame index so the input system can dispatch back into `Renderer.DispatchEventAsync`.
 	- Exposes lookup APIs for focus/input controllers without leaking renderer internals.
 - **`RazorComponentRenderer` (facade)**
-	- Creates a scope, resolves `ConsoleRenderer`, renders the requested component, and packages a `ConsoleViewResult`.
+	- Creates a scope, resolves `ConsoleRenderer`, and renders the requested component into a render snapshot.
 	- Handles parameter projection just like today.
 
 ### VNode model updates
@@ -120,10 +120,9 @@ flowchart TD
 3. Console input adapters resolve descriptors (via `FocusManager` or other controllers) and forward events into `ConsoleRenderer.DispatchEventAsync`.
 4. Base `Renderer` schedules the callback on the dispatcher, so state updates re-render through the same pipeline.
 
-### ConsoleViewResult adjustments
-- `ConsoleViewResult` exposes the new `VNode` snapshot publicly (read-only) so consumers no longer rely on HTML.
-- `Html` becomes optional: the renderer populates it on demand using a lightweight VDOM-to-markup serializer for tests that assert markup.
-- Animated renderable management stays the same.
+### Render snapshots
+- The live display takes render snapshots directly: the `VNode` tree, the frame source and the animated renderables. Nothing serializes the tree to HTML.
+- `ConsoleViewResult` and the VDOM-to-markup serializer were removed once nothing read the HTML.
 
 ### Diff & translation impacts
 - `VdomDiffService` compares `VPropertyValue` instances instead of raw strings; equality falls back to `Equals` with invariant string comparison for textual values.

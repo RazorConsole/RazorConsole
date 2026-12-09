@@ -44,7 +44,7 @@ Selectors (`selector` in the tools, `--element` on the command line):
 | Selector | Matches |
 | --- | --- |
 | `hook:<name>` | `data-vnode-hook="<name>"`; the most stable |
-| `focus:<key>`, `key:<key>`, `id:<id>` | focus key, `@key`, generated id |
+| `focus:<key>`, `key:<key>`, `id:<id>` | focus key (the `@key`, else the generated id), `@key`, generated id |
 | `text:<s>`, `text~:<regex>` | element text in the tree |
 | `tag:<name>[attr=value]`, `path:/0/2/1` | tag and attributes, or position |
 

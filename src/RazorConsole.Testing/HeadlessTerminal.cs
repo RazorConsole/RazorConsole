@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RazorConsole.Core;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
@@ -56,7 +55,6 @@ public sealed class HeadlessTerminal : IAsyncDisposable
     private RazorConsole.Core.Layout.ScrollStateRegistry? _scrollRegistry;
     private IDisposable? _focusSubscription;
     private ConsoleLiveDisplayContext? _liveContext;
-    private FocusManager.FocusSession? _focusSession;
     private Exception? _observerError;
     private long _capturedSequence = long.MinValue;
     private volatile bool _disposed;
@@ -529,9 +527,8 @@ public sealed class HeadlessTerminal : IAsyncDisposable
         {
         }
 
-        _focusSession?.Dispose();
-        _focusManager.FocusChanged -= OnFocusChanged;
         _focusSubscription?.Dispose();
+        _focusManager.FocusChanged -= OnFocusChanged;
         _snapshotSubscription?.Dispose();
         if (_liveContext is not null)
         {
@@ -556,18 +553,16 @@ public sealed class HeadlessTerminal : IAsyncDisposable
 
         // Frames are recorded by the backend as the presenter presents them, so this terminal sees exactly the frames
         // an ANSI terminal would be sent, painted once.
-        var view = ConsoleViewResult.FromSnapshot(renderSnapshot);
         _liveContext = new ConsoleLiveDisplayContext(
             new FramePresenter(
                 _backend,
                 _services.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>()),
             _renderer,
-            _terminalMonitor,
-            view);
+            _terminalMonitor);
         _liveContext.Present(renderSnapshot);
-        _focusSubscription = _renderer.Subscribe(_focusManager);
-        _focusSession = _focusManager.BeginSession(_liveContext, view, _shutdown.Token);
-        await _focusSession.InitializationTask.ConfigureAwait(false);
+        // The focus follows every render from here on, starting with the latest one; input starts once its focus events ran.
+        _focusSubscription = await _renderer.TrackAsync(_focusManager).ConfigureAwait(false);
+        await _focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
         _inputLoop = _input.RunAsync(input: null, _shutdown.Token);
         await PresentLatestAsync(cancellationToken).ConfigureAwait(false);
 

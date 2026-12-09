@@ -2,11 +2,9 @@
 
 using Microsoft.AspNetCore.Components.Web;
 using RazorConsole.Core;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
 using Spectre.Console;
 
@@ -64,7 +62,7 @@ public sealed class InputRouterTests
     [Fact]
     public async Task Router_Stops_WhenTheTerminalInputEnds()
     {
-        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IRenderEventDispatcher>()));
         var input = new ManualInput();
         var loop = router.RunAsync(input, Token);
         await input.Started.WaitAsync(Token);
@@ -89,7 +87,7 @@ public sealed class InputRouterTests
             readAfterFailure.TrySetResult();
             return new ConsoleKeyInfo('x', ConsoleKey.X, false, false, false);
         });
-        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IRenderEventDispatcher>()));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var loop = router.RunAsync(new ConsoleTerminalInput(console), stop.Token);
 
@@ -208,14 +206,18 @@ public sealed class InputRouterTests
     }
 
     /// <summary>One focused element with a keydown handler; records the keys dispatched to it, in order.</summary>
-    private sealed class KeyRecorder : IKeyboardEventDispatcher, IAsyncDisposable
+    private sealed class KeyRecorder : IRenderEventDispatcher, IAsyncDisposable
     {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
         private const ulong KeyDownHandler = 1;
         private readonly List<string> _pressed = [];
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly VNode _root;
-        private ConsoleLiveDisplayContext? _context;
-        private FocusManager.FocusSession? _session;
 
         private KeyRecorder()
         {
@@ -251,12 +253,9 @@ public sealed class InputRouterTests
         public static async Task<KeyRecorder> CreateAsync()
         {
             var recorder = new KeyRecorder();
-            var view = ConsoleViewResult.Create("<div></div>", recorder._root, TestFrames.Of(new Text("")), Array.Empty<IAnimatedConsoleRenderable>());
-            recorder._context = ConsoleLiveDisplayContext.CreateForTesting(Substitute.For<ConsoleLiveDisplayContext.ILiveDisplayCanvas>(), view, new VdomDiffService());
-            recorder._session = recorder.FocusManager.BeginSession(recorder._context, view, CancellationToken.None);
-            ((IObserver<ConsoleRenderer.RenderSnapshot>)recorder.FocusManager).OnNext(
-                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-            await recorder._session.InitializationTask;
+            ((IRenderTracker)recorder.FocusManager).OnRender(
+                new ConsoleRenderer.RenderSnapshot(recorder._root, TestFrames.Of(new Text("")), []));
+            await recorder.FocusManager.WhenRenderFocusChangesDeliveredAsync();
             recorder.FocusManager.CurrentFocusKey.ShouldBe("target");
             return recorder;
         }
@@ -290,11 +289,7 @@ public sealed class InputRouterTests
         }
 
         public ValueTask DisposeAsync()
-        {
-            _session?.Dispose();
-            _context?.Dispose();
-            return ValueTask.CompletedTask;
-        }
+            => ValueTask.CompletedTask;
     }
 
     private sealed class QueuedConsole(string keys) : IConsoleInput

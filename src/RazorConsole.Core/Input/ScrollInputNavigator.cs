@@ -141,47 +141,30 @@ internal sealed class ScrollInputNavigator
         return null;
     }
 
+    // FocusChanged runs on the dispatcher, before the focus events of the change, so the scroll runs right here: a render
+    // or snapshot requested after the focus change already shows the scrolled position.
     private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
     {
-        // The element was only rendered again: the focus did not move, so the user's scroll position stands.
-        if (e.Rendered)
+        if (_focus.FocusedNode is { } target)
         {
-            return;
+            ScrollIntoView(target.ID, waitForLayout: true);
         }
-
-        // The element this change focused: by the time the scroll runs the focus may have moved on, and each element
-        // it passed still scrolls into view in turn.
-        if (!_focus.TryGetFocusedTarget(out var target) || target is null)
-        {
-            return;
-        }
-
-        // The focus moves on the input loop, a thread pool thread: waiting there for a busy dispatcher can starve the
-        // pool that the dispatcher itself runs on. Queue the scroll on the dispatcher instead. A render or snapshot
-        // requested after this focus change is queued behind it, so it already shows the scrolled position.
-        _ = ScrollIntoViewOnDispatcherAsync(target.VNodeId);
     }
 
-    // Once: an element whose layout is not on screen waits for the next layout, and is not waited for again after it.
-    private async Task ScrollIntoViewOnDispatcherAsync(string nodeId, bool waitForLayout = true)
+    // On the dispatcher. Once: an element whose layout is not on screen waits for the next layout, and is not waited
+    // for again after it.
+    private void ScrollIntoView(string nodeId, bool waitForLayout)
     {
         try
         {
-            await _renderer.Dispatcher.InvokeAsync(() =>
+            if (_layouts.Root is { } root && _layouts.TryGetLayoutByVNodeId(nodeId, out _))
             {
-                if (_layouts.Root is { } root && _layouts.TryGetLayoutByVNodeId(nodeId, out _))
-                {
-                    ScrollNodeIntoView(root, nodeId);
-                }
-                else if (waitForLayout)
-                {
-                    SetPending(nodeId);
-                }
-            }).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // The app shut down after the focus moved.
+                ScrollNodeIntoView(root, nodeId);
+            }
+            else if (waitForLayout)
+            {
+                SetPending(nodeId);
+            }
         }
         catch (Exception ex)
         {
@@ -210,7 +193,7 @@ internal sealed class ScrollInputNavigator
 
         if (nodeId is not null)
         {
-            _ = ScrollIntoViewOnDispatcherAsync(nodeId, waitForLayout: false);
+            _ = _renderer.Dispatcher.InvokeAsync(() => ScrollIntoView(nodeId, waitForLayout: false));
         }
     }
 

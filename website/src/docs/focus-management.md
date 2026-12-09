@@ -111,7 +111,7 @@ You can programmatically control focus by injecting `FocusManager` into your com
 
 #### FocusAsync(string key)
 
-Focus a specific element by its key:
+Focus a specific element by its key. An element's focus key is its `@key`; an element without one is known by its generated node id, which stays the same while the element is rendered but cannot be predicted, so give `@key` to any element you focus by key:
 
 ```razor
 @using RazorConsole.Core.Focus
@@ -191,7 +191,7 @@ Check if an element is currently focused:
 
 ### Subscribing to Focus Changes
 
-Subscribe to the `FocusChanged` event to react to focus changes:
+Subscribe to the `FocusChanged` event to react to focus changes. Handlers run on the renderer's dispatcher, where component code runs, whichever thread moved the focus, and never in the middle of a render. A component can update its state and call `StateHasChanged` directly; wrapping the update in `InvokeAsync` still works. Changes are reported in order, before the `focusout`, `focusin` and `focus` events they cause, and a change the focus has already moved past is skipped:
 
 ```razor
 @using RazorConsole.Core.Focus
@@ -296,22 +296,24 @@ Fired when an element loses focus:
 }
 ```
 
-## Focus Sessions
+## How the Focus Follows Renders
 
-Focus management operates within a session that tracks the current render context. Sessions are automatically managed by RazorConsole when your application starts. The `FocusManager`:
+RazorConsole connects the `FocusManager` to the renderer when your application starts. From then on the `FocusManager`:
 
-- Automatically selects the first focusable element when a session begins
-- Maintains focus state across re-renders
-- Automatically refocuses when the currently focused element is removed from the DOM
+- Gives the focus to the first focusable element of the first render, unless a `FocusAsync` call asked for another element while the app was mounting
+- Keeps the focus on an element for as long as renders keep that element, even when it moves, as a browser keeps `document.activeElement`
+- Moves the focus to the first focusable element of the render that removes the focused element
 - Clears focus when all focusable elements are removed
+
+The focus follows each render as it happens: Tab, Enter and the other keys always go by the render on screen, never by an older one.
 
 ## Navigation Between Pages
 
 When navigating between pages or components, focus management automatically adapts:
 
 1. **New Page Loads**: The first focusable element is automatically focused
-2. **Component Changes**: Focus is maintained if the same element exists in the new view
-3. **Element Removal**: If the focused element is removed, focus moves to the next available element
+2. **Component Changes**: Focus stays on an element that the new view keeps. An element that is rendered again in its place (removed and created anew) is a new element, so it does not keep the focus
+3. **Element Removal**: If the focused element is removed, focus moves to the first focusable element
 
 Example with navigation:
 
@@ -427,7 +429,7 @@ Here's a complete example demonstrating focus management:
 
 ## Best Practices
 
-1. **Always use `@key` attributes** on focusable elements to ensure stable focus keys
+1. **Always use `@key` attributes** on focusable elements, so their focus keys are names you choose rather than generated node ids
 2. **Set `FocusOrder`** on form elements to create a logical tab sequence
 3. **Handle focus events** to provide visual feedback when elements receive/lose focus
 4. **Use `FocusManager` programmatically** for complex navigation scenarios or when focus needs to change based on application logic

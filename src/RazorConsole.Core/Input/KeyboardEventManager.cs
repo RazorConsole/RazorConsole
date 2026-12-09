@@ -1,6 +1,5 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
-using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -18,62 +17,19 @@ internal sealed class TerminalKeyboardEventArgs : KeyboardEventArgs
     public bool Handled { get; set; }
 }
 
-internal interface IKeyboardEventDispatcher
-{
-    /// <summary>
-    /// Dispatches to the handler that <paramref name="resolveHandlerId"/> picks from the root of the current render.
-    /// </summary>
-    /// <returns><see langword="false"/> when it picked none.</returns>
-    Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// Sends input events to the renderer. Like Blazor's browser side, it never waits for a handler's
-/// <see cref="Task"/>: the returned task completes once the handler has started (its synchronous part ran
-/// on the renderer's dispatcher), so input keeps flowing while an <c>async</c> handler awaits.
-/// Events still reach the dispatcher one at a time, in arrival order. The handler id is resolved there, from the
-/// current render, so an input never reaches a handler a newer render replaced.
-/// </summary>
-internal sealed class RendererKeyboardEventDispatcher : IKeyboardEventDispatcher, IFocusEventDispatcher
-{
-    private readonly ConsoleRenderer _renderer;
-
-    public RendererKeyboardEventDispatcher(ConsoleRenderer renderer)
-    {
-        _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-    }
-
-    public Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(resolveHandlerId);
-        ArgumentNullException.ThrowIfNull(eventArgs);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // On the dispatcher (e.g. FocusAsync from OnAfterRenderAsync) a render batch may be in progress, and Blazor would apply its diffs again in a nested batch.
-        return _renderer.Dispatcher.CheckAccess()
-            ? DispatchAfterCurrentWorkAsync(resolveHandlerId, eventArgs)
-            : _renderer.DispatchEventAsync(resolveHandlerId, eventArgs);
-    }
-
-    private async Task<bool> DispatchAfterCurrentWorkAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs)
-    {
-        await Task.Yield();
-        return await _renderer.DispatchEventAsync(resolveHandlerId, eventArgs).ConfigureAwait(false);
-    }
-}
-
 internal sealed class KeyboardEventManager
 {
     private readonly FocusManager _focusManager;
-    private readonly IKeyboardEventDispatcher _dispatcher;
+    private readonly IRenderEventDispatcher _dispatcher;
     private readonly ILogger<KeyboardEventManager> _logger;
-    private readonly ConcurrentDictionary<string, StringBuilder> _buffers = new(StringComparer.Ordinal);
-    private volatile string? _activeFocusKey;
+    // The text of the focused element, by node identity: it keeps its text when a render moves the element, and starts
+    // again from the element's value once the focus moves away.
+    private TextBuffer? _buffer;
     private readonly ScrollInputNavigator? _scroll;
 
     public KeyboardEventManager(
         FocusManager focusManager,
-        IKeyboardEventDispatcher dispatcher,
+        IRenderEventDispatcher dispatcher,
         ILogger<KeyboardEventManager>? logger = null,
         ScrollInputNavigator? scroll = null)
     {
@@ -82,12 +38,19 @@ internal sealed class KeyboardEventManager
         _dispatcher = dispatcher;
         _logger = logger ?? NullLogger<KeyboardEventManager>.Instance;
 
-        _focusManager.FocusChanged += OnFocusChanged;
+        // Only drops a buffer the focus left: the input loop may already have started the next element's.
+        _focusManager.FocusChanged += (_, _) =>
+        {
+            if (Volatile.Read(ref _buffer) is { } buffer && !_focusManager.IsFocusedNode(buffer.NodeId))
+            {
+                Interlocked.CompareExchange(ref _buffer, null, buffer);
+            }
+        };
     }
 
     internal async Task HandleKeyAsync(ConsoleKeyInfo keyInfo, CancellationToken token)
     {
-        if (!_focusManager.TryGetFocusedTarget(out var initialTarget) || initialTarget is null)
+        if (_focusManager.FocusedNode is not { } initialTarget)
         {
             return;
         }
@@ -106,7 +69,7 @@ internal sealed class KeyboardEventManager
         }
 
         // Keys nobody handled scroll the nearest scroll container of the focused element.
-        if (_scroll is not null && await _scroll.TryScrollAsync(initialTarget.VNodeId, keyInfo.Key).ConfigureAwait(false))
+        if (_scroll is not null && await _scroll.TryScrollAsync(initialTarget.ID, keyInfo.Key).ConfigureAwait(false))
         {
             await DispatchKeyboardEventAsync(initialTarget, "onkeyup", keyInfo, token).ConfigureAwait(false);
             return;
@@ -158,33 +121,35 @@ internal sealed class KeyboardEventManager
 
     private async Task HandleTextInputAsync(ConsoleKeyInfo keyInfo, CancellationToken token)
     {
-        if (!_focusManager.TryGetFocusedTarget(out var target) || target is null)
+        if (_focusManager.FocusedNode is not { } target)
         {
             return;
         }
 
-        if (!TryApplyKeyToBuffer(target, keyInfo, out var updatedValue))
+        if (ApplyKeyToBuffer(target, keyInfo))
         {
-            return;
-        }
-
-        if (target.Events.TryGetEvent("oninput", out var inputEvent))
-        {
-            var args = new ChangeEventArgs { Value = updatedValue };
-            await DispatchAsync(target, inputEvent, args, token).ConfigureAwait(false);
+            await DispatchInputAsync(target, token).ConfigureAwait(false);
         }
     }
 
-    private async Task TriggerActivationAsync(FocusManager.FocusTarget keyTarget, CancellationToken token)
+    private async Task DispatchInputAsync(VNode target, CancellationToken token)
+    {
+        if (target.Events.TryGetEvent("oninput", out var inputEvent))
+        {
+            await DispatchAsync(target, inputEvent, new ChangeEventArgs { Value = GetBuffer(target).ToString() }, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TriggerActivationAsync(VNode keyTarget, CancellationToken token)
     {
         // Activate only the element that received the key. When its keydown handler moved focus (for
         // example by navigating), the newly focused element must not be clicked by the same Enter.
-        if (!_focusManager.TryGetFocusedTarget(out var target) || target is null || target.Key != keyTarget.Key)
+        if (_focusManager.FocusedNode is not { } target || target.ID != keyTarget.ID)
         {
             return;
         }
 
-        var value = GetCurrentValue(target);
+        var value = GetBuffer(target).ToString();
 
         if (target.Events.TryGetEvent("onclick", out var clickEvent))
         {
@@ -205,13 +170,13 @@ internal sealed class KeyboardEventManager
         }
     }
 
-    // The focused target can be renders behind the renderer, so its own handler ids may be replaced ones: the id is
+    // A render can replace the target's handler ids between reading the focused target and dispatching: the id is
     // taken from the target's current render, on the dispatcher.
-    private async Task DispatchAsync(FocusManager.FocusTarget target, VNodeEvent @event, EventArgs args, CancellationToken token)
+    private async Task DispatchAsync(VNode target, VNodeEvent @event, EventArgs args, CancellationToken token)
     {
         try
         {
-            await _dispatcher.DispatchAsync(root => FocusManager.FindHandlerId(root, target, @event.Name), args, token).ConfigureAwait(false);
+            await _dispatcher.DispatchAsync(root => FocusManager.FindHandlerId(root, target.ID, @event.Name), args, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -223,7 +188,7 @@ internal sealed class KeyboardEventManager
         }
     }
 
-    private async Task<bool> DispatchKeyboardEventAsync(FocusManager.FocusTarget target, string eventName, ConsoleKeyInfo keyInfo, CancellationToken token)
+    private async Task<bool> DispatchKeyboardEventAsync(VNode target, string eventName, ConsoleKeyInfo keyInfo, CancellationToken token)
     {
         if (!target.Events.TryGetEvent(eventName, out var nodeEvent))
         {
@@ -235,53 +200,41 @@ internal sealed class KeyboardEventManager
         return args.Handled;
     }
 
-    private bool TryApplyKeyToBuffer(FocusManager.FocusTarget target, ConsoleKeyInfo keyInfo, out string value)
+    private bool ApplyKeyToBuffer(VNode target, ConsoleKeyInfo keyInfo)
     {
-        var buffer = GetOrCreateBuffer(target);
-        var changed = false;
-
-        // StringBuilder is not thread-safe, but we only access it from the input thread
-        // which is single-threaded in this context. However, we use ConcurrentDictionary
-        // to ensure thread-safe access to the dictionary itself.
+        var buffer = GetBuffer(target);
         if (keyInfo.Key == ConsoleKey.Backspace)
         {
-            if (buffer.Length > 0)
+            if (buffer.Length == 0)
             {
-                buffer.Remove(buffer.Length - 1, 1);
-                changed = true;
+                return false;
             }
+
+            buffer.Length--;
+            return true;
         }
-        else if (!char.IsControl(keyInfo.KeyChar))
+
+        if (char.IsControl(keyInfo.KeyChar))
         {
-            buffer.Append(keyInfo.KeyChar);
-            changed = true;
+            return false;
         }
 
-        value = buffer.ToString();
-        return changed;
+        buffer.Append(keyInfo.KeyChar);
+        return true;
     }
 
-    private string GetCurrentValue(FocusManager.FocusTarget target)
+    private StringBuilder GetBuffer(VNode target)
     {
-        var buffer = GetOrCreateBuffer(target);
-        return buffer.ToString();
-    }
-
-    private StringBuilder GetOrCreateBuffer(FocusManager.FocusTarget target)
-    {
-        return _buffers.GetOrAdd(target.Key, _ => new StringBuilder(ResolveInitialValue(target)));
-    }
-
-
-    private static string ResolveInitialValue(FocusManager.FocusTarget target)
-    {
-        if (target.Attributes.TryGetValue("value", out var value) && value is not null)
+        if (Volatile.Read(ref _buffer) is not { } buffer || buffer.NodeId != target.ID)
         {
-            return value;
+            buffer = new TextBuffer(target.ID, new StringBuilder(target.Attributes.GetValueOrDefault("value") ?? string.Empty));
+            Volatile.Write(ref _buffer, buffer);
         }
 
-        return string.Empty;
+        return buffer.Text;
     }
+
+    private sealed record TextBuffer(string NodeId, StringBuilder Text);
 
     private static TerminalKeyboardEventArgs CreateKeyboardEventArgs(ConsoleKeyInfo keyInfo, string eventName)
     {
@@ -350,7 +303,7 @@ internal sealed class KeyboardEventManager
     internal static bool ShouldBatchInput(ConsoleKeyInfo keyInfo) => TerminalInputEvents.IsBatchable(keyInfo);
 
     internal bool IsManagedFocus()
-        => _focusManager.TryGetFocusedTarget(out var target) && target is not null
+        => _focusManager.FocusedNode is { } target
             && target.Attributes.TryGetValue("data-input-managed", out var managed) && managed == "true";
 
     /// <summary>
@@ -380,13 +333,13 @@ internal sealed class KeyboardEventManager
     // Applies firstKey and the printable keys after it as one oninput. Returns the index of the first key not handled.
     private async Task<int> HandleTextRunAsync(ConsoleKeyInfo firstKey, IReadOnlyList<ConsoleKeyInfo> keys, int index, CancellationToken token)
     {
-        if (!_focusManager.TryGetFocusedTarget(out var target) || target is null)
+        if (_focusManager.FocusedNode is not { } target)
         {
             return index;
         }
 
         // Apply each key to the buffer (intermediate values are discarded; the final value is dispatched).
-        TryApplyKeyToBuffer(target, firstKey, out _);
+        ApplyKeyToBuffer(target, firstKey);
         var batchCount = 1;
         while (index < keys.Count && batchCount < TerminalInputEvents.MaxBatchSize)
         {
@@ -395,56 +348,17 @@ internal sealed class KeyboardEventManager
             // A special key (Enter, Tab, etc.) ends the run: dispatch the text so far, then handle the key normally.
             if (!ShouldBatchInput(nextKey))
             {
-                var currentValue = GetCurrentValue(target);
-                if (target.Events.TryGetEvent("oninput", out var inputEvent))
-                {
-                    var args = new ChangeEventArgs { Value = currentValue };
-                    await DispatchAsync(target, inputEvent, args, token).ConfigureAwait(false);
-                }
-
+                await DispatchInputAsync(target, token).ConfigureAwait(false);
                 await HandleKeyAsync(nextKey, token).ConfigureAwait(false);
                 return index;
             }
 
-            TryApplyKeyToBuffer(target, nextKey, out _);
+            ApplyKeyToBuffer(target, nextKey);
             batchCount++;
         }
 
         // Dispatch a single oninput event with the final accumulated value
-        var finalValue = GetCurrentValue(target);
-        if (target.Events.TryGetEvent("oninput", out var finalInputEvent))
-        {
-            var finalArgs = new ChangeEventArgs { Value = finalValue };
-            await DispatchAsync(target, finalInputEvent, finalArgs, token).ConfigureAwait(false);
-        }
-
+        await DispatchInputAsync(target, token).ConfigureAwait(false);
         return index;
-    }
-
-    private void OnFocusChanged(object? sender, FocusChangedEventArgs e)
-    {
-        if (e is null)
-        {
-            return;
-        }
-
-        _focusManager.TryGetFocusedTarget(out var target);
-        var nextKey = target?.Key;
-        var previousFocusKey = Interlocked.Exchange(ref _activeFocusKey, nextKey);
-        if (previousFocusKey == nextKey)
-        {
-            return;
-        }
-        // Focus notifications can arrive after input has already started. Never
-        // clear a live StringBuilder or replace typed text with a stale snapshot.
-        if (previousFocusKey is not null)
-        {
-            _buffers.TryRemove(previousFocusKey, out _);
-        }
-
-        if (target is not null)
-        {
-            GetOrCreateBuffer(target);
-        }
     }
 }

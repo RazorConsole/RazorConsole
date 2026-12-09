@@ -282,7 +282,7 @@ public sealed class DiagnosticsAppQueriesTests
     private void Publish(VNode root, params VNodeLayoutInfo[] layouts)
     {
         _state.PublishFrame(root, layouts, null);
-        ((IObserver<ConsoleRenderer.RenderSnapshot>)_focus).OnNext(new ConsoleRenderer.RenderSnapshot(root, null, []));
+        ((IRenderTracker)_focus).OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
     }
 
     private static VNodeLayoutInfo Layout(VNode node, int left, int top, int width, int height, int zIndex = 0)

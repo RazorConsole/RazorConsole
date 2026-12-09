@@ -58,7 +58,6 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private const int MaxClickCount = 3;
     private static readonly TimeSpan RejectTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DefaultInputTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan FocusCatchUpTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// How long stopping waits for connections to end before it closes their streams and abandons them.
@@ -419,9 +418,9 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         return (DiagnosticsMessage.Success(id, result, DiagnosticsJsonContext.Default.HelloResult), true);
     }
 
-    // A frame is published when the renderer delivers its snapshot, and the focus manager gets the same snapshot on its
-    // own, so it can lag behind. Answers that mix the two wait (bounded) until the focus manager has seen the frame they
-    // read, and read exactly that frame, so a node never shows up without the focus key it already has.
+    // A frame is published when the renderer delivers its snapshot to observers. The focus manager tracks the renderer
+    // itself, in the work item of each render, so it has already seen every frame published here: its focus keys are
+    // never behind the frame an answer reads.
     private async Task<DiagnosticsMessage> DispatchAsync(DiagnosticsMessage message, long id, CancellationToken cancellationToken)
     {
         DiagnosticsFrame? frame = null;
@@ -436,7 +435,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
             or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus)
         {
-            frame = await WaitForFocusToCatchUpAsync(cancellationToken).ConfigureAwait(false);
+            frame = await GetCurrentFrameAsync().ConfigureAwait(false);
         }
         else if (message.Method == DiagnosticsAppMethods.Screen && _observer is not null)
         {
@@ -454,30 +453,15 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 new DiagnosticsUnavailableData(DiagnosticsUnavailableReasons.NotRenderedYet),
                 DiagnosticsJsonContext.Default.DiagnosticsUnavailableData));
 
-    private async Task<DiagnosticsFrame?> WaitForFocusToCatchUpAsync(CancellationToken cancellationToken)
+    private async Task<DiagnosticsFrame?> GetCurrentFrameAsync()
     {
         // After a resize the latest frame still has the old layout and canvas.
         if (_observer is not null)
         {
             await _observer.EnsureCurrentAsync().ConfigureAwait(false);
         }
-        var frame = _state!.LatestFrame;
-        if (frame is { RenderSequence: > 0 })
-        {
-            if (!await _focusManager.WaitForSnapshotAsync(frame.RenderSequence, FocusCatchUpTimeout, cancellationToken).ConfigureAwait(false))
-            {
-                // Answered all the same, but not silently: the focus keys in this answer may be missing or stale.
-                LogFocusCatchUpTimedOut(_logger, frame.RenderSequence, _focusManager.SnapshotSequence);
-            }
 
-            // A newer frame that the focus manager has also reached describes the app better than the one waited for.
-            if (_state.LatestFrame is { } latest && latest.RenderSequence <= _focusManager.SnapshotSequence)
-            {
-                frame = latest;
-            }
-        }
-
-        return frame;
+        return _state!.LatestFrame;
     }
 
     private DiagnosticsMessage Dispatch(DiagnosticsMessage message, long id, DiagnosticsFrame? frame)
@@ -536,7 +520,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                         throw NotRenderedYet();
                     }
 
-                    await WaitForFocusToCatchUpAsync(timeout.Token).ConfigureAwait(false);
+                    await GetCurrentFrameAsync().ConfigureAwait(false);
                 }
 
                 switch (message.Method)
@@ -907,9 +891,6 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Diagnostics request {Method} failed.")]
     private static partial void LogRequestFailed(ILogger logger, string? method, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The focus manager did not reach render snapshot {Wanted} within the catch-up time (it is at {Reached}); focus keys in the answer may be missing.")]
-    private static partial void LogFocusCatchUpTimedOut(ILogger logger, long wanted, long reached);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Diagnostics discovery file {Path} could not be deleted.")]
     private static partial void LogDiscoveryFileNotDeleted(ILogger logger, string path, Exception exception);

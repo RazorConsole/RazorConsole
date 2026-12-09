@@ -47,10 +47,8 @@ public static class RazorConsoleServiceCollectionExtensions
         services.TryAddSingleton<ILoggerFactory>(_ => NullLoggerFactory.Instance);
         services.TryAddSingleton<ConsoleRenderer>();
         services.TryAddSingleton<VdomDiffService>();
-        services.TryAddSingleton<RendererKeyboardEventDispatcher>();
-        services.TryAddSingleton<IKeyboardEventDispatcher>(sp => sp.GetRequiredService<RendererKeyboardEventDispatcher>());
-        services.TryAddSingleton<IFocusEventDispatcher>(sp => sp.GetRequiredService<RendererKeyboardEventDispatcher>());
-        services.TryAddSingleton<FocusManager>(sp => new FocusManager(sp.GetService<IFocusEventDispatcher>()));
+        services.TryAddSingleton<IRenderEventDispatcher, RendererEventDispatcher>();
+        services.TryAddSingleton<FocusManager>(sp => new FocusManager(sp.GetService<IRenderEventDispatcher>()));
         services.TryAddSingleton<KeyboardEventManager>();
         services.TryAddSingleton<MouseEventManager>();
         services.TryAddSingleton<ScrollInputNavigator>();

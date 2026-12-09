@@ -340,9 +340,9 @@ This avoids breaking external custom translators. Later, publish a migration gui
 
 ### `ConsoleLiveDisplayContext`
 
-Initially it can keep accepting `ConsoleViewResult.Renderable`. The new renderable is simply a `CanvasRenderable`.
+It takes render snapshots and paints their frame source.
 
-Longer term, add `ConsoleFrame` to `ConsoleViewResult`:
+Longer term, add a `ConsoleFrame` to the frame source:
 
 ```csharp
 public sealed record ConsoleFrame(int Width, int Height, IReadOnlyList<Cell> Cells);

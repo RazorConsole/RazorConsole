@@ -128,7 +128,7 @@ RazorConsole.slnx - Solution file
 - Integrates with FocusManager
 
 ### FocusManager
-- Tracks focusable elements
-- Manages focus traversal (Tab/Shift+Tab)
-- Provides focus snapshots for event dispatch
+- Holds the focused element of the current render by node identity, in step with the renderer (`IRenderTracker`)
+- Manages focus traversal (Tab/Shift+Tab), worked out from the current tree
+- Provides the focused element for event dispatch
 - Handles focus change events

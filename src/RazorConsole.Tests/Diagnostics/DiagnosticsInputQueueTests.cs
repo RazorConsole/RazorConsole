@@ -5,6 +5,7 @@ using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
+using RazorConsole.Core.Rendering;
 
 namespace RazorConsole.Tests.Diagnostics;
 
@@ -76,5 +77,5 @@ public sealed class DiagnosticsInputQueueTests
 
     // Nothing is focused, so keys complete at once without dispatching anything.
     private static InputRouter CreateRouter()
-        => new(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        => new(new KeyboardEventManager(new FocusManager(), Substitute.For<IRenderEventDispatcher>()));
 }

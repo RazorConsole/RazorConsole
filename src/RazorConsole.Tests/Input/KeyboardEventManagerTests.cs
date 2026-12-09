@@ -2,17 +2,13 @@
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Tests.Input;
 
@@ -178,8 +174,8 @@ public class KeyboardEventManagerTests
 
         harness.Dispatcher.Reset();
 
-        await harness.FocusManager.FocusNextAsync(harness.FocusToken);
-        await harness.FocusManager.FocusPreviousAsync(harness.FocusToken);
+        await harness.FocusManager.FocusNextAsync(CancellationToken.None);
+        await harness.FocusManager.FocusPreviousAsync(CancellationToken.None);
 
         var nextChar = new ConsoleKeyInfo('b', ConsoleKey.B, shift: false, alt: false, control: false);
         await harness.Manager.HandleKeyAsync(nextChar, CancellationToken.None);
@@ -562,24 +558,14 @@ public class KeyboardEventManagerTests
 
     private sealed class KeyboardHarness : IAsyncDisposable
     {
-        private readonly ConsoleRenderer _renderer;
-        private readonly ConsoleLiveDisplayContext _context;
-        private readonly FocusManager.FocusSession _session;
-
         private KeyboardHarness(
             FocusManager focusManager,
             KeyboardEventManager manager,
-            TestKeyboardEventDispatcher dispatcher,
-            ConsoleRenderer renderer,
-            ConsoleLiveDisplayContext context,
-            FocusManager.FocusSession session)
+            TestKeyboardEventDispatcher dispatcher)
         {
             FocusManager = focusManager;
             Manager = manager;
             Dispatcher = dispatcher;
-            _renderer = renderer;
-            _context = context;
-            _session = session;
         }
 
         public FocusManager FocusManager { get; }
@@ -587,8 +573,6 @@ public class KeyboardEventManagerTests
         public KeyboardEventManager Manager { get; }
 
         public TestKeyboardEventDispatcher Dispatcher { get; }
-
-        public CancellationToken FocusToken => _session.Token;
 
         public static async Task<KeyboardHarness> CreateAsync(params FocusElementSpec[] elements)
         {
@@ -601,63 +585,38 @@ public class KeyboardEventManagerTests
             var dispatcher = new TestKeyboardEventDispatcher();
             var manager = new KeyboardEventManager(focusManager, dispatcher, NullLogger<KeyboardEventManager>.Instance);
 
-            var services = new ServiceCollection().BuildServiceProvider();
-            var renderer = TestHelpers.CreateTestRenderer(services);
-            var canvas = new NoopCanvas();
-            var view = BuildView(elements);
-            var terminalMonitor = new TerminalMonitor();
-            var context = new ConsoleLiveDisplayContext(canvas, renderer, terminalMonitor, view);
-
-            var session = focusManager.BeginSession(context, view, CancellationToken.None);
-            dispatcher.RenderedRoot = view.VdomRoot;
-            if (view.VdomRoot is not null)
-            {
-                var snapshot = new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables);
-                ((IObserver<ConsoleRenderer.RenderSnapshot>)focusManager).OnNext(snapshot);
-            }
-            await session.InitializationTask.ConfigureAwait(false);
-
-            return new KeyboardHarness(focusManager, manager, dispatcher, renderer, context, session);
+            var harness = new KeyboardHarness(focusManager, manager, dispatcher);
+            harness.PushSnapshot(elements);
+            await focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
+            return harness;
         }
 
         /// <summary>A newer render reaches FocusManager, as the renderer's notification would.</summary>
         public void PushSnapshot(params FocusElementSpec[] elements)
         {
-            var view = BuildView(elements);
-            Dispatcher.RenderedRoot = view.VdomRoot;
-            if (view.VdomRoot is not null)
-            {
-                ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
-                    new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-            }
+            Render(elements);
+            ((IRenderTracker)FocusManager).OnRender(new ConsoleRenderer.RenderSnapshot(Dispatcher.RenderedRoot, null, []));
         }
 
         /// <summary>The renderer renders, but FocusManager has not seen that render yet.</summary>
         public void Render(params FocusElementSpec[] elements)
-            => Dispatcher.RenderedRoot = BuildView(elements).VdomRoot;
+            => Dispatcher.RenderedRoot = BuildRoot(elements);
 
         /// <summary>FocusManager catches up to a render the renderer has already moved past.</summary>
         public void PushSnapshotOnly(params FocusElementSpec[] elements)
-        {
-            var view = BuildView(elements);
-            ((IObserver<ConsoleRenderer.RenderSnapshot>)FocusManager).OnNext(
-                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-        }
+            => ((IRenderTracker)FocusManager).OnRender(new ConsoleRenderer.RenderSnapshot(BuildRoot(elements), null, []));
 
         public ValueTask DisposeAsync()
-        {
-            _session.Dispose();
-            _context.Dispose();
-            GC.KeepAlive(_renderer);
-            return ValueTask.CompletedTask;
-        }
+            => ValueTask.CompletedTask;
 
-        private static ConsoleViewResult BuildView(IEnumerable<FocusElementSpec> elements)
+        private static VNode BuildRoot(IEnumerable<FocusElementSpec> elements)
         {
             var root = VNode.CreateElement("div");
             foreach (var element in elements)
             {
+                // The same node identity for a key in every render, as the renderer keeps an element it does not replace.
                 var node = VNode.CreateElement(element.TagName);
+                node.ID = "node-" + element.Key;
                 node.SetAttribute("data-focusable", "true");
                 node.SetKey(element.Key);
                 if (!string.IsNullOrEmpty(element.Value))
@@ -673,11 +632,7 @@ public class KeyboardEventManagerTests
                 root.AddChild(node);
             }
 
-            return ConsoleViewResult.Create(
-                html: "<div></div>",
-                vdomRoot: root,
-                source: TestFrames.Of(new FakeRenderable()),
-                animatedRenderables: Array.Empty<IAnimatedConsoleRenderable>());
+            return root;
         }
     }
 
@@ -779,8 +734,14 @@ public class KeyboardEventManagerTests
         harness.Dispatcher.Events.ShouldBeEmpty();
     }
 
-    private sealed class TestKeyboardEventDispatcher : IKeyboardEventDispatcher
+    private sealed class TestKeyboardEventDispatcher : IRenderEventDispatcher
     {
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
         private readonly List<DispatchedEvent> _events = new();
 
         public IReadOnlyList<DispatchedEvent> Events => _events;
@@ -818,30 +779,5 @@ public class KeyboardEventManagerTests
     }
 
     private readonly record struct DispatchedEvent(ulong HandlerId, EventArgs Args);
-
-    private sealed class NoopCanvas : ConsoleLiveDisplayContext.ILiveDisplayCanvas
-    {
-        public void UpdateTarget(FrameSource? source)
-        {
-        }
-
-        public void Refresh()
-        {
-            Refreshed?.Invoke();
-        }
-
-        public Task WhenIdleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public event Action? Refreshed;
-    }
-
-    private sealed class FakeRenderable : IRenderable
-    {
-        public Measurement Measure(RenderOptions options, int maxWidth)
-            => new(0, maxWidth);
-
-        public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
-            => Array.Empty<Segment>();
-    }
 }
 

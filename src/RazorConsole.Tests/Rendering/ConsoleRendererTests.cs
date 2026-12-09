@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using RazorConsole.Core;
-using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 using RazorConsole.Tests.TestComponents;
@@ -364,7 +363,7 @@ public sealed class ConsoleRendererTests
         var onFocus = mounted.Root.ShouldNotBeNull().Events.Single(e => e.Name == "onfocus").HandlerId;
 
         // As FocusManager.FocusAsync does from OnAfterRenderAsync: the event is raised while the batch that inserted the span is still in progress.
-        var dispatcher = new RendererKeyboardEventDispatcher(renderer);
+        var dispatcher = new RendererEventDispatcher(renderer);
         component.AfterShow = () => dispatcher.DispatchAsync(_ => onFocus, new FocusEventArgs { Type = "focus" }, CancellationToken.None);
         await component.ShowAsync();
         await component.Dispatched;
