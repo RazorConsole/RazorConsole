@@ -149,7 +149,7 @@ The first command that needs one starts a background **session host**: the same 
 | Selector | Matches |
 | --- | --- |
 | `hook:<name>` | The element with `data-vnode-hook="<name>"`. The most stable choice: add the attribute to what you want to drive. |
-| `focus:<key>` | The element with this focus key. |
+| `focus:<key>` | The element with this focus key: its `@key`, or for an element without one its generated id. |
 | `key:<key>`, `id:<id>` | The element with this `@key`, or this generated id. |
 | `text:<substring>`, `text~:<regex>` | The element that holds this text, including a `<Markup>` element with this content. |
 | `tag:<name>[attr=value]` | An element by tag and attributes. |

@@ -287,9 +287,9 @@ public sealed class FocusManagerTests
 
         tracker.OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
         await manager.FocusNextAsync(TestContext.Current.CancellationToken);
-        manager.CurrentFocusKey.ShouldBe("0.1");
+        manager.CurrentFocusKey.ShouldBe(cancel.ID);
 
-        // A button inserted ahead moves "cancel" to another path: the focus is the node, not the position.
+        // A button inserted ahead moves "cancel" to another position: the focus is the node, and so is its key.
         var inserted = VNode.CreateElement("button");
         inserted.SetEvent("onclick", 3UL);
         root.InsertChild(0, inserted);
@@ -297,7 +297,7 @@ public sealed class FocusManagerTests
 
         manager.TryGetFocusedTarget(out var focused).ShouldBeTrue();
         focused!.VNodeId.ShouldBe(cancel.ID);
-        manager.CurrentFocusKey.ShouldBe("0.2");
+        manager.CurrentFocusKey.ShouldBe(cancel.ID);
     }
 
     [Fact]

@@ -111,7 +111,7 @@ You can programmatically control focus by injecting `FocusManager` into your com
 
 #### FocusAsync(string key)
 
-Focus a specific element by its key:
+Focus a specific element by its key. An element's focus key is its `@key`; an element without one is known by its generated node id, which stays the same while the element is rendered but cannot be predicted, so give `@key` to any element you focus by key:
 
 ```razor
 @using RazorConsole.Core.Focus
@@ -429,7 +429,7 @@ Here's a complete example demonstrating focus management:
 
 ## Best Practices
 
-1. **Always use `@key` attributes** on focusable elements to ensure stable focus keys
+1. **Always use `@key` attributes** on focusable elements, so their focus keys are names you choose rather than generated node ids
 2. **Set `FocusOrder`** on form elements to create a logical tab sequence
 3. **Handle focus events** to provide visual feedback when elements receive/lose focus
 4. **Use `FocusManager` programmatically** for complex navigation scenarios or when focus needs to change based on application logic

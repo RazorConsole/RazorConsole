@@ -394,42 +394,12 @@ public sealed class FocusManager : IRenderTracker
 
     // Walks the tree without collecting every target: this runs in every render batch.
     private static FocusTarget? FindFocusableById(VNode? root, string id)
-    {
-        if (root is null)
-        {
-            return null;
-        }
-
-        var path = new List<int> { 0 };
-        return Find(root, path);
-
-        FocusTarget? Find(VNode node, List<int> path)
-        {
-            if (node.Kind == VNodeKind.Element && node.ID == id)
-            {
-                return IsFocusable(node) ? new FocusTarget(node, [.. path]) : null;
-            }
-
-            var children = node.Children;
-            for (var i = 0; i < children.Count; i++)
-            {
-                path.Add(i);
-                var found = Find(children[i], path);
-                path.RemoveAt(path.Count - 1);
-                if (found is not null)
-                {
-                    return found;
-                }
-            }
-
-            return null;
-        }
-    }
+        => FindNode(root, id) is { } node && IsFocusable(node) ? new FocusTarget(node) : null;
 
     private static List<FocusTarget> CollectTargets(VNode root)
     {
         var targets = new List<FocusTarget>();
-        CollectRecursive(root, [0], targets);
+        CollectRecursive(root, targets);
 
         // Without any focus order, DOM order stands and there is nothing to sort.
         if (!targets.Exists(static target => target.Attributes.ContainsKey("data-focus-order")))
@@ -453,19 +423,16 @@ public sealed class FocusManager : IRenderTracker
             .ToList();
     }
 
-    private static void CollectRecursive(VNode node, List<int> path, List<FocusTarget> targets)
+    private static void CollectRecursive(VNode node, List<FocusTarget> targets)
     {
         if (node.Kind == VNodeKind.Element && IsFocusable(node))
         {
-            targets.Add(new FocusTarget(node, [.. path]));
+            targets.Add(new FocusTarget(node));
         }
 
-        var children = node.Children;
-        for (var i = 0; i < children.Count; i++)
+        foreach (var child in node.Children)
         {
-            path.Add(i);
-            CollectRecursive(children[i], path, targets);
-            path.RemoveAt(path.Count - 1);
+            CollectRecursive(child, targets);
         }
     }
 
@@ -503,19 +470,22 @@ public sealed class FocusManager : IRenderTracker
     internal readonly record struct FocusTargetInfo(string Key, string VNodeId, bool IsFocused);
 
     /// <summary>
-    /// A focusable element of one render: its node, and the key it is known by (its <c>@key</c>, else its path).
+    /// A focusable element of one render: its node, and the key it is known by.
     /// </summary>
     internal sealed class FocusTarget
     {
         private readonly VNode _vnode;
 
-        public FocusTarget(VNode vnode, int[] path)
+        public FocusTarget(VNode vnode)
         {
             _vnode = vnode;
-            Key = vnode.Key ?? string.Join('.', path);
         }
 
-        public string Key { get; }
+        /// <summary>
+        /// Gets the element's <c>@key</c>, else its node identity: either way it stays the same in every render that
+        /// keeps the element, wherever it moves.
+        /// </summary>
+        public string Key => _vnode.Key ?? _vnode.ID;
 
         /// <summary>Gets the node's identity, which stays the same in every render that keeps the element.</summary>
         public string VNodeId => _vnode.ID;
