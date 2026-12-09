@@ -3,15 +3,12 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging.Abstractions;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Tests.Input;
 
@@ -588,42 +585,31 @@ public class KeyboardEventManagerTests
             var dispatcher = new TestKeyboardEventDispatcher();
             var manager = new KeyboardEventManager(focusManager, dispatcher, NullLogger<KeyboardEventManager>.Instance);
 
-            var view = BuildView(elements);
-            dispatcher.RenderedRoot = view.VdomRoot;
-            ((IRenderTracker)focusManager).OnRender(new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
+            var harness = new KeyboardHarness(focusManager, manager, dispatcher);
+            harness.PushSnapshot(elements);
             await focusManager.WhenRenderFocusChangesDeliveredAsync().ConfigureAwait(false);
-
-            return new KeyboardHarness(focusManager, manager, dispatcher);
+            return harness;
         }
 
         /// <summary>A newer render reaches FocusManager, as the renderer's notification would.</summary>
         public void PushSnapshot(params FocusElementSpec[] elements)
         {
-            var view = BuildView(elements);
-            Dispatcher.RenderedRoot = view.VdomRoot;
-            if (view.VdomRoot is not null)
-            {
-                ((IRenderTracker)FocusManager).OnRender(
-                    new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-            }
+            Render(elements);
+            ((IRenderTracker)FocusManager).OnRender(new ConsoleRenderer.RenderSnapshot(Dispatcher.RenderedRoot, null, []));
         }
 
         /// <summary>The renderer renders, but FocusManager has not seen that render yet.</summary>
         public void Render(params FocusElementSpec[] elements)
-            => Dispatcher.RenderedRoot = BuildView(elements).VdomRoot;
+            => Dispatcher.RenderedRoot = BuildRoot(elements);
 
         /// <summary>FocusManager catches up to a render the renderer has already moved past.</summary>
         public void PushSnapshotOnly(params FocusElementSpec[] elements)
-        {
-            var view = BuildView(elements);
-            ((IRenderTracker)FocusManager).OnRender(
-                new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-        }
+            => ((IRenderTracker)FocusManager).OnRender(new ConsoleRenderer.RenderSnapshot(BuildRoot(elements), null, []));
 
         public ValueTask DisposeAsync()
             => ValueTask.CompletedTask;
 
-        private static ConsoleViewResult BuildView(IEnumerable<FocusElementSpec> elements)
+        private static VNode BuildRoot(IEnumerable<FocusElementSpec> elements)
         {
             var root = VNode.CreateElement("div");
             foreach (var element in elements)
@@ -646,11 +632,7 @@ public class KeyboardEventManagerTests
                 root.AddChild(node);
             }
 
-            return ConsoleViewResult.Create(
-                html: "<div></div>",
-                vdomRoot: root,
-                source: TestFrames.Of(new FakeRenderable()),
-                animatedRenderables: Array.Empty<IAnimatedConsoleRenderable>());
+            return root;
         }
     }
 
@@ -797,30 +779,5 @@ public class KeyboardEventManagerTests
     }
 
     private readonly record struct DispatchedEvent(ulong HandlerId, EventArgs Args);
-
-    private sealed class NoopCanvas : ConsoleLiveDisplayContext.ILiveDisplayCanvas
-    {
-        public void UpdateTarget(FrameSource? source)
-        {
-        }
-
-        public void Refresh()
-        {
-            Refreshed?.Invoke();
-        }
-
-        public Task WhenIdleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public event Action? Refreshed;
-    }
-
-    private sealed class FakeRenderable : IRenderable
-    {
-        public Measurement Measure(RenderOptions options, int maxWidth)
-            => new(0, maxWidth);
-
-        public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
-            => Array.Empty<Segment>();
-    }
 }
 

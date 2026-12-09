@@ -1,136 +1,129 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
-using DismissBannerForm = RazorConsole.Tests.Focus.FocusRenderSyncDemoTests.DismissBannerForm;
 
 namespace RazorConsole.Tests.Focus;
 
 /// <summary>
-/// <see cref="FocusManager.FocusChanged"/> runs on the renderer's dispatcher, where component code runs, whichever
-/// thread moved the focus.
+/// The focus follows the renderer in step (issue #513), and <see cref="FocusManager.FocusChanged"/> runs on the
+/// renderer's dispatcher, where component code runs, whichever thread moved the focus.
 /// </summary>
-public sealed class FocusChangedThreadTests
+public sealed class FocusChangedThreadTests : IAsyncDisposable
 {
-    [Fact]
-    public async Task FirstRender_RaisesFocusChanged_OnTheDispatcher()
-    {
-        await using var app = await App.StartAsync();
+    private static readonly ConsoleKeyInfo Tab = new('\t', ConsoleKey.Tab, false, false, false);
+    private static readonly ConsoleKeyInfo Enter = new('\r', ConsoleKey.Enter, false, false, false);
 
-        app.Changes.ShouldBe([("dismiss", true)]);
-    }
+    private readonly ConsoleRenderer _renderer = TestHelpers.CreateTestRenderer();
+    private readonly DismissBannerForm _form = new();
+    private readonly List<(string Key, bool OnDispatcher)> _changes = [];
+    private FocusManager _focus = null!;
+    private KeyboardEventManager _keyboard = null!;
+    private IDisposable? _tracking;
 
-    [Fact]
-    public async Task Tab_OnTheInputThread_RaisesFocusChanged_OnTheDispatcher()
-    {
-        await using var app = await App.StartAsync();
-
-        await Task.Run(() => app.Keyboard.HandleKeyAsync(new ConsoleKeyInfo('\t', ConsoleKey.Tab, false, false, false), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
-
-        app.Changes.ShouldBe([("dismiss", true), ("save", true)]);
-    }
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task FocusAsync_FromABackgroundThread_RaisesFocusChanged_OnTheDispatcher()
+    public async Task FocusChanged_RunsOnTheDispatcher_WhateverMovedTheFocus()
     {
-        await using var app = await App.StartAsync();
+        await StartAsync();
 
-        (await Task.Run(() => app.Focus.FocusAsync("save", TestContext.Current.CancellationToken), TestContext.Current.CancellationToken)).ShouldBeTrue();
+        await Task.Run(() => _keyboard.HandleKeyAsync(Tab, Token), Token);
+        await Task.Run(() => _focus.FocusAsync("dismiss", Token), Token);
 
-        app.Changes.ShouldBe([("dismiss", true), ("save", true)]);
-    }
+        // Enter clicks "Dismiss banner", whose render removes it: the next Enter already goes to "Save".
+        await _keyboard.HandleKeyAsync(Enter, Token);
+        await _focus.WhenRenderFocusChangesDeliveredAsync();
+        await _keyboard.HandleKeyAsync(Enter, Token);
 
-    [Fact]
-    public async Task RenderThatRemovesTheFocusedElement_RaisesFocusChanged_OnTheDispatcher()
-    {
-        await using var app = await App.StartAsync();
-
-        // Enter clicks "Dismiss banner", whose render removes it; the focus moves to "Save".
-        await app.Keyboard.HandleKeyAsync(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false), TestContext.Current.CancellationToken);
-        await app.Focus.WhenRenderFocusChangesDeliveredAsync();
-
-        app.Changes.ShouldBe([("dismiss", true), ("save", true)]);
+        _form.Saved.ShouldBeTrue();
+        Changes().ShouldBe([("dismiss", true), ("save", true), ("dismiss", true), ("save", true)]);
     }
 
     [Fact]
     public async Task FocusChanged_ThatTheFocusMovedPast_IsSkipped()
     {
-        await using var app = await App.StartAsync();
+        await StartAsync();
 
         // The dispatcher is busy while the focus moves twice: by the time it is free, "dismiss" is focused again, and
         // reporting "save" then would name an element that no longer has the focus.
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        var blocking = Task.Run(() => app.Renderer.Dispatcher.InvokeAsync(() =>
+        var blocking = Task.Run(() => _renderer.Dispatcher.InvokeAsync(() =>
         {
             started.Set();
             release.Wait(TimeSpan.FromSeconds(10));
-        }), TestContext.Current.CancellationToken);
-        started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue();
-
-        var toSave = app.Focus.FocusAsync("save", TestContext.Current.CancellationToken);
-        var backToDismiss = app.Focus.FocusAsync("dismiss", TestContext.Current.CancellationToken);
+        }), Token);
+        started.Wait(TimeSpan.FromSeconds(10), Token).ShouldBeTrue();
+        var moves = Task.WhenAll(_focus.FocusAsync("save", Token), _focus.FocusAsync("dismiss", Token));
         release.Set();
         await blocking;
-        await Task.WhenAll(toSave, backToDismiss);
+        await moves;
 
-        app.Changes[^1].ShouldBe(("dismiss", true));
-        app.Changes.ShouldNotContain(("save", true));
+        Changes().ShouldBe([("dismiss", true), ("dismiss", true)]);
     }
 
-    private sealed class App : IAsyncDisposable
+    public ValueTask DisposeAsync()
     {
-        private readonly List<(string Key, bool OnDispatcher)> _changes = [];
-        private IDisposable? _tracking;
+        _tracking?.Dispose();
+        ((IDisposable)_renderer).Dispose();
+        return ValueTask.CompletedTask;
+    }
 
-        private App(ConsoleRenderer renderer)
+    private async Task StartAsync()
+    {
+        var dispatcher = new RendererEventDispatcher(_renderer);
+        _focus = new FocusManager(dispatcher);
+        _keyboard = new KeyboardEventManager(_focus, dispatcher);
+        _focus.FocusChanged += (_, e) =>
         {
-            Renderer = renderer;
-            var dispatcher = new RendererEventDispatcher(renderer);
-            Focus = new FocusManager(dispatcher);
-            Keyboard = new KeyboardEventManager(Focus, dispatcher);
-            Focus.FocusChanged += (_, e) =>
+            lock (_changes)
             {
-                lock (_changes)
-                {
-                    _changes.Add((e.Key, Renderer.Dispatcher.CheckAccess()));
-                }
-            };
-        }
-
-        public ConsoleRenderer Renderer { get; }
-
-        public FocusManager Focus { get; }
-
-        public KeyboardEventManager Keyboard { get; }
-
-        public (string Key, bool OnDispatcher)[] Changes
-        {
-            get
-            {
-                lock (_changes)
-                {
-                    return [.. _changes];
-                }
+                _changes.Add((e.Key, _renderer.Dispatcher.CheckAccess()));
             }
+        };
+
+        await _renderer.MountComponentAsync(_form, ParameterView.Empty, Token);
+        _tracking = await _renderer.TrackAsync(_focus);
+        await _focus.WhenRenderFocusChangesDeliveredAsync();
+    }
+
+    private (string Key, bool OnDispatcher)[] Changes()
+    {
+        lock (_changes)
+        {
+            return [.. _changes];
+        }
+    }
+
+    // [Dismiss banner] [Save]  --Enter on Dismiss-->  [Save]
+    private sealed class DismissBannerForm : ComponentBase
+    {
+        private bool _dismissed;
+
+        public bool Saved { get; private set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "div");
+            if (!_dismissed)
+            {
+                Button(builder, 1, "dismiss", () => _dismissed = true);
+            }
+
+            Button(builder, 10, "save", () => Saved = true);
+            builder.CloseElement();
         }
 
-        public static async Task<App> StartAsync()
+        private void Button(RenderTreeBuilder builder, int sequence, string key, Action onClick)
         {
-            var app = new App(TestHelpers.CreateTestRenderer());
-            await app.Renderer.MountComponentAsync(new DismissBannerForm(), ParameterView.Empty, TestContext.Current.CancellationToken);
-            app._tracking = await app.Renderer.TrackAsync(app.Focus);
-            await app.Focus.WhenRenderFocusChangesDeliveredAsync();
-            return app;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            _tracking?.Dispose();
-            ((IDisposable)Renderer).Dispose();
-            return ValueTask.CompletedTask;
+            builder.OpenElement(sequence, "button");
+            builder.SetKey(key);
+            builder.AddAttribute(sequence + 1, "onclick", EventCallback.Factory.Create(this, onClick));
+            builder.CloseElement();
         }
     }
 }

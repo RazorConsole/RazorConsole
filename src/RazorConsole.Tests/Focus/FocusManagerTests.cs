@@ -3,47 +3,31 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
-using RazorConsole.Core.Controllers;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Rendering;
-using RazorConsole.Core.Rendering.ComponentMarkup;
 using RazorConsole.Core.Vdom;
-using Spectre.Console.Rendering;
 
 namespace RazorConsole.Tests.Focus;
 
 public sealed class FocusManagerTests
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
-    public async Task FirstRender_SelectsFirstFocusable()
+    public async Task Navigation_StartsOnTheFirstTarget_AndWrapsBothWays()
     {
         var manager = new FocusManager();
-        var keys = new[] { "first", "second" };
-        var initial = CreateView(keys, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-
+        await RenderAsync(manager, Spans("first", "second", "third"));
         manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("first");
-    }
 
-    [Fact]
-    public async Task FocusPreviousAsync_WrapsAround()
-    {
-        var manager = new FocusManager();
-        var keys = new[] { "first", "second", "third" };
-        var initial = CreateView(keys, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-
-        await manager.FocusNextAsync(CancellationToken.None);
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("third");
-
-        var changed = await manager.FocusPreviousAsync(CancellationToken.None);
-
-        changed.ShouldBeTrue();
+        (await manager.FocusNextAsync(Token)).ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("second");
+        await manager.FocusNextAsync(Token);
+        await manager.FocusNextAsync(Token);
+        manager.CurrentFocusKey.ShouldBe("first");
+        (await manager.FocusPreviousAsync(Token)).ShouldBeTrue();
+        manager.CurrentFocusKey.ShouldBe("third");
     }
 
     [Fact]
@@ -51,42 +35,26 @@ public sealed class FocusManagerTests
     {
         var manager = new FocusManager();
         manager.GetFocusTargets().ShouldBeEmpty();
-
-        var keys = new[] { "first", "second", "third" };
-        var initial = CreateView(keys, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-        await manager.FocusNextAsync(CancellationToken.None);
+        await RenderAsync(manager, Spans("first", "second", "third"));
+        await manager.FocusNextAsync(Token);
 
         var targets = manager.GetFocusTargets();
 
-        targets.Select(t => t.Key).ShouldBe(keys);
+        targets.Select(t => t.Key).ShouldBe(["first", "second", "third"]);
         targets.Select(t => t.IsFocused).ShouldBe([false, true, false]);
-        targets.ShouldAllBe(t => !string.IsNullOrEmpty(t.VNodeId));
+        targets.Select(t => t.VNodeId).ShouldBe(["node-first", "node-second", "node-third"]);
     }
 
     [Fact]
     public async Task FirstRender_SelectsElementWithInteractiveEventsWhenNoFocusableAttribute()
     {
         var manager = new FocusManager();
+        var button = VNode.CreateElement("button");
+        button.SetKey("interactive");
+        button.SetEvent("onclick", 1UL);
 
-        var interactive = VNode.CreateElement("button");
-        interactive.SetKey("interactive");
-        interactive.SetEvent("onclick", 1UL);
-        interactive.AddChild(VNode.CreateText("Click"));
+        await RenderAsync(manager, Root(VNode.CreateText("label"), button));
 
-        var root = VNode.CreateElement("div");
-        root.AddChild(interactive);
-
-        var view = ConsoleViewResult.Create(
-            "interactive",
-            root,
-            TestFrames.Of(new FakeRenderable("interactive")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        await PushInitialSnapshotAsync(manager, view);
-
-        manager.HasFocusables.ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("interactive");
     }
 
@@ -95,179 +63,46 @@ public sealed class FocusManagerTests
     {
         var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
+        dispatcher.RenderedRoot = Root(Input("first", 1), Input("second", 4));
 
-        var first = VNode.CreateElement("input");
-        first.SetKey("first");
-        first.SetEvent("onfocus", 1UL);
-        first.SetEvent("onfocusin", 2UL);
-        first.SetEvent("onfocusout", 3UL);
-
-        var second = VNode.CreateElement("input");
-        second.SetKey("second");
-        second.SetEvent("onfocus", 4UL);
-        second.SetEvent("onfocusin", 5UL);
-        second.SetEvent("onfocusout", 6UL);
-
-        var root = VNode.CreateElement("div");
-        root.AddChild(first);
-        root.AddChild(second);
-        dispatcher.RenderedRoot = root;
-
-        var view = ConsoleViewResult.Create(
-            "focus",
-            root,
-            TestFrames.Of(new FakeRenderable("focus")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        await PushInitialSnapshotAsync(manager, view);
-
-        dispatcher.Events.ShouldBe(new[]
-        {
-            ("focusin", 2UL),
-            ("focus", 1UL)
-        });
-
+        await RenderAsync(manager, dispatcher.RenderedRoot);
+        dispatcher.Events.ShouldBe([("focusin", 2UL), ("focus", 1UL)]);
         dispatcher.Events.Clear();
+        await manager.FocusNextAsync(Token);
 
-        await manager.FocusNextAsync(CancellationToken.None);
-
-        dispatcher.Events.ShouldBe(new[]
-        {
-            ("focusout", 3UL),
-            ("focusin", 5UL),
-            ("focus", 4UL)
-        });
+        dispatcher.Events.ShouldBe([("focusout", 3UL), ("focusin", 5UL), ("focus", 4UL)]);
     }
 
     [Fact]
-    public async Task FocusNextAsync_AdvancesFocus()
-    {
-        var manager = new FocusManager();
-        var keys = new[] { "first", "second", "third" };
-        var initial = CreateView(keys, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-
-        manager.HasFocusables.ShouldBeTrue();
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        var changed = await manager.FocusNextAsync(CancellationToken.None);
-
-        changed.ShouldBeTrue();
-        manager.CurrentFocusKey.ShouldBe("second");
-    }
-
-    [Fact]
-    public async Task OnRender_AutomaticallyRefocusesWhenCurrentElementRemoved()
+    public async Task OnRender_RefocusesTheFirstTarget_WhenTheFocusedElementIsRemoved()
     {
         var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
-
-        var first = VNode.CreateElement("input");
-        first.SetKey("first");
-        first.SetEvent("onfocus", 1UL);
-        first.SetEvent("onfocusin", 2UL);
-        first.SetEvent("onfocusout", 3UL);
-
-        var second = VNode.CreateElement("input");
-        second.SetKey("second");
-        second.SetEvent("onfocus", 4UL);
-        second.SetEvent("onfocusin", 5UL);
-        second.SetEvent("onfocusout", 6UL);
-
-        var third = VNode.CreateElement("input");
-        third.SetKey("third");
-        third.SetEvent("onfocus", 7UL);
-        third.SetEvent("onfocusin", 8UL);
-        third.SetEvent("onfocusout", 9UL);
-
-        var root = VNode.CreateElement("div");
-        root.AddChild(first);
-        root.AddChild(second);
-        root.AddChild(third);
-        dispatcher.RenderedRoot = root;
-
-        var view = ConsoleViewResult.Create(
-            "focus",
-            root,
-            TestFrames.Of(new FakeRenderable("focus")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        await PushInitialSnapshotAsync(manager, view);
-
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        // Move focus to the second element
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("second");
-
+        var (first, second, third) = (Input("first", 1), Input("second", 4), Input("third", 7));
+        dispatcher.RenderedRoot = Root(first, second, third);
+        await RenderAsync(manager, dispatcher.RenderedRoot);
+        await manager.FocusNextAsync(Token);
         dispatcher.Events.Clear();
 
-        // Remove the currently focused element (second) from the render list
-        var updatedRoot = VNode.CreateElement("div");
-        updatedRoot.AddChild(first);
-        updatedRoot.AddChild(third);
-        dispatcher.RenderedRoot = updatedRoot;
-
-        var updatedView = ConsoleViewResult.Create(
-            "focus",
-            updatedRoot,
-            TestFrames.Of(new FakeRenderable("focus")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        var snapshot = new ConsoleRenderer.RenderSnapshot(
-            updatedView.VdomRoot!,
-            updatedView.Source,
-            updatedView.AnimatedRenderables);
-
-        ((IRenderTracker)manager).OnRender(snapshot);
-
-        // The refocus happens with the render; its focus events follow once the render batch is over.
+        // The removed element gets no focusout: the render that removed it also retired its handlers.
+        dispatcher.RenderedRoot = Root(first, third);
+        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(dispatcher.RenderedRoot, null, []));
         manager.CurrentFocusKey.ShouldBe("first");
         await manager.WhenRenderFocusChangesDeliveredAsync();
+        await manager.FocusAsync("third", Token);
 
-        await manager.FocusAsync("third", CancellationToken.None);
-
-        // Wait a bit for the async dispatch to complete
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
-
-        // Focus should be on third after explicit focus call
         manager.CurrentFocusKey.ShouldBe("third");
-
-        // Focus events should have been dispatched from both auto-refocus and explicit focus. The removed second
-        // element gets no focusout: the render that removed it also retired its handlers.
-        dispatcher.Events.ShouldBe(new[]
-        {
-            ("focusin", 2UL),   // first gains focus (auto-refocus)
-            ("focus", 1UL),     // first focus event (auto-refocus)
-            ("focusout", 3UL),  // first loses focus
-            ("focusin", 8UL),   // third gains focus
-            ("focus", 7UL)     // third focus event
-        });
+        dispatcher.Events.ShouldBe([("focusin", 2UL), ("focus", 1UL), ("focusout", 3UL), ("focusin", 8UL), ("focus", 7UL)]);
     }
 
     [Fact]
     public async Task OnRender_ClearsFocusWhenAllElementsRemoved()
     {
         var manager = new FocusManager();
-        var keys = new[] { "first", "second" };
-        var initial = CreateView(keys, focusedKey: null);
+        await RenderAsync(manager, Spans("first", "second"));
 
-        await PushInitialSnapshotAsync(manager, initial);
+        await RenderAsync(manager, Spans());
 
-        manager.HasFocusables.ShouldBeTrue();
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        // Remove all focusable elements
-        var emptyView = CreateView(Array.Empty<string>(), focusedKey: null);
-        var snapshot = new ConsoleRenderer.RenderSnapshot(
-            emptyView.VdomRoot!,
-            emptyView.Source,
-            emptyView.AnimatedRenderables);
-
-        ((IRenderTracker)manager).OnRender(snapshot);
-
-        // Focus should be cleared
         manager.HasFocusables.ShouldBeFalse();
         manager.CurrentFocusKey.ShouldBeNull();
     }
@@ -276,24 +111,15 @@ public sealed class FocusManagerTests
     public async Task OnRender_FocusStaysOnTheSameNode_WhenARenderMovesIt()
     {
         var manager = new FocusManager();
-        var tracker = (IRenderTracker)manager;
-        var save = VNode.CreateElement("button");
-        save.SetEvent("onclick", 1UL);
-        var cancel = VNode.CreateElement("button");
-        cancel.SetEvent("onclick", 2UL);
-        var root = VNode.CreateElement("div");
-        root.AddChild(save);
-        root.AddChild(cancel);
-
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
-        await manager.FocusNextAsync(TestContext.Current.CancellationToken);
+        var (save, cancel) = (Button(), Button());
+        var root = Root(save, cancel);
+        await RenderAsync(manager, root);
+        await manager.FocusNextAsync(Token);
         manager.CurrentFocusKey.ShouldBe(cancel.ID);
 
         // A button inserted ahead moves "cancel" to another position: the focus is the node, and so is its key.
-        var inserted = VNode.CreateElement("button");
-        inserted.SetEvent("onclick", 3UL);
-        root.InsertChild(0, inserted);
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
+        root.InsertChild(0, Button());
+        await RenderAsync(manager, root);
 
         manager.TryGetFocusedTarget(out var focused).ShouldBeTrue();
         focused!.VNodeId.ShouldBe(cancel.ID);
@@ -304,137 +130,34 @@ public sealed class FocusManagerTests
     public async Task OnRender_FocusMovesToTheFirstTarget_WhenTheFocusedNodeIsReplaced()
     {
         var manager = new FocusManager();
-        var tracker = (IRenderTracker)manager;
-        var first = CreateView(["first", "second"], focusedKey: null);
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(first.VdomRoot!, first.Source, first.AnimatedRenderables));
-        (await manager.FocusAsync("second", TestContext.Current.CancellationToken)).ShouldBeTrue();
+        await RenderAsync(manager, Spans("first", "second"));
+        (await manager.FocusAsync("second", Token)).ShouldBeTrue();
 
-        // A render that replaced the element (a new node with the same key) took the focused element away, like a DOM
-        // element that is removed and created again.
-        var replaced = CreateView(["first", "second"], focusedKey: null);
-        replaced.VdomRoot!.Children[1].ID = "another-node";
-        tracker.OnRender(new ConsoleRenderer.RenderSnapshot(replaced.VdomRoot, replaced.Source, replaced.AnimatedRenderables));
+        // A new node with the same key, like a DOM element that is removed and created again.
+        var replaced = Spans("first", "second");
+        replaced.Children[1].ID = "another-node";
+        await RenderAsync(manager, replaced);
 
         manager.CurrentFocusKey.ShouldBe("first");
     }
 
     [Fact]
-    public async Task FocusOrder_RespectsFocusOrderAttribute()
+    public async Task FocusOrder_OrderedElementsComeFirst_ThenDomOrder()
     {
         var manager = new FocusManager();
-
-        // Create elements with out-of-order focus-order attributes
-        // DOM order: fourth(4), second(2), third(3)
-        // Expected focus order: second(2), third(3), fourth(4)
-        var fourth = VNode.CreateElement("button");
-        fourth.SetKey("fourth");
-        fourth.SetAttribute("data-focusable", "true");
-        fourth.SetAttribute("data-focus-order", "4");
-        fourth.SetEvent("onclick", 1UL);
-
-        var second = VNode.CreateElement("button");
-        second.SetKey("second");
-        second.SetAttribute("data-focusable", "true");
-        second.SetAttribute("data-focus-order", "2");
-        second.SetEvent("onclick", 2UL);
-
-        var third = VNode.CreateElement("button");
-        third.SetKey("third");
-        third.SetAttribute("data-focusable", "true");
+        var (first, third, second, fourth) = (Span("first"), Span("third"), Span("second"), Span("fourth"));
         third.SetAttribute("data-focus-order", "3");
-        third.SetEvent("onclick", 3UL);
-
-        var root = VNode.CreateElement("div");
-        root.AddChild(fourth);
-        root.AddChild(second);
-        root.AddChild(third);
-
-        var view = ConsoleViewResult.Create(
-            "focus-order",
-            root,
-            TestFrames.Of(new FakeRenderable("focus-order")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        await PushInitialSnapshotAsync(manager, view);
-
-        // First focus should be on element with order 2
-        manager.CurrentFocusKey.ShouldBe("second");
-
-        // Next should be element with order 3
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("third");
-
-        // Next should be element with order 4
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("fourth");
-
-        // Next should wrap to element with order 2
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("second");
-    }
-
-    [Fact]
-    public async Task FocusOrder_MixedWithoutOrderAttribute()
-    {
-        var manager = new FocusManager();
-
-        // Create elements with mixed focus-order attributes
-        // DOM order: first(no order), third(3), second(2), fourth(no order)
-        // Expected focus order: second(2), third(3), first(no order), fourth(no order)
-        var first = VNode.CreateElement("button");
-        first.SetKey("first");
-        first.SetAttribute("data-focusable", "true");
-        first.SetEvent("onclick", 1UL);
-
-        var third = VNode.CreateElement("button");
-        third.SetKey("third");
-        third.SetAttribute("data-focusable", "true");
-        third.SetAttribute("data-focus-order", "3");
-        third.SetEvent("onclick", 2UL);
-
-        var second = VNode.CreateElement("button");
-        second.SetKey("second");
-        second.SetAttribute("data-focusable", "true");
         second.SetAttribute("data-focus-order", "2");
-        second.SetEvent("onclick", 3UL);
+        await RenderAsync(manager, Root(first, third, second, fourth));
 
-        var fourth = VNode.CreateElement("button");
-        fourth.SetKey("fourth");
-        fourth.SetAttribute("data-focusable", "true");
-        fourth.SetEvent("onclick", 4UL);
+        var visited = new List<string?> { manager.CurrentFocusKey };
+        for (var i = 0; i < 4; i++)
+        {
+            await manager.FocusNextAsync(Token);
+            visited.Add(manager.CurrentFocusKey);
+        }
 
-        var root = VNode.CreateElement("div");
-        root.AddChild(first);
-        root.AddChild(third);
-        root.AddChild(second);
-        root.AddChild(fourth);
-
-        var view = ConsoleViewResult.Create(
-            "focus-order",
-            root,
-            TestFrames.Of(new FakeRenderable("focus-order")),
-            Array.Empty<IAnimatedConsoleRenderable>());
-
-        await PushInitialSnapshotAsync(manager, view);
-
-        // First focus should be on element with order 2
-        manager.CurrentFocusKey.ShouldBe("second");
-
-        // Next should be element with order 3
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("third");
-
-        // Next should be first element without order (DOM order)
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        // Next should be fourth element without order (DOM order)
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("fourth");
-
-        // Next should wrap to element with order 2
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("second");
+        visited.ShouldBe(["second", "third", "first", "fourth", "second"]);
     }
 
     [Fact]
@@ -442,123 +165,45 @@ public sealed class FocusManagerTests
     {
         using var renderer = TestHelpers.CreateTestRenderer();
         var host = new KeyedConditionalHost();
-
-        var initialSnapshot = await renderer.MountComponentAsync(host, ParameterView.Empty, CancellationToken.None);
-        var initialSource = initialSnapshot.Source.ShouldNotBeNull();
-        var initialView = ConsoleViewResult.Create(
-            "repro307-initial",
-            initialSnapshot.Root!,
-            initialSource,
-            initialSnapshot.AnimatedRenderables);
-
         var manager = new FocusManager();
+        await renderer.MountComponentAsync(host, ParameterView.Empty, Token);
+        using var tracking = await renderer.TrackAsync(manager);
 
-        PushSnapshot(manager, initialSnapshot);
+        await renderer.Dispatcher.InvokeAsync(() => host.SetParametersAsync(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(KeyedConditionalHost.ShowSecond)] = true })));
 
-        var updateReceived = new TaskCompletionSource<bool>();
-        using var subscription = renderer.Subscribe(new SnapshotObserver(snapshot =>
-        {
-            PushSnapshot(manager, snapshot);
-
-            if (HasFocusableCount(snapshot.Root, 2))
-            {
-                updateReceived.TrySetResult(true);
-            }
-        }));
-
-        await renderer.Dispatcher.InvokeAsync(async () =>
-            await host.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                { nameof(KeyedConditionalHost.ShowSecond), true }
-            })));
-
-        await updateReceived.Task.WaitAsync(TimeSpan.FromSeconds(2), Xunit.TestContext.Current.CancellationToken);
-
-        var focusedByKey = await manager.FocusAsync("test", CancellationToken.None);
-
-        focusedByKey.ShouldBeTrue();
+        (await manager.FocusAsync("test", Token)).ShouldBeTrue();
         manager.CurrentFocusKey.ShouldBe("test");
     }
 
     [Fact]
-    public async Task FocusAsync_TargetNotYetRendered_AppliesWhenTargetAppears()
+    public async Task FocusAsync_TargetNotYetRendered_AppliesOnceWhenTargetAppears()
     {
         var manager = new FocusManager();
-        var initial = CreateView(new[] { "first" }, focusedKey: null);
+        await RenderAsync(manager, Spans("first"));
+        (await manager.FocusAsync("later", Token)).ShouldBeFalse();
 
-        await PushInitialSnapshotAsync(manager, initial);
-
+        // Renders before the target exists keep the request.
+        await RenderAsync(manager, Spans("first"));
         manager.CurrentFocusKey.ShouldBe("first");
-
-        var focusedImmediately = await manager.FocusAsync("later", CancellationToken.None);
-        focusedImmediately.ShouldBeFalse();
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        var updated = CreateView(new[] { "first", "later" }, focusedKey: null);
-        await PushInitialSnapshotAsync(manager, updated);
-
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
-
-        manager.CurrentFocusKey.ShouldBe("later");
-    }
-
-    [Fact]
-    public async Task FocusAsync_TargetNotYetRendered_PendingClearsAfterMatch()
-    {
-        var manager = new FocusManager();
-        var initial = CreateView(new[] { "first" }, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-
-        var focusedImmediately = await manager.FocusAsync("later", CancellationToken.None);
-        focusedImmediately.ShouldBeFalse();
-
-        var updated = CreateView(new[] { "first", "later" }, focusedKey: null);
-        await PushInitialSnapshotAsync(manager, updated);
-
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        await RenderAsync(manager, Spans("first", "later"));
         manager.CurrentFocusKey.ShouldBe("later");
 
-        await manager.FocusNextAsync(CancellationToken.None);
+        await manager.FocusNextAsync(Token);
+        await RenderAsync(manager, Spans("first", "later"));
         manager.CurrentFocusKey.ShouldBe("first");
-    }
-
-    [Fact]
-    public async Task FocusAsync_TargetNotYetRendered_SurvivesSnapshotsWithoutIt()
-    {
-        var manager = new FocusManager();
-        var initial = CreateView(new[] { "first" }, focusedKey: null);
-
-        await PushInitialSnapshotAsync(manager, initial);
-
-        (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
-
-        // Snapshots rendered before the target exists must not drop the request.
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
-
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
-        manager.CurrentFocusKey.ShouldBe("later");
     }
 
     [Fact]
     public async Task FocusAsync_TargetNotYetRendered_IsCancelledByTabNavigation()
     {
         var manager = new FocusManager();
-        var initial = CreateView(new[] { "first", "second" }, focusedKey: null);
+        await RenderAsync(manager, Spans("first", "second"));
 
-        await PushInitialSnapshotAsync(manager, initial);
+        (await manager.FocusAsync("later", Token)).ShouldBeFalse();
+        await manager.FocusNextAsync(Token);
+        await RenderAsync(manager, Spans("first", "second", "later"));
 
-        (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
-        await manager.FocusNextAsync(CancellationToken.None);
-        manager.CurrentFocusKey.ShouldBe("second");
-
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "second", "later" }, focusedKey: null));
-
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
         manager.CurrentFocusKey.ShouldBe("second");
     }
 
@@ -567,24 +212,11 @@ public sealed class FocusManagerTests
     {
         // Components can ask for focus while mounting, before tracking hands the manager its first render.
         var manager = new FocusManager();
-        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeFalse();
+        (await manager.FocusAsync("second", Token)).ShouldBeFalse();
 
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "second" }, focusedKey: null));
+        await RenderAsync(manager, Spans("first", "second"));
 
         manager.CurrentFocusKey.ShouldBe("second");
-    }
-
-    [Fact]
-    public async Task FirstRender_KeepsPendingFocusForTargetNotYetRendered()
-    {
-        var manager = new FocusManager();
-        (await manager.FocusAsync("later", CancellationToken.None)).ShouldBeFalse();
-
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first" }, focusedKey: null));
-        manager.CurrentFocusKey.ShouldBe("first");
-
-        await PushInitialSnapshotAsync(manager, CreateView(new[] { "first", "later" }, focusedKey: null));
-        manager.CurrentFocusKey.ShouldBe("later");
     }
 
     [Fact]
@@ -592,15 +224,12 @@ public sealed class FocusManagerTests
     {
         var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
-        var view = CreateInputsView(firstIdBase: 1UL);
-        dispatcher.RenderedRoot = view.VdomRoot;
-
-        await PushInitialSnapshotAsync(manager, view);
-        manager.CurrentFocusKey.ShouldBe("first");
+        dispatcher.RenderedRoot = Root(Input("first", 1), Input("second", 4));
+        await RenderAsync(manager, dispatcher.RenderedRoot);
 
         // "first" re-renders (new handler ids) before FocusManager sees that render.
-        dispatcher.RenderedRoot = CreateInputsView(firstIdBase: 11UL).VdomRoot;
-        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
+        dispatcher.RenderedRoot = Root(Input("first", 11), Input("second", 4));
+        (await manager.FocusAsync("second", Token)).ShouldBeTrue();
 
         dispatcher.Events.ShouldContain(("focusout", 13UL));
         dispatcher.Events.ShouldContain(("focus", 4UL));
@@ -612,13 +241,11 @@ public sealed class FocusManagerTests
     {
         var dispatcher = new TestFocusEventDispatcher { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
         var manager = new FocusManager(dispatcher);
-        var view = CreateInputsView(firstIdBase: 1UL);
-        dispatcher.RenderedRoot = view.VdomRoot;
+        dispatcher.RenderedRoot = Root(Input("first", 1), Input("second", 4));
 
-        // "first" takes focus, but its focus events wait for the busy dispatcher; meanwhile focus moves on,
-        // like a page focusing its table after loading.
-        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
-        var focusSecond = manager.FocusAsync("second", CancellationToken.None);
+        // "first" takes focus, but its focus events wait for the busy dispatcher; meanwhile focus moves on.
+        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(dispatcher.RenderedRoot, null, []));
+        var focusSecond = manager.FocusAsync("second", Token);
         dispatcher.Gate.SetResult();
         (await focusSecond).ShouldBeTrue();
         await manager.WhenRenderFocusChangesDeliveredAsync();
@@ -634,174 +261,79 @@ public sealed class FocusManagerTests
     {
         var dispatcher = new TestFocusEventDispatcher();
         var manager = new FocusManager(dispatcher);
-        var view = CreateInputsView(firstIdBase: 1UL);
-        dispatcher.RenderedRoot = view.VdomRoot;
-
-        await PushInitialSnapshotAsync(manager, view);
+        dispatcher.RenderedRoot = Root(Input("first", 1), Input("second", 4));
+        await RenderAsync(manager, dispatcher.RenderedRoot);
         dispatcher.Events.Clear();
 
         // Both inputs are gone from the current render; FocusManager has not seen that render yet.
-        dispatcher.RenderedRoot = VNode.CreateElement("div");
-        (await manager.FocusAsync("second", CancellationToken.None)).ShouldBeTrue();
+        dispatcher.RenderedRoot = Root();
+        (await manager.FocusAsync("second", Token)).ShouldBeTrue();
 
         manager.CurrentFocusKey.ShouldBe("second");
         dispatcher.Events.ShouldBeEmpty();
     }
 
-    private static ConsoleViewResult CreateInputsView(ulong firstIdBase)
-    {
-        // The same nodes in every view, as the renderer keeps an element that a render does not replace.
-        var first = VNode.CreateElement("input");
-        first.ID = "node-first";
-        first.SetKey("first");
-        first.SetEvent("onfocus", firstIdBase);
-        first.SetEvent("onfocusin", firstIdBase + 1);
-        first.SetEvent("onfocusout", firstIdBase + 2);
-
-        var second = VNode.CreateElement("input");
-        second.ID = "node-second";
-        second.SetKey("second");
-        second.SetEvent("onfocus", 4UL);
-        second.SetEvent("onfocusin", 5UL);
-        second.SetEvent("onfocusout", 6UL);
-
-        var root = VNode.CreateElement("div");
-        root.AddChild(first);
-        root.AddChild(second);
-        return ConsoleViewResult.Create("focus", root, TestFrames.Of(new FakeRenderable("focus")), Array.Empty<IAnimatedConsoleRenderable>());
-    }
-
     // A render reaches the manager as the renderer would hand it over, and the focus events it causes are delivered.
-    private static async Task PushInitialSnapshotAsync(FocusManager manager, ConsoleViewResult view)
+    private static async Task RenderAsync(FocusManager manager, VNode root)
     {
-        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(view.VdomRoot, view.Source, view.AnimatedRenderables));
+        ((IRenderTracker)manager).OnRender(new ConsoleRenderer.RenderSnapshot(root, null, []));
         await manager.WhenRenderFocusChangesDeliveredAsync();
     }
 
-    private static void PushSnapshot(FocusManager manager, ConsoleRenderer.RenderSnapshot snapshot)
+    private static VNode Root(params VNode[] children)
     {
-        ((IRenderTracker)manager).OnRender(snapshot);
-    }
-
-    private static bool HasFocusableCount(VNode? node, int expectedCount)
-    {
-        if (node is null)
-        {
-            return false;
-        }
-
-        var count = 0;
-        var stack = new Stack<VNode>();
-        stack.Push(node);
-
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-
-            if (current.Kind == VNodeKind.Element && current.Attributes.ContainsKey("data-focusable"))
-            {
-                count++;
-            }
-
-            for (var i = current.Children.Count - 1; i >= 0; i--)
-            {
-                stack.Push(current.Children[i]);
-            }
-        }
-
-        return count == expectedCount;
-    }
-
-    private static ConsoleViewResult CreateView(IReadOnlyList<string> keys, string? focusedKey)
-    {
-        var children = new List<VNode>(keys.Count);
-        foreach (var key in keys)
-        {
-            // The same node identity for a key in every view, as the renderer keeps an element that a render does not replace.
-            var element = VNode.CreateElement("span");
-            element.ID = "node-" + key;
-            element.SetAttribute("data-focusable", "true");
-            element.SetKey(key);
-            element.SetAttribute("data-text", "true");
-
-            if (string.Equals(key, focusedKey, StringComparison.Ordinal))
-            {
-                element.SetAttribute("data-style", "yellow");
-            }
-
-            element.AddChild(VNode.CreateText(key));
-            children.Add(element);
-        }
-
         var root = VNode.CreateElement("div");
-        root.SetAttribute("data-rows", "true");
         foreach (var child in children)
         {
             root.AddChild(child);
         }
 
-        var html = focusedKey ?? "none";
-        var source = TestFrames.Of(new FakeRenderable(html));
-        return ConsoleViewResult.Create(html, root, source, Array.Empty<IAnimatedConsoleRenderable>());
+        return root;
     }
 
-    private sealed class TestCanvas : ConsoleLiveDisplayContext.ILiveDisplayCanvas
+    // The same node identity for a key in every render, as the renderer keeps an element that a render does not replace.
+    private static VNode Span(string key)
     {
-        public void UpdateTarget(FrameSource? source)
-        {
-        }
-
-        public void Refresh()
-        {
-            Refreshed?.Invoke();
-        }
-
-        public Task WhenIdleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public event Action? Refreshed;
+        var span = VNode.CreateElement("span");
+        span.ID = "node-" + key;
+        span.SetKey(key);
+        span.SetAttribute("data-focusable", "true");
+        return span;
     }
 
-    private sealed class FakeRenderable : IRenderable
+    private static VNode Spans(params string[] keys) => Root([.. keys.Select(Span)]);
+
+    private static VNode Button()
     {
-        private readonly string _content;
-
-        public FakeRenderable(string content)
-        {
-            _content = content;
-        }
-
-        public Measurement Measure(RenderOptions options, int maxWidth)
-            => new(0, maxWidth);
-
-        public IEnumerable<Segment> Render(RenderOptions options, int maxWidth)
-            => new[] { new Segment(_content) };
+        var button = VNode.CreateElement("button");
+        button.SetEvent("onclick", 1UL);
+        return button;
     }
 
-    private sealed class FakeComponent : IComponent
+    private static VNode Input(string key, ulong firstHandlerId)
     {
-        public void Attach(RenderHandle renderHandle)
-        {
-        }
-
-        public Task SetParametersAsync(ParameterView parameters)
-            => Task.CompletedTask;
+        var input = Span(key);
+        input.SetEvent("onfocus", firstHandlerId);
+        input.SetEvent("onfocusin", firstHandlerId + 1);
+        input.SetEvent("onfocusout", firstHandlerId + 2);
+        return input;
     }
 
     private sealed class TestFocusEventDispatcher : IRenderEventDispatcher
     {
-        public Task InvokeAsync(Action action)
-        {
-            action();
-            return Task.CompletedTask;
-        }
-
-        public List<(string EventType, ulong HandlerId)> Events { get; } = new();
+        public List<(string EventType, ulong HandlerId)> Events { get; } = [];
 
         /// <summary>The root of the renderer's current render: handler ids are resolved from it, as the renderer does.</summary>
         public VNode? RenderedRoot { get; set; }
 
         /// <summary>When set, every dispatch waits for it before resolving, like a busy renderer dispatcher.</summary>
         public TaskCompletionSource? Gate { get; init; }
+
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
 
         public async Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken)
         {
@@ -815,33 +347,13 @@ public sealed class FocusManagerTests
                 return false;
             }
 
-            var type = eventArgs switch
-            {
-                FocusEventArgs focus => focus.Type ?? string.Empty,
-                _ => eventArgs.GetType().Name,
-            };
-
             lock (Events)
             {
-                Events.Add((type, handlerId));
+                Events.Add((((FocusEventArgs)eventArgs).Type ?? string.Empty, handlerId));
             }
 
             return true;
         }
-    }
-
-    private sealed class SnapshotObserver(Action<ConsoleRenderer.RenderSnapshot> onNext) : IObserver<ConsoleRenderer.RenderSnapshot>
-    {
-        public void OnCompleted()
-        {
-        }
-
-        public void OnError(Exception error)
-        {
-        }
-
-        public void OnNext(ConsoleRenderer.RenderSnapshot value)
-            => onNext(value);
     }
 
     private sealed class KeyedConditionalHost : ComponentBase
@@ -852,35 +364,34 @@ public sealed class FocusManagerTests
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenElement(0, "div");
-
-            builder.OpenComponent<FocusableLeaf>(1);
-            builder.AddAttribute(2, nameof(FocusableLeaf.Label), "first");
-            builder.CloseComponent();
-
+            Leaf(builder, 1, key: null);
             if (ShowSecond)
             {
-                builder.OpenComponent<FocusableLeaf>(3);
-                builder.SetKey("test");
-                builder.AddAttribute(4, nameof(FocusableLeaf.Label), "second");
-                builder.CloseComponent();
+                Leaf(builder, 10, key: "test");
             }
 
             builder.CloseElement();
+        }
+
+        private static void Leaf(RenderTreeBuilder builder, int sequence, string? key)
+        {
+            builder.OpenComponent<FocusableLeaf>(sequence);
+            if (key is not null)
+            {
+                builder.SetKey(key);
+            }
+
+            builder.CloseComponent();
         }
     }
 
     private sealed class FocusableLeaf : ComponentBase
     {
-        [Parameter]
-        public string Label { get; set; } = string.Empty;
-
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenElement(0, "div");
             builder.AddAttribute(1, "data-focusable", "true");
-            builder.AddContent(2, Label);
             builder.CloseElement();
         }
     }
 }
-
