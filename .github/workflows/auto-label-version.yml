@@ -1,8 +1,10 @@
 name: Auto-label with version
 
+# Runs when a merged pull request lands on main. GitHub's default policy blocks
+# pull_request_target on public repositories, so this starts from the push to main
+# and looks up the pull request that the pushed commit came from.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
 
 permissions:
@@ -15,20 +17,34 @@ jobs:
   auto-label-version:
     name: Add version labels
     runs-on: ubuntu-latest
-    # Only run when PR is actually merged (not just closed)
-    if: github.event.pull_request.merged == true
-    
     steps:
+      - name: Find the merged pull request
+        id: get-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          PR_NUMBER=$(gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/pulls"             --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+          if [ -z "$PR_NUMBER" ]; then
+            echo "Commit $COMMIT_SHA did not come from a merged pull request; nothing to label."
+          else
+            echo "Commit $COMMIT_SHA came from PR #$PR_NUMBER"
+          fi
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.get-pr.outputs.pr_number != ''
         uses: actions/checkout@v4.4.0
         with:
           # Need full history to access the merged PR files
           fetch-depth: 0
-          # Checkout the main branch to read the current version
-          ref: main
+          # Read the version from the commit the pull request landed as
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Read version from nuget-package.props
+        if: steps.get-pr.outputs.pr_number != ''
         id: get-version
         run: |
           # Extract VersionPrefix from nuget-package.props
@@ -37,22 +53,14 @@ jobs:
           echo "Version found: v$VERSION_PREFIX"
 
       - name: Add PR to version milestone
+        if: steps.get-pr.outputs.pr_number != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.get-pr.outputs.pr_number }}
           VERSION_MILESTONE: v${{ steps.get-version.outputs.version_prefix }}
         run: |
           echo "Adding PR #$PR_NUMBER to milestone '$VERSION_MILESTONE'"
-          echo "PR author: ${{ github.event.pull_request.user.login }}"
           echo "Repository: ${{ github.repository }}"
-          echo "Head repository: ${{ github.event.pull_request.head.repo.full_name }}"
-          
-          # Check if this is from a fork
-          IS_FORK="false"
-          if [ "${{ github.event.pull_request.head.repo.full_name }}" != "${{ github.repository }}" ]; then
-            IS_FORK="true"
-            echo "⚠ This PR is from a forked repository, using enhanced permissions handling"
-          fi
           
           # Check if milestone exists
           echo "Checking for existing milestone '$VERSION_MILESTONE'..."
@@ -99,9 +107,10 @@ jobs:
           fi
 
       - name: Find and assign linked issues to milestone
+        if: steps.get-pr.outputs.pr_number != ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.get-pr.outputs.pr_number }}
           VERSION_MILESTONE: v${{ steps.get-version.outputs.version_prefix }}
         run: |
           echo "Looking for issues closed by PR #$PR_NUMBER"
@@ -161,9 +170,10 @@ jobs:
           fi
 
       - name: Summary
+        if: steps.get-pr.outputs.pr_number != ''
         env:
           VERSION_MILESTONE: v${{ steps.get-version.outputs.version_prefix }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.get-pr.outputs.pr_number }}
         run: |
           echo "✅ Auto-versioning completed!"
           echo "- Added PR #$PR_NUMBER to milestone '$VERSION_MILESTONE'"

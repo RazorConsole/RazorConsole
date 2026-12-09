@@ -1,14 +1,16 @@
 name: Deploy Preview
 
+# Runs after CI finishes for a pull request and deploys the website that CI built.
+# GitHub's default policy blocks pull_request_target on public repositories, so this
+# workflow starts from workflow_run instead. Like pull_request_target, workflow_run
+# always runs the copy of this file on the default branch, with the repository's secrets.
+# Everything taken from the CI run (artifact name, pull request number, site files) comes
+# from pull-request code: the pull request number is checked against the API before use,
+# and no pull-request code is run here.
 on:
-  pull_request_target:
-    branches: [main]
-    paths:
-      - 'website/**'
-      - 'src/**'
-      - '.github/workflows/pr-preview-artifact.yml'
-      - '.github/workflows/ci.yml'
-      - '.github/actions/build-website/**'
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -16,9 +18,21 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-preview-${{ github.event.workflow_run.head_repository.full_name || github.repository }}-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
+  cancel-in-progress: true
+
 jobs:
   deploy:
     name: Deploy preview
+    # CI also runs for pushes, the merge queue and manual runs; only pull requests get a preview.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion != 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -26,112 +40,132 @@ jobs:
       deployments: write
       pull-requests: write
     steps:
-      - name: Get PR number
-        id: get-pr
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "pr_number=${{ github.event.inputs.pr_number }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "pr_number=${{ github.event.pull_request.number }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Wait for CI workflow and artifact
-        id: find-ci-run
+      - name: Find the pull request and its website artifact
+        id: find
         uses: actions/github-script@v7.1.0
+        env:
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const prNumber = '${{ steps.get-pr.outputs.pr_number }}';
-            const headSha = '${{ github.event.pull_request.head.sha || github.sha }}';
-            const expectedArtifactName = `website-preview-${prNumber}-${headSha}`;
-            
-            let ciRun = null;
-            let artifactFound = false;
-            const maxWaitTimeMs = 10 * 60 * 1000; // 10 minutes
-            const startTime = Date.now();
-            
-            console.log(`Looking for CI workflow and artifact: ${expectedArtifactName}`);
-            console.log(`Will wait up to 10 minutes for the artifact to be created.`);
-            
-            while (!artifactFound && (Date.now() - startTime) < maxWaitTimeMs) {
-              // Check if the artifact exists using repository-level API
+            const { owner, repo } = context.repo;
+            const namePattern = /^website-preview-(\d+)-([0-9a-f]{40})$/;
+            let prNumber;
+            let headSha;
+            let artifact;
+
+            if (context.eventName === 'workflow_dispatch') {
+              const input = (process.env.INPUT_PR_NUMBER || '').trim();
+              if (!/^\d+$/.test(input)) {
+                core.setFailed(`pr_number must be a number, got '${input}'.`);
+                return;
+              }
+              prNumber = Number(input);
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+              headSha = pr.head.sha;
+              const expectedName = `website-preview-${prNumber}-${headSha}`;
+              const { data } = await github.rest.actions.listArtifactsForRepo({
+                owner, repo, name: expectedName, per_page: 10
+              });
+              artifact = data.artifacts.find(a => a.name === expectedName && !a.expired);
+              if (!artifact) {
+                core.setFailed(`No artifact ${expectedName}. Wait for CI to finish on the pull request's latest commit.`);
+                return;
+              }
+            } else {
+              const run = context.payload.workflow_run;
+              headSha = run.head_sha;
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              });
+              artifact = artifacts.find(a => {
+                const match = namePattern.exec(a.name);
+                return match && match[2] === headSha && !a.expired;
+              });
+              if (!artifact) {
+                core.notice(`CI run ${run.id} uploaded no website preview; nothing to deploy.`);
+                core.setOutput('found', 'false');
+                return;
+              }
+              prNumber = Number(namePattern.exec(artifact.name)[1]);
+
+              // The artifact name comes from pull-request code. Deploy and comment only if
+              // that pull request really is open here with this commit at its head.
+              let pr;
               try {
-                const { data: artifacts } = await github.rest.actions.listArtifactsForRepo({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  name: expectedArtifactName,
-                  per_page: 10
-                });
-                
-                // Find artifact that matches our expected name
-                const artifact = artifacts.artifacts.find(a => a.name === expectedArtifactName);
-                
-                if (artifact) {
-                  console.log(`✓ Found artifact: ${artifact.name} from run ${artifact.workflow_run.id}`);
-                  artifactFound = true;
-                  ciRun = { id: artifact.workflow_run.id };
-                } else {
-                  const elapsedMinutes = Math.floor((Date.now() - startTime) / 60000);
-                  console.log(`Artifact ${expectedArtifactName} not found. (${elapsedMinutes}/10 minutes elapsed)`);
-                  if (artifacts.artifacts.length > 0) {
-                    console.log(`Found ${artifacts.artifacts.length} artifacts with similar name.`);
-                  }
-                  console.log('Waiting for artifact to be created...');
-                  await new Promise(resolve => setTimeout(resolve, 30000)); // Wait 30 seconds
-                }
+                ({ data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber }));
               } catch (error) {
-                console.log(`Error checking artifacts: ${error.message}. Retrying...`);
-                await new Promise(resolve => setTimeout(resolve, 30000)); // Wait 30 seconds
+                core.setFailed(`Artifact ${artifact.name} names pull request #${prNumber}, which could not be read: ${error.message}`);
+                return;
+              }
+              if (pr.head.sha !== headSha) {
+                core.notice(`Pull request #${prNumber} has moved on from ${headSha}; the newer CI run will deploy it.`);
+                core.setOutput('found', 'false');
+                return;
+              }
+              if (pr.state !== 'open') {
+                core.notice(`Pull request #${prNumber} is ${pr.state}; not deploying.`);
+                core.setOutput('found', 'false');
+                return;
               }
             }
-            
-            if (!artifactFound) {
-              throw new Error(`Timeout: Artifact ${expectedArtifactName} was not found within 10 minutes.`);
-            }
-            
-            core.setOutput('run_id', ciRun.id);
-            core.setOutput('artifact_name', expectedArtifactName);
 
-      # pull_request_target must use the trusted default-branch Worker config,
-      # never configuration supplied by pull-request code. A maintainer-triggered
-      # workflow_dispatch may validate the explicitly selected ref.
+            console.log(`Deploying ${artifact.name} from run ${artifact.workflow_run.id} for #${prNumber}.`);
+            core.setOutput('found', 'true');
+            core.setOutput('pr_number', String(prNumber));
+            core.setOutput('run_id', String(artifact.workflow_run.id));
+            core.setOutput('artifact_name', artifact.name);
+
+      # Use the trusted default-branch Worker config, never configuration supplied by
+      # pull-request code. A maintainer-triggered workflow_dispatch may validate the
+      # explicitly selected ref.
       - name: Check out trusted Worker configuration
+        if: steps.find.outputs.found == 'true'
         uses: actions/checkout@v4.4.0
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Download website artifact from CI run
+        if: steps.find.outputs.found == 'true'
         uses: actions/download-artifact@v4.3.0
         with:
-          name: ${{ steps.find-ci-run.outputs.artifact_name }}
+          name: ${{ steps.find.outputs.artifact_name }}
           path: website/build/client
-          run-id: ${{ steps.find-ci-run.outputs.run_id }}
+          run-id: ${{ steps.find.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Deploy preview Worker
         id: deploy
+        if: steps.find.outputs.found == 'true'
         continue-on-error: true
         uses: cloudflare/wrangler-action@v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.136.3"
-          command: preview --config website/wrangler.preview.jsonc --name razorconsole-pr-${{ steps.get-pr.outputs.pr_number }} --ignore-base-config
+          # pr_number was checked to be digits only.
+          command: preview --config website/wrangler.preview.jsonc --name razorconsole-pr-${{ steps.find.outputs.pr_number }} --ignore-base-config
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Comment PR with preview info
+        if: steps.find.outputs.found == 'true'
         uses: actions/github-script@v7.1.0
+        env:
+          PR_NUMBER: ${{ steps.find.outputs.pr_number }}
+          CI_RUN_ID: ${{ steps.find.outputs.run_id }}
+          ARTIFACT_NAME: ${{ steps.find.outputs.artifact_name }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          DEPLOYMENT_OUTCOME: ${{ steps.deploy.outcome }}
         with:
           script: |
-            const prNumber = ${{ steps.get-pr.outputs.pr_number }};
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const ciRunId = '${{ steps.find-ci-run.outputs.run_id }}';
-            
+            const prNumber = Number(process.env.PR_NUMBER);
+            const { owner, repo } = context.repo;
+            const ciRunId = process.env.CI_RUN_ID;
+
             const artifactUrl = `https://github.com/${owner}/${repo}/actions/runs/${ciRunId}`;
-            const artifactName = '${{ steps.find-ci-run.outputs.artifact_name }}';
-            const deploymentUrl = '${{ steps.deploy.outputs.deployment-url }}';
-            const deploymentSuccess = '${{ steps.deploy.outcome }}' === 'success';
+            const artifactName = process.env.ARTIFACT_NAME;
+            const deploymentUrl = process.env.DEPLOYMENT_URL;
+            const deploymentSuccess = process.env.DEPLOYMENT_OUTCOME === 'success';
 
             let comment = `## 🚀 Preview Deployment
 
@@ -163,11 +197,12 @@ jobs:
             > is properly configured with the required secrets.`;
             }
 
-            // Find existing preview comment
-            const { data: comments } = await github.rest.issues.listComments({
+            // Find the existing preview comment, on any page.
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
-              issue_number: prNumber
+              issue_number: prNumber,
+              per_page: 100
             });
 
             const botComment = comments.find(comment =>
@@ -177,7 +212,6 @@ jobs:
             );
 
             if (botComment) {
-              // Update existing comment
               await github.rest.issues.updateComment({
                 owner,
                 repo,
@@ -185,7 +219,6 @@ jobs:
                 body: comment
               });
             } else {
-              // Create new comment
               await github.rest.issues.createComment({
                 owner,
                 repo,
