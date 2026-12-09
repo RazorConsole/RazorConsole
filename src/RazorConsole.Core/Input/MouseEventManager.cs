@@ -17,7 +17,7 @@ namespace RazorConsole.Core.Input;
 /// on the current render (an element keeps its id across renders), so they are never stale.
 /// </remarks>
 internal sealed class MouseEventManager(ConsoleRenderer renderer, VNodeLayoutAccessor layouts,
-    IKeyboardEventDispatcher dispatcher, FocusManager focus)
+    IRenderEventDispatcher dispatcher, FocusManager focus)
 {
     private string? _capturedId;
     private string? _pressedId;

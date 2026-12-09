@@ -752,7 +752,7 @@ public class KeyboardEventManagerTests
         harness.Dispatcher.Events.ShouldBeEmpty();
     }
 
-    private sealed class TestKeyboardEventDispatcher : IKeyboardEventDispatcher
+    private sealed class TestKeyboardEventDispatcher : IRenderEventDispatcher
     {
         private readonly List<DispatchedEvent> _events = new();
 

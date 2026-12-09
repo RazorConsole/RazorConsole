@@ -926,7 +926,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
     }
 
     // Records dispatched events, resolving ids from the renderer's current render; with a gate, every dispatch waits for it.
-    private sealed class RecordingDispatcher(ConsoleRenderer renderer) : IKeyboardEventDispatcher
+    private sealed class RecordingDispatcher(ConsoleRenderer renderer) : IRenderEventDispatcher
     {
         private readonly ConcurrentQueue<(ulong HandlerId, EventArgs Args)> _events = new();
 

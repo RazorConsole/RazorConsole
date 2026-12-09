@@ -27,7 +27,7 @@ namespace RazorConsole.Core.Focus;
 /// </remarks>
 public sealed class FocusManager : IRenderTracker
 {
-    private readonly IFocusEventDispatcher? _eventDispatcher;
+    private readonly IRenderEventDispatcher? _eventDispatcher;
     private readonly Lock _sync = new();
 
     // The tree of the latest render, and its focus targets in focus order, worked out the first time they are needed.
@@ -53,7 +53,7 @@ public sealed class FocusManager : IRenderTracker
     {
     }
 
-    internal FocusManager(IFocusEventDispatcher? eventDispatcher)
+    internal FocusManager(IRenderEventDispatcher? eventDispatcher)
     {
         _eventDispatcher = eventDispatcher;
     }
@@ -330,7 +330,7 @@ public sealed class FocusManager : IRenderTracker
 
     // Goes to the node in the render current when the event is dispatched. A node that is gone is skipped, and so is an
     // event that the focus has since overtaken: a late "focus" would mark an element focused after the focus moved on.
-    private Task DispatchFocusEventAsync(IFocusEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
+    private Task DispatchFocusEventAsync(IRenderEventDispatcher dispatcher, FocusTarget target, string eventName, string eventType, bool focused, CancellationToken token)
         => dispatcher.DispatchAsync(
             root => IsFocusedNode(target) == focused ? FindHandlerId(root, target, eventName) : null,
             new FocusEventArgs { Type = eventType },

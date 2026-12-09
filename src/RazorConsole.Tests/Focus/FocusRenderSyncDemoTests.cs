@@ -114,7 +114,7 @@ public sealed class FocusRenderSyncDemoTests(ITestOutputHelper output)
         public static async Task<DemoApp<TComponent>> StartAsync(Wiring wiring)
         {
             var renderer = TestHelpers.CreateTestRenderer();
-            var dispatcher = new RendererKeyboardEventDispatcher(renderer);
+            var dispatcher = new RendererEventDispatcher(renderer);
             var focus = new FocusManager(dispatcher);
             var app = new DemoApp<TComponent>(renderer, focus, new KeyboardEventManager(focus, dispatcher));
 

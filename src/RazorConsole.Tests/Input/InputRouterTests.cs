@@ -64,7 +64,7 @@ public sealed class InputRouterTests
     [Fact]
     public async Task Router_Stops_WhenTheTerminalInputEnds()
     {
-        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IRenderEventDispatcher>()));
         var input = new ManualInput();
         var loop = router.RunAsync(input, Token);
         await input.Started.WaitAsync(Token);
@@ -89,7 +89,7 @@ public sealed class InputRouterTests
             readAfterFailure.TrySetResult();
             return new ConsoleKeyInfo('x', ConsoleKey.X, false, false, false);
         });
-        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IKeyboardEventDispatcher>()));
+        var router = new InputRouter(new KeyboardEventManager(new FocusManager(), Substitute.For<IRenderEventDispatcher>()));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var loop = router.RunAsync(new ConsoleTerminalInput(console), stop.Token);
 
@@ -208,7 +208,7 @@ public sealed class InputRouterTests
     }
 
     /// <summary>One focused element with a keydown handler; records the keys dispatched to it, in order.</summary>
-    private sealed class KeyRecorder : IKeyboardEventDispatcher, IAsyncDisposable
+    private sealed class KeyRecorder : IRenderEventDispatcher, IAsyncDisposable
     {
         private const ulong KeyDownHandler = 1;
         private readonly List<string> _pressed = [];

@@ -141,7 +141,7 @@ public sealed class BusyDispatcherInputTests
         }
     }
 
-    private sealed class NoopDispatcher : IKeyboardEventDispatcher
+    private sealed class NoopDispatcher : IRenderEventDispatcher
     {
         public Task<bool> DispatchAsync(Func<VNode?, ulong?> resolveHandlerId, EventArgs eventArgs, CancellationToken cancellationToken) => Task.FromResult(false);
     }

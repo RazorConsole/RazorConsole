@@ -787,7 +787,7 @@ public sealed class FocusManagerTests
             => Task.CompletedTask;
     }
 
-    private sealed class TestFocusEventDispatcher : IFocusEventDispatcher
+    private sealed class TestFocusEventDispatcher : IRenderEventDispatcher
     {
         public List<(string EventType, ulong HandlerId)> Events { get; } = new();
 

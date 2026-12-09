@@ -216,5 +216,5 @@ The remaining details help contributors reason about the underlying mechanics. S
 
 ### Related components
 - `FocusManager` tracks focusable targets and raises `FocusChanged` notifications consumed by the keyboard manager.
-- `RendererKeyboardEventDispatcher` bridges handler invocations to `ConsoleRenderer.DispatchEventAsync`.
+- `RendererEventDispatcher` bridges handler invocations to `ConsoleRenderer.DispatchEventAsync`.
 - `ConsoleLiveDisplayContext` ensures focus changes trigger re-renders so UI reflects the current target.

@@ -3,7 +3,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
-using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Testing;
 using RazorConsole.Tests.Integration.Fixtures;
@@ -91,7 +90,7 @@ public sealed class EventHandlerConcurrencyTests
             new HeadlessTerminalOptions { Width = 30, Height = 5 },
             ct);
         await terminal.WaitForTextAsync("status=idle", cancellationToken: ct);
-        var dispatcher = terminal.Services.GetRequiredService<RendererKeyboardEventDispatcher>();
+        var dispatcher = terminal.Services.GetRequiredService<IRenderEventDispatcher>();
 
         var ex = await Should.ThrowAsync<ArgumentException>(
             () => dispatcher.DispatchAsync(_ => ulong.MaxValue - 1, new MouseEventArgs(), ct));
