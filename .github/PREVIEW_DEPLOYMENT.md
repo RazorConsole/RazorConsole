@@ -8,11 +8,12 @@ The repository automatically builds and uploads website previews as artifacts fo
 
 ## Default Behavior (No Setup Required)
 
-By default, the preview workflow (`.github/workflows/pr-preview-artifact.yml`) will:
-- Build the website when PRs modify `website/**` files
-- Upload the built site as a GitHub Actions artifact (30-day retention)
-- Post a comment on the PR with download instructions
-- Can be manually triggered via workflow dispatch
+By default:
+- CI (`.github/workflows/ci.yml`) builds the website for every pull request and uploads it as a
+  GitHub Actions artifact named `website-preview-<number>-<sha>` (30-day retention)
+- When CI finishes, the preview workflow (`.github/workflows/pr-preview-artifact.yml`) posts a
+  comment on the PR with download instructions
+- The preview workflow can be manually triggered via workflow dispatch
 
 ## Optional: Enable Live Cloudflare Worker Previews
 
@@ -51,9 +52,13 @@ Add the following secrets to your GitHub repository:
 
 ## How It Works
 
-- The `.github/workflows/pr-preview-artifact.yml` workflow triggers on pull request events or manual dispatch
-- It builds the website using the same process as the production build
-- The built site is always uploaded as a GitHub Actions artifact
+- CI builds the website using the same process as the production build and uploads it as an artifact
+- The `.github/workflows/pr-preview-artifact.yml` workflow starts from `workflow_run` when CI completes
+  for a pull request, or from manual dispatch. It does not use `pull_request_target`, which GitHub's
+  default Actions policy blocks on public repositories
+- It reads the pull request number from the artifact name and deploys only when that pull request is
+  open with the CI run's commit at its head. It runs the default-branch copy of the workflow and Worker
+  configuration and never runs pull-request code
 - If Cloudflare secrets are configured, it also uploads the static artifact as an isolated Preview
   under the `razorconsole` Worker, names it `razorconsole-pr-<number>`, and reports its temporary URL
 - A bot comment is added/updated on the PR with download and/or live preview information

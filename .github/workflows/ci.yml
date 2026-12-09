@@ -23,7 +23,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          lfs: true
           persist-credentials: false
 
       - name: Setup .NET
@@ -57,8 +56,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          lfs: true
           persist-credentials: false
+
+      # Only the NuGet icon is needed from Git LFS: the build packs it into the NuGet packages. Skipping the other LFS files
+      # (website videos and screenshots) keeps CI within the account's LFS bandwidth.
+      - name: Fetch the NuGet icon from Git LFS
+        run: git lfs pull --include nuget/icon.png
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4.3.1
@@ -172,8 +175,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          lfs: true
           persist-credentials: false
+
+      # Only the NuGet icon is needed from Git LFS: the build packs it into the NuGet packages. Skipping the other LFS files
+      # (website videos and screenshots) keeps CI within the account's LFS bandwidth.
+      - name: Fetch the NuGet icon from Git LFS
+        run: git lfs pull --include nuget/icon.png
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4.3.1
@@ -407,9 +414,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          lfs: true
           fetch-depth: 2
           persist-credentials: false
+
+      # Only the NuGet icon is needed from Git LFS: the build packs it into the NuGet packages. Skipping the other LFS files
+      # (website videos and screenshots) keeps CI within the account's LFS bandwidth.
+      - name: Fetch the NuGet icon from Git LFS
+        run: git lfs pull --include nuget/icon.png
 
       - name: Check for source code changes
         id: check-changes
