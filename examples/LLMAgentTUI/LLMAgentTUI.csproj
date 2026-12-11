@@ -26,4 +26,9 @@
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
 
+  <!-- System.Text.Json 10.0.16 or later (CVE-2026-136570): Microsoft.Extensions.AI brings 10.0.13 on net8.0 and net9.0. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' or '$(TargetFramework)' == 'net9.0'">
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+
 </Project>
