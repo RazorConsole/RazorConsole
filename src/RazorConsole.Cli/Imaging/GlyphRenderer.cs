@@ -15,8 +15,8 @@ namespace RazorConsole.Cli.Imaging;
 internal sealed record GlyphBitmap(int X, int Y, int Width, int Height, byte[] Coverage);
 
 /// <summary>
-/// Turns characters into <see cref="GlyphBitmap"/>s with the embedded JetBrains Mono (SIL Open Font License; see
-/// <c>Fonts/OFL.txt</c>), and keeps them for the next time.
+/// Turns characters into <see cref="GlyphBitmap"/>s with the fonts of a <see cref="FontSet"/>, and keeps them for the
+/// next time.
 /// </summary>
 internal sealed class GlyphRenderer
 {
@@ -28,23 +28,30 @@ internal sealed class GlyphRenderer
     private const int BoxStart = 0x2500;
     private const int BoxEnd = 0x259F;
 
-    private static readonly Lazy<TrueTypeFont> Regular = new(() => Load("JetBrainsMono-Regular.ttf"));
-    private static readonly Lazy<TrueTypeFont> Bold = new(() => Load("JetBrainsMono-Bold.ttf"));
+    // The Powerline separators: their outline is stretched to the cell, so they meet the background next to them.
+    private const int SeparatorStart = 0xE0B0;
+    private const int SeparatorEnd = 0xE0D4;
+
+    private const int BrailleStart = 0x2800;
+    private const int BrailleEnd = 0x28FF;
 
     private readonly FrameColorScheme _scheme;
+    private readonly FontSet _fonts;
     private readonly Dictionary<(int Codepoint, bool Bold, bool Italic), GlyphBitmap?> _cache = [];
 
-    public GlyphRenderer(FrameColorScheme scheme)
+    public GlyphRenderer(FrameColorScheme scheme, FontSet? fonts = null)
     {
         _scheme = scheme;
+        _fonts = fonts ?? FontSet.Default;
     }
 
     /// <summary>
-    /// Returns whether the font has a glyph for <paramref name="codepoint"/>.
+    /// Returns whether <paramref name="codepoint"/> can be drawn.
     /// </summary>
     /// <param name="codepoint">The Unicode code point.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    public static bool HasGlyph(int codepoint) => Regular.Value.GetGlyphIndex(codepoint) != 0;
+    /// <returns><see langword="true"/> when a font has its glyph, or it is a braille pattern.</returns>
+    public bool HasGlyph(int codepoint)
+        => codepoint is >= BrailleStart and <= BrailleEnd || _fonts.Find(codepoint, bold: false) is not null;
 
     /// <summary>
     /// Draws a glyph.
@@ -52,34 +59,25 @@ internal sealed class GlyphRenderer
     /// <param name="codepoint">The Unicode code point.</param>
     /// <param name="bold">Whether to use the bold face.</param>
     /// <param name="italic">Whether to slant the glyph.</param>
-    /// <returns>The glyph, or <see langword="null"/> when the font has none or it has no outline, like a space.</returns>
+    /// <returns>The glyph, or <see langword="null"/> when no font has it or it has no outline, like a space.</returns>
     public GlyphBitmap? Render(int codepoint, bool bold, bool italic)
     {
         var key = (codepoint, bold, italic);
         if (!_cache.TryGetValue(key, out var bitmap))
         {
-            bitmap = RenderGlyph(bold ? Bold.Value : Regular.Value, codepoint, italic);
+            bitmap = RenderGlyph(codepoint, bold, italic);
             _cache[key] = bitmap;
         }
 
         return bitmap;
     }
 
-    private static TrueTypeFont Load(string name)
+    private GlyphBitmap? RenderGlyph(int codepoint, bool bold, bool italic)
     {
-        using var stream = typeof(GlyphRenderer).Assembly.GetManifestResourceStream("RazorConsole.Cli.Imaging." + name)
-            ?? throw new InvalidOperationException($"The font '{name}' is not embedded.");
-        using var memory = new MemoryStream();
-        stream.CopyTo(memory);
-        return new TrueTypeFont(memory.ToArray());
-    }
-
-    private GlyphBitmap? RenderGlyph(TrueTypeFont font, int codepoint, bool italic)
-    {
-        var glyph = font.GetGlyphIndex(codepoint);
-        if (glyph == 0)
+        if (_fonts.Find(codepoint, bold) is not var (font, glyph, isSymbol))
         {
-            return null;
+            // Spinners are braille, which few fonts have; its dots are simple enough to draw.
+            return codepoint is >= BrailleStart and <= BrailleEnd ? Braille(codepoint - BrailleStart) : null;
         }
 
         var contours = font.GetOutline(glyph);
@@ -88,16 +86,44 @@ internal sealed class GlyphRenderer
             return null;
         }
 
+        var box = codepoint is >= BoxStart and <= BoxEnd;
+        var separator = codepoint is >= SeparatorStart and <= SeparatorEnd;
+
         // Font units to pixels, y down from the top of the cell.
         float scaleX;
         float scaleY;
         float baseline;
+        var offsetX = 0f;
         var slant = 0f;
-        if (codepoint is >= BoxStart and <= BoxEnd)
+        if (box)
         {
             scaleX = (float)_scheme.CellWidth / font.AdvanceWidth;
             scaleY = (float)_scheme.CellHeight / (font.Ascender - font.Descender);
             baseline = font.Ascender * scaleY;
+        }
+        else if (separator || isSymbol)
+        {
+            var bounds = Bounds(contours);
+            if (bounds.Right <= bounds.Left || bounds.Top <= bounds.Bottom)
+            {
+                return null;
+            }
+
+            if (separator)
+            {
+                scaleX = _scheme.CellWidth / (bounds.Right - bounds.Left);
+                scaleY = _scheme.CellHeight / (bounds.Top - bounds.Bottom);
+                offsetX = -bounds.Left * scaleX;
+                baseline = bounds.Top * scaleY;
+            }
+            else
+            {
+                // An icon keeps its shape, fits in its cell and sits in the middle of the line.
+                var width = Math.Max(font.GetAdvanceWidth(glyph), bounds.Right - bounds.Left);
+                scaleX = scaleY = Math.Min(_scheme.CellWidth / width, _scheme.CellHeight / (bounds.Top - bounds.Bottom));
+                offsetX = (_scheme.CellWidth / 2f) - ((bounds.Left + bounds.Right) / 2 * scaleX);
+                baseline = (_scheme.CellHeight / 2f) + ((bounds.Top + bounds.Bottom) / 2 * scaleY);
+            }
         }
         else
         {
@@ -113,7 +139,7 @@ internal sealed class GlyphRenderer
         float maxY = float.MinValue;
         foreach (var contour in contours)
         {
-            var polygon = Flatten(contour, scaleX, scaleY, baseline, slant);
+            var polygon = Flatten(contour, scaleX, scaleY, offsetX, baseline, slant);
             foreach (var (x, y) in polygon)
             {
                 minX = Math.Min(minX, x);
@@ -127,9 +153,9 @@ internal sealed class GlyphRenderer
 
         var originX = (int)MathF.Floor(minX);
         var originY = (int)MathF.Floor(minY);
-        var width = (int)MathF.Ceiling(maxX) - originX + 1;
-        var height = (int)MathF.Ceiling(maxY) - originY + 1;
-        var rasterizer = new CoverageRasterizer(width, height);
+        var pixelWidth = (int)MathF.Ceiling(maxX) - originX + 1;
+        var pixelHeight = (int)MathF.Ceiling(maxY) - originY + 1;
+        var rasterizer = new CoverageRasterizer(pixelWidth, pixelHeight);
         foreach (var polygon in polygons)
         {
             for (var i = 0; i < polygon.Count; i++)
@@ -140,11 +166,66 @@ internal sealed class GlyphRenderer
             }
         }
 
-        var bitmap = new GlyphBitmap(originX, originY, width, height, rasterizer.ToCoverage());
+        var bitmap = new GlyphBitmap(originX, originY, pixelWidth, pixelHeight, rasterizer.ToCoverage());
 
         // The font draws these a little past the cell so that neighbours overlap, but blending the overlap twice
         // shows as a bright seam; they are cut to the cell instead and meet exactly.
-        return codepoint is >= BoxStart and <= BoxEnd ? Crop(bitmap, _scheme.CellWidth, _scheme.CellHeight) : bitmap;
+        return box || separator ? Crop(bitmap, _scheme.CellWidth, _scheme.CellHeight) : bitmap;
+    }
+
+    // A braille pattern is two columns of four dots; bit n of the code point says whether dot n + 1 is raised.
+    private GlyphBitmap? Braille(int dots)
+    {
+        if (dots == 0)
+        {
+            return null;
+        }
+
+        var width = _scheme.CellWidth;
+        var height = _scheme.CellHeight;
+        var coverage = new byte[width * height];
+        var size = Math.Max(1, Math.Min(width / 4, height / 8));
+        ReadOnlySpan<(int Column, int Row)> places = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
+        for (var bit = 0; bit < places.Length; bit++)
+        {
+            if ((dots & (1 << bit)) == 0)
+            {
+                continue;
+            }
+
+            var (column, row) = places[bit];
+            var left = Math.Max(0, (((2 * column) + 1) * width / 4) - (size / 2));
+            var top = Math.Max(0, (((2 * row) + 1) * height / 8) - (size / 2));
+            for (var y = top; y < Math.Min(height, top + size); y++)
+            {
+                for (var x = left; x < Math.Min(width, left + size); x++)
+                {
+                    coverage[(y * width) + x] = 255;
+                }
+            }
+        }
+
+        return new GlyphBitmap(0, 0, width, height, coverage);
+    }
+
+    private static (float Left, float Right, float Bottom, float Top) Bounds(IReadOnlyList<OutlinePoint[]> contours)
+    {
+        var left = float.MaxValue;
+        var right = float.MinValue;
+        var bottom = float.MaxValue;
+        var top = float.MinValue;
+        foreach (var contour in contours)
+        {
+            foreach (var point in contour)
+            {
+                left = Math.Min(left, point.X);
+                right = Math.Max(right, point.X);
+                bottom = Math.Min(bottom, point.Y);
+                top = Math.Max(top, point.Y);
+            }
+        }
+
+        return (left, right, bottom, top);
     }
 
     private static GlyphBitmap? Crop(GlyphBitmap bitmap, int width, int height)
@@ -168,12 +249,12 @@ internal sealed class GlyphRenderer
     }
 
     // Converts the contour to a polygon in pixels: quadratic curves become short straight edges.
-    private static List<(float X, float Y)> Flatten(OutlinePoint[] contour, float scaleX, float scaleY, float baseline, float slant)
+    private static List<(float X, float Y)> Flatten(OutlinePoint[] contour, float scaleX, float scaleY, float offsetX, float baseline, float slant)
     {
         var points = new List<(float X, float Y, bool On)>(contour.Length + 2);
         foreach (var point in contour)
         {
-            points.Add(((point.X * scaleX) + (point.Y * scaleY * slant), baseline - (point.Y * scaleY), point.OnCurve));
+            points.Add(((point.X * scaleX) + (point.Y * scaleY * slant) + offsetX, baseline - (point.Y * scaleY), point.OnCurve));
         }
 
         // The walk below starts on a point of the curve: rotate to one, or add the middle of two control points.

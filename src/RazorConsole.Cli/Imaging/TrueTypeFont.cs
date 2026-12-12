@@ -26,6 +26,8 @@ internal sealed class TrueTypeFont
     private readonly int _loca;
     private readonly int _cmap;
     private readonly int _cmapFormat;
+    private readonly int _hmtx;
+    private readonly int _metricCount;
     private readonly bool _longLoca;
     private readonly int _glyphCount;
 
@@ -39,14 +41,16 @@ internal sealed class TrueTypeFont
         var hhea = Table(tables, "hhea");
         Ascender = I16(hhea + 4);
         Descender = I16(hhea + 6);
-        var hmtx = Table(tables, "hmtx");
+        _hmtx = Table(tables, "hmtx");
+        _metricCount = U16(hhea + 34);
         _glyphCount = U16(Table(tables, "maxp") + 4);
         _glyf = Table(tables, "glyf");
         _loca = Table(tables, "loca");
         (_cmap, _cmapFormat) = FindCharacterMap(Table(tables, "cmap"));
 
-        // The font is monospace: the advance of the first glyph with an outline is the cell width.
-        AdvanceWidth = U16(hmtx + 4);
+        // The font is monospace, so every text glyph is as wide as M, and that is the cell width.
+        var reference = GetGlyphIndex('M');
+        AdvanceWidth = GetAdvanceWidth(reference == 0 ? 1 : reference);
     }
 
     /// <summary>
@@ -76,6 +80,13 @@ internal sealed class TrueTypeFont
     /// <returns>The glyph index, or 0 when the font has no glyph for it.</returns>
     public int GetGlyphIndex(int codepoint)
         => _cmapFormat == 12 ? LookupFormat12(codepoint) : codepoint <= 0xFFFF ? LookupFormat4(codepoint) : 0;
+
+    /// <summary>
+    /// Gets the advance width of one glyph, in font units.
+    /// </summary>
+    /// <param name="glyph">The glyph index.</param>
+    /// <returns>The advance width.</returns>
+    public int GetAdvanceWidth(int glyph) => U16(_hmtx + (Math.Clamp(glyph, 0, Math.Max(0, _metricCount - 1)) * 4));
 
     /// <summary>
     /// Reads the outline of a glyph as closed contours, with composite glyphs resolved.

@@ -53,10 +53,11 @@ public sealed class GlyphRendererTests
     [Fact]
     public void Font_HasLatinCyrillicAndBoxDrawing_ButNotCjk()
     {
-        GlyphRenderer.HasGlyph('A').ShouldBeTrue();
-        GlyphRenderer.HasGlyph('Ж').ShouldBeTrue();
-        GlyphRenderer.HasGlyph('│').ShouldBeTrue();
-        GlyphRenderer.HasGlyph('日').ShouldBeFalse();
+        var glyphs = new GlyphRenderer(Scheme);
+        glyphs.HasGlyph('A').ShouldBeTrue();
+        glyphs.HasGlyph('Ж').ShouldBeTrue();
+        glyphs.HasGlyph('│').ShouldBeTrue();
+        glyphs.HasGlyph('日').ShouldBeFalse();
     }
 
     [Fact]
@@ -86,6 +87,51 @@ public sealed class GlyphRendererTests
             line.Coverage.Skip(y * line.Width).Take(line.Width).Max().ShouldBe((byte)255, $"row {y}");
         }
     }
+
+    [Fact]
+    public void IconsAndSymbols_ComeFromTheFallbackFonts_AndFitTheirCell()
+    {
+        var glyphs = new GlyphRenderer(Scheme);
+
+        // A Font Awesome house, a Material Design icon past the BMP, and a heavy check mark.
+        foreach (var codepoint in new[] { 0xF015, 0xF0219, 0x2714 })
+        {
+            glyphs.HasGlyph(codepoint).ShouldBeTrue($"U+{codepoint:X}");
+            var icon = glyphs.Render(codepoint, false, false).ShouldNotBeNull();
+            icon.X.ShouldBeGreaterThanOrEqualTo(-1);
+            (icon.X + icon.Width).ShouldBeLessThanOrEqualTo(Scheme.CellWidth + 1);
+            icon.Y.ShouldBeGreaterThanOrEqualTo(0);
+            (icon.Y + icon.Height).ShouldBeLessThanOrEqualTo(Scheme.CellHeight + 1);
+        }
+    }
+
+    [Fact]
+    public void PowerlineSeparator_FillsItsCell_SoItMeetsTheBackgroundBesideIt()
+    {
+        var arrow = new GlyphRenderer(Scheme).Render(0xE0B0, false, false).ShouldNotBeNull();
+
+        (arrow.X, arrow.Y, arrow.Width, arrow.Height).ShouldBe((0, 0, Scheme.CellWidth, Scheme.CellHeight));
+        for (var y = 0; y < arrow.Height; y++)
+        {
+            arrow.Coverage[y * arrow.Width].ShouldBeGreaterThan((byte)0, $"row {y}");
+        }
+    }
+
+    [Fact]
+    public void Braille_IsDrawnFromItsDots()
+    {
+        var glyphs = new GlyphRenderer(Scheme);
+
+        var one = glyphs.Render(0x2801, false, false).ShouldNotBeNull();
+        var all = glyphs.Render(0x28FF, false, false).ShouldNotBeNull();
+
+        all.Coverage.Sum(static c => c).ShouldBe(8 * one.Coverage.Sum(static c => c));
+        glyphs.Render(0x2800, false, false).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Scheme_OfTheEmbeddedFontAtItsDefaultSize_IsTheDefaultScheme()
+        => FontSet.Default.Scheme(Scheme.FontSize).ShouldBe(Scheme);
 
     [Fact]
     public void Png_RoundTrips_ThroughItsOwnFilterAndDeflate()
