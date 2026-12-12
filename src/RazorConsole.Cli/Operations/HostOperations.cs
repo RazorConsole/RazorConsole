@@ -45,6 +45,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 HostStatusRequest => await HostStatusAsync(options, cancellationToken).ConfigureAwait(false),
                 HostStopRequest => await HostStopAsync(options, cancellationToken).ConfigureAwait(false),
                 HostRunRequest run => await HostRunAsync(run, cancellationToken).ConfigureAwait(false),
+                RenderRequest render => await RenderAsync(render, cancellationToken).ConfigureAwait(false),
                 DoctorRequest doctor => await DoctorAsync(doctor, cancellationToken).ConfigureAwait(false),
                 AttachRequest attach => await AttachAsync(attach, options, cancellationToken).ConfigureAwait(false),
                 DetachRequest detach => await DetachAsync(detach, options, cancellationToken).ConfigureAwait(false),
@@ -378,9 +379,35 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
 
                     case RecordRequest record:
                     {
-                        var parameters = new RecordParams(name, record.Action.ToString().ToLowerInvariant(), record.Last is { } last ? (long)last.TotalMilliseconds : null, record.OutputPath);
+                        var render = record.Render ?? new RenderOptions();
+                        var video = record.Format != RecordFormat.Cast;
+                        if (video)
+                        {
+                            // Before the host stops the recording, so a missing ffmpeg or font does not lose it.
+                            RecordingRenderer.Check(record.Format, render);
+                        }
+
+                        // For a GIF or MP4 the host keeps the recording in its own directory and this process draws it.
+                        var parameters = new RecordParams(name, record.Action.ToString().ToLowerInvariant(), record.Last is { } last ? (long)last.TotalMilliseconds : null, video ? null : record.OutputPath);
                         var result = await client.RequestAsync(HostMethods.Record, parameters, json.RecordParams, json.RecordResult, deadline, cancellationToken).ConfigureAwait(false);
-                        return (Json(result, json.RecordResult), RecordText(result));
+                        if (!video || result.Path is not { } cast)
+                        {
+                            return (Json(result, json.RecordResult), RecordText(result));
+                        }
+
+                        var output = record.OutputPath ?? Path.ChangeExtension(cast, record.Format.ToString().ToLowerInvariant());
+                        RenderResult drawn;
+                        try
+                        {
+                            drawn = await RecordingRenderer.RenderAsync(cast, output, record.Format, render, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (DiagnosticsProtocolException ex)
+                        {
+                            throw new DiagnosticsProtocolException(ex.Code, $"{ex.Message} The recording is in '{cast}'; draw it with 'record render'.", ex);
+                        }
+
+                        drawn = drawn with { Action = result.Action, Recording = result.Recording, Truncated = result.Truncated };
+                        return (JsonSerializer.SerializeToElement(drawn, CliJsonContext.Default.RenderResult), RenderText(drawn));
                     }
 
                     case FramesRequest frames:
@@ -427,6 +454,15 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.Usage, $"--output: cannot write '{path}': {ex.Message}", ex);
         }
     }
+
+    private static async Task<CliResult> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
+    {
+        var result = await RecordingRenderer.RenderAsync(request.InputPath, request.OutputPath, request.Format, request.Render ?? new RenderOptions(), cancellationToken).ConfigureAwait(false);
+        return CliResult.Success(null, JsonSerializer.SerializeToElement(result, CliJsonContext.Default.RenderResult), RenderText(result));
+    }
+
+    private static string RenderText(RenderResult result)
+        => string.Create(CultureInfo.InvariantCulture, $"saved {result.Path} ({result.PixelWidth}x{result.PixelHeight}, {result.DurationSeconds:0.#}s, {result.Frames} frames{(result.Truncated ? ", cut at the size limit" : string.Empty)})");
 
     private static string RecordText(RecordResult result)
         => result.Path is null

@@ -20,6 +20,7 @@ internal sealed record UsageErrorData(IReadOnlyList<string> Errors);
 [JsonSerializable(typeof(UsageErrorData))]
 [JsonSerializable(typeof(DoctorResult))]
 [JsonSerializable(typeof(ScreenImageResult))]
+[JsonSerializable(typeof(RenderResult))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
 }

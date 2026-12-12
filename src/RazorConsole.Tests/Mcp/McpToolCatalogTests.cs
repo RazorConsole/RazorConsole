@@ -18,7 +18,7 @@ public sealed class McpToolCatalogTests
         // Input
         "send_keys", "type_text", "paste_text", "send_raw", "click", "mouse",
         // Screen
-        "screenshot", "get_frames", "diff_frames", "get_output", "record_start", "record_stop", "save_recording",
+        "screenshot", "get_frames", "diff_frames", "get_output", "record_start", "record_stop", "save_recording", "render_recording",
         // Wait and assert
         "wait_for", "assert",
         // App layer
@@ -29,9 +29,9 @@ public sealed class McpToolCatalogTests
 
     private static readonly string[] Destructive = ["stop_session", "restart_session", "send_keys", "type_text", "paste_text", "send_raw", "click", "mouse", "navigate"];
 
-    private static readonly string[] Changes = ["start_session", "resize_session", "attach_app", "detach_session", "set_focus", "doctor", "record_start", "record_stop", "save_recording"];
+    private static readonly string[] Changes = ["start_session", "resize_session", "attach_app", "detach_session", "set_focus", "doctor", "record_start", "record_stop", "save_recording", "render_recording"];
 
-    private static readonly string[] Unscoped = ["start_session", "list_sessions", "attach_app", "doctor"];
+    private static readonly string[] Unscoped = ["start_session", "list_sessions", "attach_app", "doctor", "render_recording"];
 
     [Fact]
     public async Task ToolsList_IsExactlyTheDocumentedCatalog()

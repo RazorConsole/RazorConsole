@@ -280,7 +280,30 @@ public sealed class CliCommandLineTests
             .ShouldBe(new RecordRequest(RecordAction.Save, TimeSpan.FromMinutes(2), file));
     }
 
+    [Fact]
+    public void RecordVerbs_TakeTheFormatFromTheOptionOrTheExtension()
+    {
+        var gif = Path.Combine(CurrentDirectory, "a.gif");
+        var mp4 = Path.Combine(CurrentDirectory, "a.mp4");
+
+        Parse("record", "stop", "-o", "a.gif").Request.ShouldBe(new RecordRequest(RecordAction.Stop, null, gif, RecordFormat.Gif));
+        Parse("record", "save", "--format", "mp4").Request.ShouldBe(new RecordRequest(RecordAction.Save, Format: RecordFormat.Mp4));
+        Parse("record", "stop", "--format", "gif", "--speed", "2", "--fps", "10", "--font-size", "20").Request
+            .ShouldBe(new RecordRequest(RecordAction.Stop, Format: RecordFormat.Gif, Render: new RenderOptions(Speed: 2, Fps: 10, FontSize: 20)));
+
+        Parse("record", "render", "a.cast").Request.ShouldBe(new RenderRequest(Path.Combine(CurrentDirectory, "a.cast"), gif, RecordFormat.Gif));
+        Parse("record", "render", "a.cast", "-o", "a.mp4", "--idle-limit", "2s").Request
+            .ShouldBe(new RenderRequest(Path.Combine(CurrentDirectory, "a.cast"), mp4, RecordFormat.Mp4, new RenderOptions(IdleLimit: TimeSpan.FromSeconds(2))));
+    }
+
     [Theory]
+    [InlineData("record", "stop", "--format", "gif", "-o", "a.mp4")]
+    [InlineData("record", "stop", "--speed", "2")]
+    [InlineData("record", "stop", "--format", "webm")]
+    [InlineData("record", "stop", "--format", "gif", "--speed", "0")]
+    [InlineData("record", "stop", "--format", "gif", "--fps", "60")]
+    [InlineData("record", "render", "a.cast", "-o", "b.cast")]
+    [InlineData("record", "render")]
     [InlineData("record")]
     [InlineData("record", "save", "--last", "11m")]
     [InlineData("record", "save", "--last", "0s")]

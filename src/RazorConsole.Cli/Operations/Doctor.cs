@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using RazorConsole.Cli.Host;
+using RazorConsole.Cli.Imaging;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Testing;
@@ -149,6 +150,7 @@ internal sealed partial class Doctor(HostConnector connector, DoctorProbes probe
         }
 
         await RunCheckAsync("apps.stale", () => Task.FromResult(CheckStaleApps(fix)), checks).ConfigureAwait(false);
+        await RunCheckAsync("ffmpeg", () => Task.FromResult(CheckFfmpeg()), checks).ConfigureAwait(false);
         return new DoctorResult(checks);
     }
 
@@ -176,6 +178,12 @@ internal sealed partial class Doctor(HostConnector connector, DoctorProbes probe
         checks.Add(result);
         return result;
     }
+
+    // Only MP4 recordings need it, so a machine without it still passes.
+    private static DoctorCheck CheckFfmpeg()
+        => FfmpegVideoWriter.Find() is { } path
+            ? Pass("ffmpeg", path)
+            : Warn("ffmpeg", $"not found; needed only for MP4 recordings (install it or set {FfmpegVideoWriter.PathEnvironmentVariable})");
 
     private static string FormatMode(UnixFileMode mode) => Convert.ToString((int)mode, 8).PadLeft(4, '0');
 

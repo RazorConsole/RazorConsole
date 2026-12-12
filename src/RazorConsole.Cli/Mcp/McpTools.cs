@@ -366,17 +366,28 @@ internal static class McpTools
         Define(
             "record_stop",
             "Stop recording",
-            "Stops the recording that record_start began and writes it as an asciinema (asciicast v3) file in the host's recordings directory. Returns the file `path`, `durationSeconds` and `events`. Replaying it ends on the same screen as the session.",
+            "Stops the recording that record_start began and writes it as an asciinema (asciicast v3) file in the host's recordings directory. Returns the file `path`, `durationSeconds` and `events`. Replaying it ends on the same screen as the session. With `format` gif or mp4, it is also drawn as an animation: `path` is then the GIF or MP4 and `cast` the recording.",
             McpToolKind.Changes,
-            static schema => { },
-            static _ => new RecordRequest(RecordAction.Stop)),
+            static schema => RecordingSchema(schema),
+            static arguments => BindRecording(arguments, RecordAction.Stop, last: null)),
         Define(
             "save_recording",
             "Save recent output as a recording",
-            "Writes the last stretch of a PTY session as an asciinema (asciicast v3) file, without a record_start: use it after something went wrong. `last` is how far back it starts (default 30s, at most 10m); it can start up to 2s earlier. Returns the file `path`.",
+            "Writes the last stretch of a PTY session as an asciinema (asciicast v3) file, without a record_start: use it after something went wrong. `last` is how far back it starts (default 30s, at most 10m); it can start up to 2s earlier. Returns the file `path`. With `format` gif or mp4, it is also drawn as an animation.",
             McpToolKind.Changes,
-            static schema => schema.String("last", "How far back to start, such as 30s or 2m. Default 30s."),
-            static arguments => new RecordRequest(RecordAction.Save, arguments.Duration("last", TimeSpan.FromMinutes(10)))),
+            static schema => RecordingSchema(schema.String("last", "How far back to start, such as 30s or 2m. Default 30s.")),
+            static arguments => BindRecording(arguments, RecordAction.Save, arguments.Duration("last", TimeSpan.FromMinutes(10)))),
+        Define(
+            "render_recording",
+            "Draw a recording as GIF or MP4",
+            "Draws an existing asciinema (.cast) file as an animated GIF, or as an MP4 when ffmpeg is installed (`ffmpeg_not_found` otherwise). Needs no session. Returns the file `path`.",
+            McpToolKind.Changes,
+            static schema => RenderSchema(schema
+                .String("path", "The asciicast file to draw.", required: true)
+                .String("format", "gif (default) or mp4.", false, "gif", "mp4")
+                .String("output", "The file to write, ending in .gif or .mp4. Default: next to the input.")),
+            BindRender,
+            scoped: false),
 
         // --- Wait and assert ----------------------------------------------------------------------------------------
         Define(
@@ -549,6 +560,87 @@ internal static class McpTools
             Bind = bind,
             MaxTimeout = maxTimeout ?? MaxTimeout,
         };
+    }
+
+    private static McpSchema RecordingSchema(McpSchema schema) => RenderSchema(schema
+        .String("format", "cast (default), gif or mp4 (needs ffmpeg).", false, "cast", "gif", "mp4")
+        .String("output", "With gif or mp4: the file to write, ending in .gif or .mp4. Default: next to the recording."));
+
+    private static McpSchema RenderSchema(McpSchema schema) => schema
+        .Number("speed", "Play the animation this much faster. Default 1.", RenderOptions.MinSpeed, RenderOptions.MaxSpeed)
+        .Duration("idleLimit", "Cut pauses longer than this. Default 5s.")
+        .Integer("fps", "At most this many frames a second. Default 30.", minimum: 1, maximum: RenderOptions.MaxFps)
+        .Integer("fontSize", "The font size in pixels. Default 15.", minimum: RenderOptions.MinFontSize, maximum: RenderOptions.MaxFontSize);
+
+    private static RenderOptions? BindRenderOptions(McpArguments arguments)
+    {
+        var speed = arguments.Number("speed", RenderOptions.MinSpeed, RenderOptions.MaxSpeed);
+        var idleLimit = arguments.Duration("idleLimit", MaxTimeout);
+        var fps = arguments.Integer("fps", 1, RenderOptions.MaxFps);
+        var fontSize = arguments.Integer("fontSize", RenderOptions.MinFontSize, RenderOptions.MaxFontSize);
+        return speed is null && idleLimit is null && fps is null && fontSize is null
+            ? null
+            : new RenderOptions(speed ?? 1, idleLimit, fps ?? RenderOptions.DefaultFps, FontSize: fontSize ?? RenderOptions.DefaultFontSize);
+    }
+
+    // The output of a tool must end in the format's extension, so a tool call cannot overwrite any other file.
+    private static string? BindOutput(McpArguments arguments, RecordFormat format)
+    {
+        if (arguments.Text("output") is not { } output)
+        {
+            return null;
+        }
+
+        if (format == RecordFormat.Cast)
+        {
+            throw new CliUsageException("output can only be used with format gif or mp4.");
+        }
+
+        var extension = "." + format.ToString().ToLowerInvariant();
+        return output.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFullPath(output, Environment.CurrentDirectory)
+            : throw new CliUsageException($"output must end in {extension}.");
+    }
+
+    private static RecordFormat BindFormat(McpArguments arguments, RecordFormat fallback)
+    {
+        switch (arguments.String("format"))
+        {
+            case null:
+                return fallback;
+            case "cast" when fallback == RecordFormat.Cast:
+                return RecordFormat.Cast;
+            case "gif":
+                return RecordFormat.Gif;
+            case "mp4":
+                return RecordFormat.Mp4;
+            default:
+                arguments.AddError(fallback == RecordFormat.Cast ? "format: must be cast, gif or mp4." : "format: must be gif or mp4.");
+                return fallback;
+        }
+    }
+
+    private static CliRequest BindRecording(McpArguments arguments, RecordAction action, TimeSpan? last)
+    {
+        var format = BindFormat(arguments, RecordFormat.Cast);
+        var render = BindRenderOptions(arguments);
+        var output = BindOutput(arguments, format);
+        if (format == RecordFormat.Cast && render is not null)
+        {
+            throw new CliUsageException("speed, idleLimit, fps and fontSize can only be used with format gif or mp4.");
+        }
+
+        return new RecordRequest(action, last, output, format, render);
+    }
+
+    private static CliRequest BindRender(McpArguments arguments)
+    {
+        var path = arguments.Text("path", required: true);
+        var format = BindFormat(arguments, arguments.String("output") is { } named && named.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ? RecordFormat.Mp4 : RecordFormat.Gif);
+        var render = BindRenderOptions(arguments);
+        var output = BindOutput(arguments, format);
+        var input = path is { Length: > 0 } ? Path.GetFullPath(path, Environment.CurrentDirectory) : string.Empty;
+        return new RenderRequest(input, output ?? Path.ChangeExtension(input, format.ToString().ToLowerInvariant()), format, render);
     }
 
     private static McpSchema ConditionSchema(McpSchema schema) => schema

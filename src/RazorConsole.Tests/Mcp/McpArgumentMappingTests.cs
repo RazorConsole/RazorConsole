@@ -164,6 +164,26 @@ public sealed class McpArgumentMappingTests
     }
 
     [Fact]
+    public void RecordingTools_MapGifAndMp4()
+    {
+        Bind("record_stop", """{"session":"s1","format":"gif","speed":2}""").Request
+            .ShouldBe(new RecordRequest(RecordAction.Stop, Format: RecordFormat.Gif, Render: new RenderOptions(Speed: 2)));
+        Bind("save_recording", """{"session":"s1","format":"mp4","output":"a.mp4"}""").Request
+            .ShouldBe(new RecordRequest(RecordAction.Save, OutputPath: Path.GetFullPath("a.mp4"), Format: RecordFormat.Mp4));
+        Bind("render_recording", """{"path":"a.cast"}""").Request
+            .ShouldBe(new RenderRequest(Path.GetFullPath("a.cast"), Path.GetFullPath("a.gif"), RecordFormat.Gif));
+        Bind("render_recording", """{"path":"a.cast","output":"b.mp4"}""").Request
+            .ShouldBe(new RenderRequest(Path.GetFullPath("a.cast"), Path.GetFullPath("b.mp4"), RecordFormat.Mp4));
+
+        // The output must name the format, so a call cannot overwrite any other file.
+        Errors("record_stop", """{"session":"s1","format":"gif","output":"a.txt"}""").ShouldNotBeEmpty();
+        Errors("record_stop", """{"session":"s1","output":"a.gif"}""").ShouldNotBeEmpty();
+        Errors("record_stop", """{"session":"s1","speed":2}""").ShouldNotBeEmpty();
+        Errors("render_recording", """{"path":"a.cast","format":"cast"}""").ShouldNotBeEmpty();
+        Errors("render_recording", """{}""").ShouldNotBeEmpty();
+    }
+
+    [Fact]
     public void Screenshot_MapsFormatAndRegion()
     {
         Bind("screenshot", """{"session":"s1"}""").Request.ShouldBe(new ScreenRequest(ScreenFormat.Text, null));

@@ -2,6 +2,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using RazorConsole.Cli.Operations;
@@ -430,17 +431,36 @@ internal sealed partial class CliCommandLine
             HelpName = "file",
         };
 
-        var record = new Command("record", "Record the terminal as an asciinema file (asciicast v3).");
+        static Option<string?> FormatOption(string description, params string[] formats)
+        {
+            var option = new Option<string?>("--format") { Description = description, HelpName = string.Join('|', formats) };
+            option.AcceptOnlyFromAmong(formats);
+            return option;
+        }
+
+        var record = new Command("record", "Record the terminal as an asciinema file (asciicast v3), a GIF or an MP4.");
         _root.Add(record);
         Add(record, new Command("start", "Start recording from the screen as it is now."), static _ => new RecordRequest(RecordAction.Start));
 
         var stopOutput = OutputOption();
-        Add(record, new Command("stop", "Stop recording and write the file.") { stopOutput }, context =>
-            new RecordRequest(RecordAction.Stop, null, context.Get(stopOutput) is { } path ? FullPath(path) : null));
+        var stopFormat = FormatOption("cast (the default), gif or mp4 (needs ffmpeg). Also taken from the extension of --output.", "cast", "gif", "mp4");
+        var stopRender = new RenderCliOptions();
+        var stop = new Command("stop", "Stop recording and write the file.") { stopOutput, stopFormat };
+        stopRender.AddTo(stop);
+        Add(record, stop, context =>
+        {
+            var path = context.Get(stopOutput) is { } value ? FullPath(value) : null;
+            var format = Format(context.Get(stopFormat), path, RecordFormat.Cast);
+            return new RecordRequest(RecordAction.Stop, null, path, format, stopRender.Build(context, format, FullPath));
+        });
 
         var saveOutput = OutputOption();
         var saveLast = OptionalDurationOption("--last", "How far back the recording starts, such as 30s or 2m, at most 10m. Defaults to 30s. It can start up to 2s earlier.");
-        Add(record, new Command("save", "Write the last stretch of the session as a recording, without having started one.") { saveLast, saveOutput }, context =>
+        var saveFormat = FormatOption("cast (the default), gif or mp4 (needs ffmpeg). Also taken from the extension of --output.", "cast", "gif", "mp4");
+        var saveRender = new RenderCliOptions();
+        var save = new Command("save", "Write the last stretch of the session as a recording, without having started one.") { saveLast, saveOutput, saveFormat };
+        saveRender.AddTo(save);
+        Add(record, save, context =>
         {
             var last = context.Get(saveLast);
             if (last is { } value && (value <= TimeSpan.Zero || value > TimeSpan.FromMinutes(10)))
@@ -448,8 +468,140 @@ internal sealed partial class CliCommandLine
                 throw new CliUsageException("--last must be greater than 0 and at most 10m.");
             }
 
-            return new RecordRequest(RecordAction.Save, last, context.Get(saveOutput) is { } path ? FullPath(path) : null);
+            var path = context.Get(saveOutput) is { } file ? FullPath(file) : null;
+            var format = Format(context.Get(saveFormat), path, RecordFormat.Cast);
+            return new RecordRequest(RecordAction.Save, last, path, format, saveRender.Build(context, format, FullPath));
         });
+
+        var renderInput = new Argument<string>("cast") { Description = "An asciicast file (version 2 or 3)." };
+        var renderOutput = new Option<string?>("--output", "-o")
+        {
+            Description = "The file to write. Defaults to the input with the extension of the format.",
+            HelpName = "file",
+        };
+        var renderFormat = FormatOption("gif (the default) or mp4 (needs ffmpeg). Also taken from the extension of --output.", "gif", "mp4");
+        var renderOptions = new RenderCliOptions();
+        var render = new Command("render", "Draw an asciicast file as a GIF or MP4. Needs no session.") { renderInput, renderOutput, renderFormat };
+        renderOptions.AddTo(render);
+        Add(record, render, context =>
+        {
+            var input = FullPath(context.Get(renderInput)!);
+            var path = context.Get(renderOutput) is { } value ? FullPath(value) : null;
+            var format = Format(context.Get(renderFormat), path, RecordFormat.Gif);
+            if (format == RecordFormat.Cast)
+            {
+                throw new CliUsageException("record render writes a gif or an mp4.");
+            }
+
+            return new RenderRequest(input, path ?? Path.ChangeExtension(input, format.ToString().ToLowerInvariant()), format, renderOptions.Build(context, format, FullPath));
+        });
+    }
+
+    // The format asked for, else the one the output's extension names; the two must agree.
+    private static RecordFormat Format(string? format, string? output, RecordFormat fallback)
+    {
+        var extension = output is null ? null : Path.GetExtension(output).ToLowerInvariant();
+        RecordFormat? named = extension switch
+        {
+            ".cast" => RecordFormat.Cast,
+            ".gif" => RecordFormat.Gif,
+            ".mp4" => RecordFormat.Mp4,
+            _ => null,
+        };
+        RecordFormat? asked = format is null ? null : Enum.Parse<RecordFormat>(format, ignoreCase: true);
+        if (asked is { } chosen && named is { } other && chosen != other)
+        {
+            throw new CliUsageException($"--format {format} does not match the extension of '{output}'.");
+        }
+
+        return asked ?? named ?? fallback;
+    }
+
+    /// <summary>
+    /// The options that say how a GIF or MP4 is drawn.
+    /// </summary>
+    private sealed class RenderCliOptions
+    {
+        private readonly Option<double?> _speed = new("--speed")
+        {
+            Description = "GIF and MP4: play this much faster. Defaults to 1.",
+            HelpName = "factor",
+            CustomParser = static result =>
+            {
+                var text = result.Tokens[^1].Value;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value is not (>= RenderOptions.MinSpeed and <= RenderOptions.MaxSpeed))
+                {
+                    result.AddError(string.Create(CultureInfo.InvariantCulture, $"--speed must be a number between {RenderOptions.MinSpeed} and {RenderOptions.MaxSpeed}."));
+                    return null;
+                }
+
+                return value;
+            },
+        };
+
+        private readonly Option<TimeSpan?> _idleLimit = OptionalDurationOption("--idle-limit", "GIF and MP4: cut pauses longer than this. Defaults to 5s.");
+        private readonly Option<int?> _fps = new("--fps")
+        {
+            Description = "GIF and MP4: at most this many frames a second. Defaults to 30.",
+            CustomParser = static result => (int?)ParseNumber(result, "--fps", 1, RenderOptions.MaxFps),
+        };
+
+        private readonly Option<TimeSpan?> _lastFrame = OptionalDurationOption("--last-frame", "GIF and MP4: how long the last frame stays. Defaults to 3s.");
+        private readonly Option<int?> _fontSize = new("--font-size")
+        {
+            Description = "GIF and MP4: the font size in pixels. Defaults to 15.",
+            CustomParser = static result => (int?)ParseNumber(result, "--font-size", RenderOptions.MinFontSize, RenderOptions.MaxFontSize),
+        };
+
+        private readonly Option<string?> _font = new("--font") { Description = "GIF and MP4: a .ttf font for the text.", HelpName = "file" };
+        private readonly Option<string?> _boldFont = new("--bold-font") { Description = "GIF and MP4: a .ttf font for bold text.", HelpName = "file" };
+        private readonly Option<string?> _ffmpeg = new("--ffmpeg") { Description = "MP4: the ffmpeg to run. Defaults to $RAZORCONSOLE_FFMPEG, then the one on the PATH.", HelpName = "file" };
+
+        public void AddTo(Command command)
+        {
+            foreach (var option in new Option[] { _speed, _idleLimit, _fps, _lastFrame, _fontSize, _font, _boldFont, _ffmpeg })
+            {
+                command.Add(option);
+            }
+        }
+
+        public RenderOptions? Build(VerbContext context, RecordFormat format, Func<string, string> fullPath)
+        {
+            var speed = context.Get(_speed);
+            var idleLimit = context.Get(_idleLimit);
+            var fps = context.Get(_fps);
+            var lastFrame = context.Get(_lastFrame);
+            var fontSize = context.Get(_fontSize);
+            var font = context.Get(_font) is { } regular ? fullPath(regular) : null;
+            var boldFont = context.Get(_boldFont) is { } bold ? fullPath(bold) : null;
+            var ffmpeg = context.Get(_ffmpeg) is { } program ? fullPath(program) : null;
+            var given = speed is not null || idleLimit is not null || fps is not null || lastFrame is not null
+                || fontSize is not null || font is not null || boldFont is not null || ffmpeg is not null;
+            if (!given)
+            {
+                return null;
+            }
+
+            if (format == RecordFormat.Cast)
+            {
+                throw new CliUsageException("--speed, --idle-limit, --fps, --last-frame, --font, --bold-font, --font-size and --ffmpeg are for a gif or an mp4.");
+            }
+
+            if (idleLimit <= TimeSpan.Zero)
+            {
+                throw new CliUsageException("--idle-limit must be greater than 0.");
+            }
+
+            return new RenderOptions(
+                speed ?? 1,
+                idleLimit,
+                fps ?? RenderOptions.DefaultFps,
+                lastFrame,
+                fontSize ?? RenderOptions.DefaultFontSize,
+                font,
+                boldFont,
+                ffmpeg);
+        }
     }
 
     private static Option<string?> ElementOption(string description)

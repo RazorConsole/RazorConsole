@@ -114,6 +114,15 @@ public sealed class McpEndToEndTests
         ReplayCast(await File.ReadAllTextAsync(castPath, Token)).ShouldBe(shown);
         (await Call(client, "record_stop", new { session })).IsError.ShouldBe(true);
 
+        // The same stretch as an animation, and the recording drawn again on its own.
+        var animated = Ok(await Call(client, "save_recording", new { session, format = "gif" }));
+        var gifPath = animated.GetProperty("path").GetString()!;
+        gifPath.ShouldEndWith(".gif");
+        File.Exists(animated.GetProperty("cast").GetString()!).ShouldBeTrue();
+        (await File.ReadAllBytesAsync(gifPath, Token)).Take(6).ShouldBe("GIF89a"u8.ToArray());
+        var drawn = Ok(await Call(client, "render_recording", new { path = castPath }));
+        drawn.GetProperty("frames").GetInt32().ShouldBeGreaterThan(0);
+
         Ok(await Call(client, "stop_session", new { session }));
         Ok(await Call(client, "list_sessions", new { })).GetProperty("sessions").GetArrayLength().ShouldBe(0);
 
