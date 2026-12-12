@@ -25,6 +25,14 @@ razorconsole screen
 razorconsole stop
 ```
 
+Record a session as a GIF, or as an MP4 if ffmpeg is installed:
+
+```bash
+razorconsole record start
+razorconsole keys Tab Enter
+razorconsole record stop -o demo.gif
+```
+
 The terminal commands work with any program. The app commands (`tree`, `find`, `inspect`, `focus`, `route`, `errors`, `logs`, `stats`, and `--element` selectors) need the app's diagnostics endpoint, which a RazorConsole app registers only when its host environment is `Development` or its entry assembly is a Debug build. Release builds never do.
 
 ## MCP server for AI agents

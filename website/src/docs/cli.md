@@ -132,7 +132,7 @@ The first command that needs one starts a background **session host**: the same 
 | `keys`, `type`, `paste`, `raw` | Send keys (`Tab`, `Enter`, `Ctrl+C`, `Shift+Tab`, `F5`, `a`), text, a paste, or raw terminal input. `keys --element <selector>` focuses that element first. |
 | `click`, `mouse` | Click a cell (`click 10 4`), text (`--text`, `--nth`) or an element (`--element`); send one mouse event. Clicks are real mouse input. |
 | `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg\|png` (`svg` and `png` are images of the screen; `-o file` writes one to a file, and `png` needs it), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
-| `record start`, `record stop`, `record save` | Record a PTY session as an asciinema file ([asciicast v3](https://docs.asciinema.org/manual/asciicast/v3/)). `start` and `stop` record what happens between them; `save --last 30s` writes the last stretch (at most 10 minutes) of a session without having started one, and can begin up to 2 s earlier. `-o file` sets the file; without it the host writes to its recordings directory. A recording starts from the screen as it was and replays to the screen the session shows. |
+| `record start`, `record stop`, `record save`, `record render` | Record a PTY session as an asciinema file ([asciicast v3](https://docs.asciinema.org/manual/asciicast/v3/)), a GIF or an MP4; see [Recordings](#recordings). |
 | `tree`, `find`, `inspect`, `inspect-at` | Read the component tree, find elements, inspect one, or see what is at a screen cell. |
 | `focus`, `route` | Show or change focus and the current route. `focus --set\|--next\|--prev` and `route --go` change the app's state directly; to press the key, use `keys Tab`. |
 | `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the latest frame and the uptime. `--follow` streams new entries. |
@@ -141,6 +141,32 @@ The first command that needs one starts a background **session host**: the same 
 | `mcp` | Serve these commands to an AI agent as an [MCP server](#mcp-server) over stdio. |
 
 `wait` and `assert` take one condition: `--text`, `--regex` (a .NET regex matched against each line), `--gone`, `--idle <duration>`, `--exit`, `--element <selector>`, `--focus <key>` or `--route <uri>`. A route is given as the path (`textinput` or `/textinput`) or as the full URI that `route` prints (`app:///textinput`); all three name the same route. A value with a scheme is compared with the full URI, any other value with the base-relative path, and a query string and fragment must match too.
+
+### Recordings
+
+`record start` and `record stop` record what happens between them; `record save --last 30s` writes the last stretch (at most 10 minutes) of a session without having started one, and can begin up to 2 s earlier. `-o file` sets the file; without it the host writes to its recordings directory. A recording starts from the screen as it was and replays to the screen the session shows.
+
+`--format gif` or `--format mp4` on `stop` and `save` (or an `-o` file with that extension) draws the recording as an animation. The `.cast` stays in the recordings directory, and the result names both files. `record render demo.cast -o demo.gif` draws any asciicast file of version 2 or 3, without a session.
+
+```bash
+razorconsole record start
+razorconsole keys Tab Enter
+razorconsole record stop -o demo.gif
+razorconsole record render demo.cast -o demo.mp4 --speed 2 --font-size 20
+```
+
+GIF needs nothing else. MP4 needs [ffmpeg](https://ffmpeg.org/download.html): the one named by `--ffmpeg`, else by `RAZORCONSOLE_FFMPEG`, else the first on the `PATH`. Without it the command fails with `ffmpeg_not_found` before the recording is stopped.
+
+| Option | Meaning |
+| --- | --- |
+| `--speed <factor>` | Play faster or slower, 0.1 to 100. Default 1. |
+| `--idle-limit <duration>` | Cut pauses longer than this. Default: the file's `idle_time_limit`, else 5s. |
+| `--fps <n>` | At most this many frames a second, 1 to 50. Default 30. |
+| `--last-frame <duration>` | How long the last frame stays. Default 3s. |
+| `--font-size <pixels>` | 8 to 72. Default 15, a cell of 9x18 pixels. |
+| `--font <file.ttf>`, `--bold-font <file.ttf>` | Your own TrueType font, used before the embedded ones. CFF (`.otf`) fonts and collections (`.ttc`) are not supported. |
+
+Images and animations are drawn by the tool itself with embedded fonts: JetBrains Mono, DejaVu Sans Mono for more symbols and Symbols Nerd Font Mono for icons and Powerline. Characters none of them has, such as CJK and color emoji, show as outlined boxes.
 
 ### Selectors
 
@@ -176,7 +202,7 @@ Each error code maps to one exit code, so scripts can branch without parsing:
 | --- | --- | --- |
 | 0 | Success | |
 | 1 | `assert` failed, or `doctor` found a failed check | `assertion_failed`, `checks_failed` |
-| 2 | Usage error | `usage`, `invalid_params` |
+| 2 | Usage error | `usage`, `invalid_params`, `ffmpeg_not_found` |
 | 3 | Not found | `session_not_found`, `element_not_found`, `ambiguous_selector`, `element_not_visible`, `element_not_focusable` |
 | 4 | The app layer or terminal layer is not available | `app_layer_unavailable`, `input_unavailable`, `screen_unavailable`, `terminal_layer_unavailable` |
 | 5 | A wait timed out | `timeout` |
@@ -194,7 +220,7 @@ It also carries a small tree excerpt of the app (the root and its direct childre
 
 ## MCP server
 
-`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG or PNG image. The PNG is drawn by the tool itself with an embedded font (JetBrains Mono, SIL Open Font License), so characters it lacks, such as CJK and emoji, show as outlined boxes; the SVG keeps the real text.
+`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG or PNG image. The PNG is drawn by the tool itself with the fonts described under [Recordings](#recordings), so characters they lack, such as CJK and emoji, show as outlined boxes; the SVG keeps the real text.
 
 **Claude Code**
 
@@ -259,7 +285,7 @@ A selector is always called `selector`, on `send_keys` (focus that element first
 | Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `attach_app`, `detach_session` |
 | Input | `send_keys`, `type_text`, `paste_text`, `send_raw`, `click`, `mouse` (`move`, `down`, `up`, `wheel`) |
 | Screen | `screenshot` (`text`, `ansi`, `svg` as markup, `png` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
-| Recording | `record_start`, `record_stop`, `save_recording` (`last`): write an asciinema `.cast` file and return its `path` |
+| Recording | `record_start`, `record_stop`, `save_recording` (`last`): write an asciinema `.cast` file and return its `path`, or with `format` `gif` or `mp4` also draw it. `render_recording` draws an existing `.cast`. The drawing tools take `output`, `speed`, `idleLimit`, `fps` and `fontSize` |
 | Wait and assert | `wait_for`, `assert` (one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route`) |
 | App layer | `get_tree`, `find_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_stats` |
 | Environment | `doctor` |
@@ -370,7 +396,7 @@ Unhandled exception. System.InvalidOperationException: diag crash
 
 ## `doctor`
 
-`razorconsole doctor` runs eight checks and exits 1 if one fails. It starts the session host if none runs, and stops it again at the end; a host that was already running is left alone.
+`razorconsole doctor` runs nine checks and exits 1 if one fails. It starts the session host if none runs, and stops it again at the end; a host that was already running is left alone.
 
 | Check | What it looks at |
 | --- | --- |
@@ -382,6 +408,7 @@ Unhandled exception. System.InvalidOperationException: diag crash
 | `host.socket` | Its socket or pipe can be opened only by your user. |
 | `pty.smoke` | A 20x5 session runs `dotnet --version` and shows its output. |
 | `apps.stale` | No discovery files of apps that are gone. `--fix` removes them. |
+| `ffmpeg` | `ffmpeg` is found, for MP4 recordings. Without it the check only warns. |
 
 ## Notes
 
