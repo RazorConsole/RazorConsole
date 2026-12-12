@@ -32,6 +32,49 @@ public sealed class TerminalCanvasTests
         canvas[2, 0].Text.ShouldBe("d");
     }
 
+    [Theory]
+    [InlineData(0, null, "abcde   ")]
+    [InlineData(5, null, "     abc")]
+    [InlineData(-2, null, "cde     ")]
+    [InlineData(1, 3, " abc    ")]
+    [InlineData(-2, 3, "c       ")]
+    public void Write_LimitsAsciiTextToCanvasAndMaxWidth(int x, int? maxWidth, string expected)
+    {
+        var canvas = new TerminalCanvas(8, 1);
+
+        canvas.Write(x, 0, "abcde", maxWidth);
+
+        Row(canvas).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Write_LimitsAsciiTextToClip()
+    {
+        var canvas = new TerminalCanvas(8, 1);
+
+        using (canvas.PushClip(new LayoutRect(2, 0, 3, 1)))
+        {
+            canvas.Write(0, 0, "abcdefgh");
+        }
+
+        Row(canvas).ShouldBe("  cde   ");
+    }
+
+    [Fact]
+    public void Write_KeepsCombiningMarkInTheCellOfItsAsciiBase()
+    {
+        var canvas = new TerminalCanvas(3, 1);
+
+        canvas.Write(0, 0, "e\u0301x");
+
+        canvas[0, 0].Text.ShouldBe("e\u0301");
+        canvas[1, 0].Text.ShouldBe("x");
+        canvas[2, 0].Text.ShouldBe(" ");
+    }
+
+    private static string Row(TerminalCanvas canvas)
+        => string.Concat(Enumerable.Range(0, canvas.Width).Select(x => canvas[x, 0].Text));
+
     [Fact]
     public void Fill_ClipsRectAndAppliesStyle()
     {

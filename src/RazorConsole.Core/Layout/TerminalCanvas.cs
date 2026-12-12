@@ -9,6 +9,9 @@ namespace RazorConsole.Core.Layout;
 
 public sealed class TerminalCanvas
 {
+    // One shared string per printable ASCII character, so writing ASCII text allocates nothing.
+    private static readonly string[] AsciiElements = Enumerable.Range(' ', '~' - ' ' + 1).Select(c => ((char)c).ToString()).ToArray();
+
     private readonly TerminalCell[,] _cells;
     private readonly Stack<LayoutRect> _clipStack = new();
 
@@ -150,6 +153,12 @@ public sealed class TerminalCanvas
         var cursor = x;
         var written = 0;
         var cellStyle = SpectreCellStyle.ToCellStyle(style);
+        if (TextMetrics.IsPrintableAscii(text.AsSpan()))
+        {
+            WriteAscii(cursor, y, text.AsSpan(0, Math.Min(text.Length, maxWidth ?? text.Length)), cellStyle, link);
+            return;
+        }
+
         var elements = StringInfo.GetTextElementEnumerator(text);
         while (elements.MoveNext())
         {
@@ -180,6 +189,21 @@ public sealed class TerminalCanvas
 
             cursor += cells;
             written += cells;
+        }
+    }
+
+    // Every printable ASCII character is one text element that takes one cell, so no segmentation or measuring is needed.
+    private void WriteAscii(int x, int y, ReadOnlySpan<char> text, CellStyle style, string? link)
+    {
+        var clip = ClipBounds;
+        var left = Math.Max(0, clip.X);
+        var right = Math.Min(Width, clip.Right);
+        for (var i = 0; i < text.Length && x + i < right; i++)
+        {
+            if (x + i >= left)
+            {
+                _cells[y, x + i] = new TerminalCell(AsciiElements[text[i] - ' '], style, link);
+            }
         }
     }
 
