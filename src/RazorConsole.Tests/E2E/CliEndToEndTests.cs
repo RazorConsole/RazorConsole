@@ -197,7 +197,7 @@ public sealed class CliEndToEndTests
 
         var first = Ok(await cli.RunAsync("--json", "doctor"));
         var checks = Checks(first);
-        checks.Select(static check => check.Name).ShouldBe(["os.pty", "os.shell", "dotnet", "state.dir", "host.start", "host.socket", "pty.smoke", "apps.stale"]);
+        checks.Select(static check => check.Name).ShouldBe(["os.pty", "os.shell", "dotnet", "state.dir", "host.start", "host.socket", "pty.smoke", "apps.stale", "ffmpeg"]);
         checks.ShouldNotContain(static check => check.Status == "fail");
         Detail(checks, "host.start").ShouldStartWith("started by doctor");
         checks.Single(static check => check.Name == "pty.smoke").Status.ShouldBe("pass");
