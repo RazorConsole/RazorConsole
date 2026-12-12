@@ -8,7 +8,8 @@ namespace RazorConsole.Cli.Imaging;
 /// <summary>
 /// The fonts an image is drawn with, tried in order: the fonts the user gave, then the embedded JetBrains Mono (SIL
 /// Open Font License; <c>Fonts/OFL.txt</c>), DejaVu Sans Mono for symbols it lacks (<c>Fonts/DejaVu-LICENSE.txt</c>)
-/// and Symbols Nerd Font Mono for icons (<c>Fonts/NerdFontsSymbols-LICENSE.txt</c>).
+/// and Symbols Nerd Font Mono for icons (<c>Fonts/NerdFontsSymbols-LICENSE.txt</c>). Color emoji come from Twemoji
+/// Mozilla (<c>Fonts/Twemoji-LICENSE.txt</c>).
 /// </summary>
 internal sealed class FontSet
 {
@@ -19,6 +20,8 @@ internal sealed class FontSet
     private static readonly Lazy<TrueTypeFont> EmbeddedBold = new(() => LoadResource("JetBrainsMono-Bold.ttf"));
     private static readonly Lazy<TrueTypeFont> Fallback = new(() => LoadResource("DejaVuSansMono.ttf"));
     private static readonly Lazy<TrueTypeFont> Symbols = new(() => LoadResource("SymbolsNerdFontMono-Regular.ttf"));
+
+    private static readonly Lazy<TrueTypeFont> Emoji = new(() => LoadResource("TwemojiMozilla.ttf"));
 
     private readonly TrueTypeFont? _regular;
     private readonly TrueTypeFont? _bold;
@@ -83,6 +86,18 @@ internal sealed class FontSet
         }
 
         return Symbols.Value.GetGlyphIndex(codepoint) is var symbol and not 0 ? (Symbols.Value, symbol, true) : null;
+    }
+
+    /// <summary>
+    /// Finds the color emoji of <paramref name="codepoint"/>.
+    /// </summary>
+    /// <param name="codepoint">The Unicode code point.</param>
+    /// <returns>The font and its colored layers, or <see langword="null"/> when it is not an emoji.</returns>
+    public (TrueTypeFont Font, int Glyph, IReadOnlyList<ColorLayer> Layers)? FindEmoji(int codepoint)
+    {
+        var font = Emoji.Value;
+        var glyph = font.GetGlyphIndex(codepoint);
+        return glyph != 0 && font.GetColorLayers(glyph) is { } layers ? (font, glyph, layers) : null;
     }
 
     /// <summary>

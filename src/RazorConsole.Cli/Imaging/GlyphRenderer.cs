@@ -15,6 +15,13 @@ namespace RazorConsole.Cli.Imaging;
 internal sealed record GlyphBitmap(int X, int Y, int Width, int Height, byte[] Coverage);
 
 /// <summary>
+/// One layer of a color emoji.
+/// </summary>
+/// <param name="Bitmap">The coverage, positioned relative to the emoji's first cell.</param>
+/// <param name="Color">The fill, or <see langword="null"/> for the color of the text.</param>
+internal sealed record EmojiLayer(GlyphBitmap Bitmap, PaletteColor? Color);
+
+/// <summary>
 /// Turns characters into <see cref="GlyphBitmap"/>s with the fonts of a <see cref="FontSet"/>, and keeps them for the
 /// next time.
 /// </summary>
@@ -39,6 +46,8 @@ internal sealed class GlyphRenderer
     private readonly FontSet _fonts;
     private readonly Dictionary<(int Codepoint, bool Bold, bool Italic), GlyphBitmap?> _cache = [];
 
+    private readonly Dictionary<(int Codepoint, int Columns), IReadOnlyList<EmojiLayer>?> _emoji = [];
+
     public GlyphRenderer(FrameColorScheme scheme, FontSet? fonts = null)
     {
         _scheme = scheme;
@@ -51,7 +60,67 @@ internal sealed class GlyphRenderer
     /// <param name="codepoint">The Unicode code point.</param>
     /// <returns><see langword="true"/> when a font has its glyph, or it is a braille pattern.</returns>
     public bool HasGlyph(int codepoint)
-        => codepoint is >= BrailleStart and <= BrailleEnd || _fonts.Find(codepoint, bold: false) is not null;
+        => codepoint is >= BrailleStart and <= BrailleEnd || _fonts.Find(codepoint, bold: false) is not null
+            || _fonts.FindEmoji(codepoint) is not null;
+
+    /// <summary>
+    /// Draws a color emoji, as large as fits in <paramref name="columns"/> cells.
+    /// </summary>
+    /// <param name="codepoint">The Unicode code point.</param>
+    /// <param name="columns">How many cells it covers.</param>
+    /// <param name="preferred">
+    /// Whether to draw the emoji even when a text font has the character, as for one that is two cells wide. Otherwise
+    /// a check mark or a star stays the text symbol the app colored.
+    /// </param>
+    /// <returns>The layers, bottom first, or <see langword="null"/> to draw the character as text.</returns>
+    public IReadOnlyList<EmojiLayer>? RenderEmoji(int codepoint, int columns, bool preferred)
+    {
+        if (!preferred && _fonts.Find(codepoint, bold: false) is not null)
+        {
+            return null;
+        }
+
+        var key = (codepoint, columns);
+        if (!_emoji.TryGetValue(key, out var layers))
+        {
+            layers = DrawEmoji(codepoint, columns);
+            _emoji[key] = layers;
+        }
+
+        return layers;
+    }
+
+    private IReadOnlyList<EmojiLayer>? DrawEmoji(int codepoint, int columns)
+    {
+        if (_fonts.FindEmoji(codepoint) is not var (font, glyph, colored))
+        {
+            return null;
+        }
+
+        var outlines = colored.Select(layer => (Contours: font.GetOutline(layer.Glyph), layer.Color)).Where(static layer => layer.Contours.Count > 0).ToList();
+        if (outlines.Count == 0)
+        {
+            return null;
+        }
+
+        // The advance is the emoji's square; the drawing is centered in the cells.
+        var bounds = Bounds([.. outlines.SelectMany(static layer => layer.Contours)]);
+        var width = columns * _scheme.CellWidth;
+        var scale = Math.Min(width, _scheme.CellHeight) / (float)font.GetAdvanceWidth(glyph);
+        var offsetX = (width / 2f) - ((bounds.Left + bounds.Right) / 2 * scale);
+        var baseline = (_scheme.CellHeight / 2f) + ((bounds.Top + bounds.Bottom) / 2 * scale);
+
+        var layers = new List<EmojiLayer>(outlines.Count);
+        foreach (var (contours, color) in outlines)
+        {
+            if (Crop(Fill(contours, scale, scale, offsetX, baseline, slant: 0), width, _scheme.CellHeight) is { } bitmap)
+            {
+                layers.Add(new EmojiLayer(bitmap, color));
+            }
+        }
+
+        return layers.Count == 0 ? null : layers;
+    }
 
     /// <summary>
     /// Draws a glyph.
@@ -132,6 +201,15 @@ internal sealed class GlyphRenderer
             slant = italic ? Slant : 0;
         }
 
+        var bitmap = Fill(contours, scaleX, scaleY, offsetX, baseline, slant);
+
+        // The font draws these a little past the cell so that neighbours overlap, but blending the overlap twice
+        // shows as a bright seam; they are cut to the cell instead and meet exactly.
+        return box || separator ? Crop(bitmap, _scheme.CellWidth, _scheme.CellHeight) : bitmap;
+    }
+
+    private static GlyphBitmap Fill(IReadOnlyList<OutlinePoint[]> contours, float scaleX, float scaleY, float offsetX, float baseline, float slant)
+    {
         var polygons = new List<List<(float X, float Y)>>(contours.Count);
         float minX = float.MaxValue;
         float minY = float.MaxValue;
@@ -166,11 +244,7 @@ internal sealed class GlyphRenderer
             }
         }
 
-        var bitmap = new GlyphBitmap(originX, originY, pixelWidth, pixelHeight, rasterizer.ToCoverage());
-
-        // The font draws these a little past the cell so that neighbours overlap, but blending the overlap twice
-        // shows as a bright seam; they are cut to the cell instead and meet exactly.
-        return box || separator ? Crop(bitmap, _scheme.CellWidth, _scheme.CellHeight) : bitmap;
+        return new GlyphBitmap(originX, originY, pixelWidth, pixelHeight, rasterizer.ToCoverage());
     }
 
     // A braille pattern is two columns of four dots; bit n of the code point says whether dot n + 1 is raised.

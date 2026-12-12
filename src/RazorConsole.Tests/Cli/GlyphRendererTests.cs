@@ -118,6 +118,22 @@ public sealed class GlyphRendererTests
     }
 
     [Fact]
+    public void Emoji_IsDrawnInItsColors_AndATextSymbolStaysText()
+    {
+        var glyphs = new GlyphRenderer(Scheme);
+
+        var rocket = glyphs.RenderEmoji(0x1F680, 2, preferred: true).ShouldNotBeNull();
+
+        rocket.Select(static layer => layer.Color).Distinct().Count().ShouldBeGreaterThan(2);
+        rocket.ShouldAllBe(layer => layer.Bitmap.X >= 0 && layer.Bitmap.X + layer.Bitmap.Width <= 2 * Scheme.CellWidth);
+        rocket.ShouldAllBe(layer => layer.Bitmap.Y >= 0 && layer.Bitmap.Y + layer.Bitmap.Height <= Scheme.CellHeight);
+
+        // The heavy check mark is an emoji too, but in one cell it keeps the color the app gave it.
+        glyphs.RenderEmoji(0x2714, 1, preferred: false).ShouldBeNull();
+        glyphs.RenderEmoji('A', 1, preferred: true).ShouldBeNull();
+    }
+
+    [Fact]
     public void Braille_IsDrawnFromItsDots()
     {
         var glyphs = new GlyphRenderer(Scheme);

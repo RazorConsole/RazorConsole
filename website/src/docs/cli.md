@@ -166,7 +166,7 @@ GIF needs nothing else. MP4 needs [ffmpeg](https://ffmpeg.org/download.html): th
 | `--font-size <pixels>` | 8 to 72. Default 15, a cell of 9x18 pixels. |
 | `--font <file.ttf>`, `--bold-font <file.ttf>` | Your own TrueType font, used before the embedded ones. CFF (`.otf`) fonts and collections (`.ttc`) are not supported. |
 
-Images and animations are drawn by the tool itself with embedded fonts: JetBrains Mono, DejaVu Sans Mono for more symbols and Symbols Nerd Font Mono for icons and Powerline. Characters none of them has, such as CJK and color emoji, show as outlined boxes.
+Images and animations are drawn by the tool itself with embedded fonts: JetBrains Mono, DejaVu Sans Mono for more symbols, Symbols Nerd Font Mono for icons and Powerline, and [Twemoji](https://github.com/twitter/twemoji) (CC BY 4.0) for color emoji. A sequence of emoji, such as a flag or a family, shows as its first one. Characters none of the fonts has, such as CJK, show as outlined boxes.
 
 ### Selectors
 
@@ -220,7 +220,7 @@ It also carries a small tree excerpt of the app (the root and its direct childre
 
 ## MCP server
 
-`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG or PNG image. The PNG is drawn by the tool itself with the fonts described under [Recordings](#recordings), so characters they lack, such as CJK and emoji, show as outlined boxes; the SVG keeps the real text.
+`razorconsole mcp` serves the same operations to an AI agent as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It uses the same session host, state directory and `RAZORCONSOLE_CLI_HOME` as the other commands, so an agent and a developer see the same sessions: `razorconsole list` shows what the agent started. Standard output carries only protocol messages; logs go to standard error. There is no HTTP transport and no recording. `screenshot` can return the screen as an SVG or PNG image. The PNG is drawn by the tool itself with the fonts described under [Recordings](#recordings), so characters they lack, such as CJK, show as outlined boxes; the SVG keeps the real text.
 
 **Claude Code**
 

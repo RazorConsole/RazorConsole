@@ -68,7 +68,7 @@ internal static class FrameRasterizer
         var color = ParseColor(run.Color);
 
         // A run of narrow characters has one cell for each; anything else is one grapheme over its cells.
-        if (run.Columns == run.Text.Length && !run.Text.Any(char.IsSurrogate))
+        if (run.Columns == run.Text.Length && !run.Text.Any(static c => char.IsSurrogate(c) || c == '\uFE0F'))
         {
             for (var i = 0; i < run.Text.Length; i++)
             {
@@ -85,6 +85,21 @@ internal static class FrameRasterizer
         }
 
         var width = run.Columns * scheme.CellWidth;
+
+        // A sequence of emoji (a family, a flag) needs ligatures, so its first one stands for it. U+FE0F asks for the
+        // emoji form of a character that also has a text one.
+        var preferred = run.Columns > 1 || runes.Any(static rune => rune.Value == 0xFE0F);
+        if (glyphs.RenderEmoji(runes[0].Value, run.Columns, preferred) is { } emoji)
+        {
+            foreach (var layer in emoji)
+            {
+                var fill = layer.Color;
+                canvas.Blend(layer.Bitmap, x, y, fill is { } own ? new Color(own.R, own.G, own.B) : color, fill?.A ?? 255);
+            }
+
+            return;
+        }
+
         if (!IsInvisible(runes[0]) && !glyphs.HasGlyph(runes[0].Value))
         {
             canvas.Outline(x + 1, y + 2, width - 2, scheme.CellHeight - 4, color, 128);
@@ -108,7 +123,15 @@ internal static class FrameRasterizer
             return;
         }
 
-        if (glyphs.Render(codepoint, run.Bold, run.Italic) is { } bitmap)
+        if (glyphs.RenderEmoji(codepoint, 1, preferred: false) is { } emoji)
+        {
+            foreach (var layer in emoji)
+            {
+                var fill = layer.Color;
+                canvas.Blend(layer.Bitmap, x, y, fill is { } own ? new Color(own.R, own.G, own.B) : color, fill?.A ?? 255);
+            }
+        }
+        else if (glyphs.Render(codepoint, run.Bold, run.Italic) is { } bitmap)
         {
             canvas.Blend(bitmap, x, y, color);
         }
@@ -175,7 +198,7 @@ internal static class FrameRasterizer
             }
         }
 
-        public void Blend(GlyphBitmap glyph, int x, int y, Color color)
+        public void Blend(GlyphBitmap glyph, int x, int y, Color color, int alpha = 255)
         {
             for (var row = 0; row < glyph.Height; row++)
             {
@@ -184,7 +207,7 @@ internal static class FrameRasterizer
                     var coverage = glyph.Coverage[(row * glyph.Width) + column];
                     if (coverage != 0)
                     {
-                        Mix(x + glyph.X + column, y + glyph.Y + row, color, coverage);
+                        Mix(x + glyph.X + column, y + glyph.Y + row, color, ((coverage * alpha) + 127) / 255);
                     }
                 }
             }
