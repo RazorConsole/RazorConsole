@@ -4,9 +4,9 @@
 
 ## 1. Summary
 
-**Decision:** Pending. Proposed: option E, a retained DOM and a separate retained widget tree.
+**Decision:** option E, a retained DOM with a widget tree composed from the widget subtrees that its nodes own.
 
-**Reason:** it makes translation and measuring follow the size of the change, and it keeps nodes and widgets separate, because they do not map 1:1.
+**Reason:** it makes translation and measuring follow the size of the change, and it keeps nodes and widgets as separate concepts, because they do not map 1:1.
 
 ## 2. Problem
 
@@ -56,11 +56,11 @@ The proposal argues that dirty flags are not needed because Blazor already repor
 
 **How it works:** Blazor's edits set widget properties directly; there is no translation step.
 
-### Option E: Retained DOM and a retained widget tree
+### Option E: Retained DOM with a composed widget tree
 
-**Approach:** keep two trees, like the DOM and the layout tree of a browser. A DOM node owns zero, one or several widgets, which are updated in place.
+**Approach:** the DOM is the only source of truth, and each node owns at most one widget subtree. The widget tree is composed from these subtrees, as a browser builds its layout tree from the DOM. It is not diffed or edited on its own.
 
-**How it works:** an edit marks the node and its ancestors dirty. Only dirty nodes are translated. A clean widget measured with the same constraints returns its size.
+**How it works:** an edit marks the node and its ancestors dirty. Only dirty nodes are translated; the result is copied into the previous widget when the type allows it, otherwise it replaces the widget. The subtrees of unchanged children are plugged in as they are, and a clean widget measured with the same constraints returns its size. Layout and paint walk only the widget tree, through `Widget.Children`. Translation stays on the frame thread, as on `main` ([#515](https://github.com/RazorConsole/RazorConsole/pull/515)).
 
 ```mermaid
 flowchart LR
@@ -71,7 +71,7 @@ flowchart LR
     L --> P[Paint everything]
 ```
 
-`Component`/`Region` own no widget; a `Box` with scrolling owns several.
+`Component`/`Region` nodes, and nodes whose content the parent reads itself, own no widget. A scrolling `Box` adds a wrapper widget inside its subtree. The widget tree therefore has a different shape from the DOM.
 
 ## 5. Evidence and trade-offs
 
@@ -143,9 +143,9 @@ The spike still translates a whole dirty node again and copies every property in
 
 ## 6. Decision
 
-**Selected:** Pending.
+**Selected:** option E.
 
-**Why (proposal):**
+**Why:**
 
 - A and B keep translation and layout proportional to the tree.
 - D merges two structures that do not map 1:1.
