@@ -13,9 +13,21 @@ namespace RazorConsole.Cli.Imaging;
 internal readonly record struct OutlinePoint(float X, float Y, bool OnCurve);
 
 /// <summary>
+/// A color of a font's palette.
+/// </summary>
+internal readonly record struct PaletteColor(byte R, byte G, byte B, byte A);
+
+/// <summary>
+/// One layer of a color glyph.
+/// </summary>
+/// <param name="Glyph">The glyph whose outline is filled.</param>
+/// <param name="Color">The fill, or <see langword="null"/> for the color of the text.</param>
+internal readonly record struct ColorLayer(int Glyph, PaletteColor? Color);
+
+/// <summary>
 /// A read-only TrueType font with <c>glyf</c> outlines: just what drawing monospace text needs. It reads the character
-/// map (formats 4 and 12), simple and composite glyphs and the advance width. Hinting, variations and layout
-/// (<c>GPOS</c>, <c>GSUB</c>) are not used.
+/// map (formats 4 and 12), simple and composite glyphs, the advance width and the color layers of version 0 of
+/// <c>COLR</c> and <c>CPAL</c>. Hinting, variations and layout (<c>GPOS</c>, <c>GSUB</c>) are not used.
 /// </summary>
 internal sealed class TrueTypeFont
 {
@@ -26,6 +38,10 @@ internal sealed class TrueTypeFont
     private readonly int _loca;
     private readonly int _cmap;
     private readonly int _cmapFormat;
+    private readonly int _hmtx;
+    private readonly int _metricCount;
+    private readonly int _colr;
+    private readonly int _cpal;
     private readonly bool _longLoca;
     private readonly int _glyphCount;
 
@@ -39,14 +55,18 @@ internal sealed class TrueTypeFont
         var hhea = Table(tables, "hhea");
         Ascender = I16(hhea + 4);
         Descender = I16(hhea + 6);
-        var hmtx = Table(tables, "hmtx");
+        _hmtx = Table(tables, "hmtx");
+        _metricCount = U16(hhea + 34);
         _glyphCount = U16(Table(tables, "maxp") + 4);
         _glyf = Table(tables, "glyf");
         _loca = Table(tables, "loca");
+        _colr = tables.GetValueOrDefault("COLR");
+        _cpal = tables.GetValueOrDefault("CPAL");
         (_cmap, _cmapFormat) = FindCharacterMap(Table(tables, "cmap"));
 
-        // The font is monospace: the advance of the first glyph with an outline is the cell width.
-        AdvanceWidth = U16(hmtx + 4);
+        // The font is monospace, so every text glyph is as wide as M, and that is the cell width.
+        var reference = GetGlyphIndex('M');
+        AdvanceWidth = GetAdvanceWidth(reference == 0 ? 1 : reference);
     }
 
     /// <summary>
@@ -76,6 +96,71 @@ internal sealed class TrueTypeFont
     /// <returns>The glyph index, or 0 when the font has no glyph for it.</returns>
     public int GetGlyphIndex(int codepoint)
         => _cmapFormat == 12 ? LookupFormat12(codepoint) : codepoint <= 0xFFFF ? LookupFormat4(codepoint) : 0;
+
+    /// <summary>
+    /// Gets the advance width of one glyph, in font units.
+    /// </summary>
+    /// <param name="glyph">The glyph index.</param>
+    /// <returns>The advance width.</returns>
+    public int GetAdvanceWidth(int glyph) => U16(_hmtx + (Math.Clamp(glyph, 0, Math.Max(0, _metricCount - 1)) * 4));
+
+    /// <summary>
+    /// Reads the colored layers that make up a glyph, bottom first.
+    /// </summary>
+    /// <param name="glyph">The glyph index.</param>
+    /// <returns>The layers, or <see langword="null"/> when the glyph is not a color glyph.</returns>
+    public IReadOnlyList<ColorLayer>? GetColorLayers(int glyph)
+    {
+        if (_colr == 0 || _cpal == 0)
+        {
+            return null;
+        }
+
+        var bases = _colr + (int)U32(_colr + 4);
+        var records = _colr + (int)U32(_colr + 8);
+        var low = 0;
+        var high = U16(_colr + 2) - 1;
+        while (low <= high)
+        {
+            var middle = (low + high) / 2;
+            var record = bases + (middle * 6);
+            var found = U16(record);
+            if (glyph < found)
+            {
+                high = middle - 1;
+            }
+            else if (glyph > found)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                var first = U16(record + 2);
+                var layers = new ColorLayer[U16(record + 4)];
+                for (var i = 0; i < layers.Length; i++)
+                {
+                    var layer = records + ((first + i) * 4);
+                    layers[i] = new ColorLayer(U16(layer), PaletteColor(U16(layer + 2)));
+                }
+
+                return layers;
+            }
+        }
+
+        return null;
+    }
+
+    // An entry of the first palette, or null for 0xFFFF: the color of the text.
+    private PaletteColor? PaletteColor(int entry)
+    {
+        if (entry == 0xFFFF)
+        {
+            return null;
+        }
+
+        var color = _cpal + (int)U32(_cpal + 8) + ((U16(_cpal + 12) + entry) * 4);
+        return new PaletteColor(_data[color + 2], _data[color + 1], _data[color], _data[color + 3]);
+    }
 
     /// <summary>
     /// Reads the outline of a glyph as closed contours, with composite glyphs resolved.

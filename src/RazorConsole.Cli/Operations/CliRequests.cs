@@ -130,10 +130,60 @@ internal enum RecordAction
     Save,
 }
 
+internal enum RecordFormat
+{
+    Cast,
+    Gif,
+    Mp4,
+}
+
+/// <summary>
+/// How a recording is drawn as a GIF or MP4.
+/// </summary>
+/// <param name="Speed">How much faster than it was recorded.</param>
+/// <param name="IdleLimit">Pauses longer than this are cut to it; <see langword="null"/> for the default.</param>
+/// <param name="Fps">How many frames a second at most.</param>
+/// <param name="LastFrameDuration">How long the last frame stays; <see langword="null"/> for the default.</param>
+/// <param name="FontSize">The font size in pixels.</param>
+/// <param name="FontPath">A TrueType font for the text, or <see langword="null"/> for the embedded one.</param>
+/// <param name="BoldFontPath">A TrueType font for bold text.</param>
+/// <param name="FfmpegPath">The <c>ffmpeg</c> to use for MP4.</param>
+internal sealed record RenderOptions(
+    double Speed = 1,
+    TimeSpan? IdleLimit = null,
+    int Fps = RenderOptions.DefaultFps,
+    TimeSpan? LastFrameDuration = null,
+    int FontSize = RenderOptions.DefaultFontSize,
+    string? FontPath = null,
+    string? BoldFontPath = null,
+    string? FfmpegPath = null)
+{
+    public const int DefaultFps = 30;
+    public const int MaxFps = 50;
+    public const int DefaultFontSize = 15;
+    public const int MinFontSize = 8;
+    public const int MaxFontSize = 72;
+    public const double MinSpeed = 0.1;
+    public const double MaxSpeed = 100;
+
+    public TimeSpan LastFrame => LastFrameDuration ?? TimeSpan.FromSeconds(3);
+}
+
 /// <param name="Action">Start a recording, stop it, or save the last stretch of the session.</param>
 /// <param name="Last">For <see cref="RecordAction.Save"/>: how far back the recording starts.</param>
 /// <param name="OutputPath">The absolute file to write; without it the host chooses one.</param>
-internal sealed record RecordRequest(RecordAction Action, TimeSpan? Last = null, string? OutputPath = null) : CliRequest;
+/// <param name="Format">The file to write: the recording itself, or a GIF or MP4 of it.</param>
+/// <param name="Render">How a GIF or MP4 is drawn; <see langword="null"/> for the defaults.</param>
+internal sealed record RecordRequest(RecordAction Action, TimeSpan? Last = null, string? OutputPath = null, RecordFormat Format = RecordFormat.Cast, RenderOptions? Render = null) : CliRequest;
+
+/// <summary>
+/// Draws an existing asciicast file as a GIF or MP4; it needs no session.
+/// </summary>
+/// <param name="InputPath">The full path of the asciicast file.</param>
+/// <param name="OutputPath">The full path of the file to write.</param>
+/// <param name="Format">GIF or MP4.</param>
+/// <param name="Render">How it is drawn; <see langword="null"/> for the defaults.</param>
+internal sealed record RenderRequest(string InputPath, string OutputPath, RecordFormat Format, RenderOptions? Render = null) : CliRequest;
 
 internal sealed record FramesRequest(int Last) : CliRequest
 {

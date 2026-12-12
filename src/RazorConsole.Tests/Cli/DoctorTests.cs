@@ -20,7 +20,7 @@ public sealed class DoctorTests : IAsyncDisposable
     private const int TestTimeoutMs = 120_000;
 
     private static readonly string[] CheckNames =
-        ["os.pty", "os.shell", "dotnet", "state.dir", "host.start", "host.socket", "pty.smoke", "apps.stale"];
+        ["os.pty", "os.shell", "dotnet", "state.dir", "host.start", "host.socket", "pty.smoke", "apps.stale", "ffmpeg"];
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "rc-doc-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly List<InProcessLauncher> _launchers = [];
@@ -69,7 +69,7 @@ public sealed class DoctorTests : IAsyncDisposable
             Status(checks, "host.start").ShouldBe("pass");
             Status(checks, "host.socket").ShouldBe("pass");
             Detail(checks, "host.start").ShouldStartWith("started by doctor");
-            result.Text.ShouldNotBeNull().ShouldContain("8 checks:");
+            result.Text.ShouldNotBeNull().ShouldContain("9 checks:");
 
             // The host doctor started is gone again, and so is the smoke session with it.
             (await HostRunningAsync(connector)).ShouldBeFalse();

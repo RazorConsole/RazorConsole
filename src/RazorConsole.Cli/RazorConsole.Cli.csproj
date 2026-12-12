@@ -57,11 +57,22 @@
   </PropertyGroup>
 
 
-  <!-- The font of the PNG screenshots: JetBrains Mono, SIL Open Font License 1.1 (Imaging/Fonts/OFL.txt). -->
+  <!--
+    The fonts of PNG screenshots, GIFs and videos: JetBrains Mono, SIL Open Font License 1.1 (Imaging/Fonts/OFL.txt),
+    DejaVu Sans Mono for more symbols (Imaging/Fonts/DejaVu-LICENSE.txt), Symbols Nerd Font Mono for icons
+    (Imaging/Fonts/NerdFontsSymbols-LICENSE.txt) and Twemoji Mozilla for color emoji (Imaging/Fonts/Twemoji-LICENSE.txt,
+    art under CC BY 4.0).
+  -->
   <ItemGroup>
     <EmbeddedResource Include="Imaging\Fonts\JetBrainsMono-Regular.ttf" LogicalName="RazorConsole.Cli.Imaging.JetBrainsMono-Regular.ttf" />
     <EmbeddedResource Include="Imaging\Fonts\JetBrainsMono-Bold.ttf" LogicalName="RazorConsole.Cli.Imaging.JetBrainsMono-Bold.ttf" />
-    <None Include="Imaging\Fonts\OFL.txt" />
+    <EmbeddedResource Include="Imaging\Fonts\DejaVuSansMono.ttf" LogicalName="RazorConsole.Cli.Imaging.DejaVuSansMono.ttf" />
+    <EmbeddedResource Include="Imaging\Fonts\SymbolsNerdFontMono-Regular.ttf" LogicalName="RazorConsole.Cli.Imaging.SymbolsNerdFontMono-Regular.ttf" />
+    <EmbeddedResource Include="Imaging\Fonts\TwemojiMozilla.ttf" LogicalName="RazorConsole.Cli.Imaging.TwemojiMozilla.ttf" />
+    <None Include="Imaging\Fonts\Twemoji-LICENSE.txt" Pack="true" PackagePath="licenses/" />
+    <None Include="Imaging\Fonts\OFL.txt" Pack="true" PackagePath="licenses/" />
+    <None Include="Imaging\Fonts\DejaVu-LICENSE.txt" Pack="true" PackagePath="licenses/" />
+    <None Include="Imaging\Fonts\NerdFontsSymbols-LICENSE.txt" Pack="true" PackagePath="licenses/" />
   </ItemGroup>
 
 </Project>

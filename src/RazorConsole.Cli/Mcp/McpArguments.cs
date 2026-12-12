@@ -95,6 +95,22 @@ internal sealed class McpArguments
         return number;
     }
 
+    public double? Number(string name, double minimum, double maximum)
+    {
+        if (!TryGet(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number) || number < minimum || number > maximum)
+        {
+            Errors.Add(string.Create(CultureInfo.InvariantCulture, $"{name}: must be a number between {minimum} and {maximum}."));
+            return null;
+        }
+
+        return number;
+    }
+
     public bool Boolean(string name, bool defaultValue = false)
     {
         if (!TryGet(name, out var value))

@@ -28,7 +28,7 @@ internal static class CliExitCodes
     public static int For(string errorCode) => errorCode switch
     {
         DiagnosticsErrorCodes.AssertionFailed or DiagnosticsErrorCodes.ChecksFailed => AssertionFailed,
-        DiagnosticsErrorCodes.Usage or DiagnosticsErrorCodes.InvalidParams => Usage,
+        DiagnosticsErrorCodes.Usage or DiagnosticsErrorCodes.InvalidParams or DiagnosticsErrorCodes.FfmpegNotFound => Usage,
         DiagnosticsErrorCodes.SessionNotFound
             or DiagnosticsErrorCodes.ElementNotFound
             or DiagnosticsErrorCodes.AmbiguousSelector

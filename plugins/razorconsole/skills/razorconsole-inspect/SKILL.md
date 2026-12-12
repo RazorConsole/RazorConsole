@@ -37,6 +37,8 @@ Always pass `session` on every call: the current session is shared with the deve
 
 `wait_for` and `assert` take one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route` (`assert` also takes `not`). Durations are strings with a unit (`500ms`, `10s`, `2m`) or a number of seconds; they are never milliseconds. The default is 10s, at most 5m for `wait_for` and `assert`, 10m for the other tools.
 
+To show someone what happened (a bug report, a pull request), record it: `record_start`, act, then `record_stop` with `format: "gif"` (`"mp4"` needs ffmpeg); `save_recording` does the same for the last seconds. The result's `path` is the animation.
+
 ## Reference (source of truth: `website/src/docs/cli.md`)
 
 Selectors (`selector` in the tools, `--element` on the command line):

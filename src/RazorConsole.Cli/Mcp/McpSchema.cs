@@ -45,6 +45,15 @@ internal sealed class McpSchema
             }
         });
 
+    public McpSchema Number(string name, string description, double minimum, double maximum)
+        => Add(name, false, writer =>
+        {
+            writer.WriteString("type", "number");
+            writer.WriteString("description", description);
+            writer.WriteNumber("minimum", minimum);
+            writer.WriteNumber("maximum", maximum);
+        });
+
     /// <summary>
     /// A duration: a string with a unit such as <c>500ms</c>, <c>10s</c> or <c>2m</c>, or a number of seconds, not milliseconds.
     /// </summary>
