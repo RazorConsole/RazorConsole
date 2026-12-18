@@ -2,6 +2,7 @@
 
 using System.ComponentModel;
 using Microsoft.AspNetCore.Components.Web;
+using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 
@@ -91,6 +92,23 @@ public sealed class FocusManager : IRenderTracker
             lock (_sync)
             {
                 return _focused;
+            }
+        }
+    }
+
+    /// <summary>Gets the focused node and its ancestors, root first; empty when nothing has the focus.</summary>
+    internal IReadOnlyList<VNode> FocusedPath
+    {
+        get
+        {
+            lock (_sync)
+            {
+                if (_root is not { } root || _focused is not { } focused)
+                {
+                    return [];
+                }
+
+                return MouseEventManager.Path(root, focused.ID);
             }
         }
     }

@@ -280,7 +280,7 @@ internal sealed class MouseEventManager(ConsoleRenderer renderer, VNodeLayoutAcc
     }
 
     // Razor compiles @onclick:stopPropagation and :preventDefault to attributes rather than event options.
-    private static bool HasFlag(VNode node, string flag, string name)
+    internal static bool HasFlag(VNode node, string flag, string name)
         => node.Attributes.TryGetValue($"__internal_{flag}_{name}", out var value)
             && value is not null
             && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
