@@ -121,6 +121,19 @@ razorconsole tree -s s1 --depth 2
 
 `list` shows the sessions with their state. `screen` prints what the agent's app shows right now, and `tree` shows the component tree, which is the quickest way to see why a selector did not match. You can also type into the session yourself (`razorconsole keys -s s1 Tab`), but then the agent is no longer the only one changing the screen, so do it between its steps. See [Sessions and the host](/blog/cli/#sessions-and-the-host).
 
+## Manage the app lifecycle from the CLI
+
+The agent's MCP tools and your terminal use the same session host. You can also start and stop the app directly while following the tutorial:
+
+```bash
+razorconsole start counter --project ./Counter
+razorconsole list
+razorconsole screen -s counter
+razorconsole stop -s counter
+```
+
+`start` builds the project and waits for its first frame, and makes the new session the current one. Pass `-s counter` to address it explicitly when several sessions are running; `stop` sends Ctrl+C and then kills the app if needed. Use `razorconsole restart -s counter` after changing code outside the agent loop, or `razorconsole host stop` to stop the host and every session it owns. See [Sessions and the host](/blog/cli/#sessions-and-the-host) for attached sessions and the host's lifecycle.
+
 ## Keep what you learned: ask for a test
 
 A live check proves the change once. Ask the agent to keep it:
