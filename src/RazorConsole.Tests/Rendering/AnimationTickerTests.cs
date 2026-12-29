@@ -82,7 +82,7 @@ public sealed class AnimationTickerTests
             .ToArray();
         var view = CreateView("spinners", animations);
 
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas());
         context.UpdateView(view);
 
         context.AnimationInterval.ShouldBe(TimeSpan.FromSeconds(10));
@@ -95,7 +95,7 @@ public sealed class AnimationTickerTests
     public void LiveDisplayContext_UpdateSourceStopsAnimations()
     {
         var view = CreateView("spinner", [new FakeAnimation(TimeSpan.FromSeconds(10))]);
-        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas(), new VdomDiffService());
+        using var context = ConsoleLiveDisplayContext.CreateForTesting(new NoopCanvas());
         context.UpdateView(view);
 
         context.UpdateSource(TestFrames.Of(new Text("custom")));

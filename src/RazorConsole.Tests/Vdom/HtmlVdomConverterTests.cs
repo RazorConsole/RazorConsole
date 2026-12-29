@@ -24,30 +24,4 @@ public class HtmlVdomConverterTests
         text.Kind.ShouldBe(VNodeKind.Text);
         text.Text.ShouldBe("Hi");
     }
-
-    [Fact]
-    public void VdomComparer_DetectsStructuralDifferences()
-    {
-        HtmlVdomConverter.TryConvert("<p data-key='a'>Hello</p>", out var first);
-        HtmlVdomConverter.TryConvert("<p data-key='a'>Hello</p>", out var second);
-        HtmlVdomConverter.TryConvert("<p data-key='a'>World</p>", out var mutated);
-
-        VdomComparer.AreEqual(first, second).ShouldBeTrue();
-        VdomComparer.AreEqual(first, mutated).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void VdomDiffService_ReturnsTextMutation_ForTextChanges()
-    {
-        var service = new VdomDiffService();
-        HtmlVdomConverter.TryConvert("<p>Hi</p>", out var previous);
-        HtmlVdomConverter.TryConvert("<p>Bye</p>", out var current);
-
-        var diff = service.Diff(previous, current);
-
-        diff.HasChanges.ShouldBeTrue();
-        diff.Mutations.ShouldHaveSingleItem();
-        diff.Mutations[0].Kind.ShouldBe(VdomMutationKind.UpdateText);
-        diff.Mutations[0].Text.ShouldBe("Bye");
-    }
 }

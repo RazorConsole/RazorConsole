@@ -35,7 +35,7 @@ sequenceDiagram
     Renderer->>VNode: Apply component edits
     Renderer->>Renderer: Copy the tree into a RenderSnapshot (VdomFrameSource)
     Renderer->>LiveDisplay: OnNext(snapshot)
-    LiveDisplay->>LiveDisplay: Diff VNode trees
+    LiveDisplay->>LiveDisplay: Compare tree versions
     alt Tree changed
         LiveDisplay->>Canvas: Request a frame of the snapshot's source
     else No change
@@ -73,8 +73,8 @@ stateDiagram-v2
 
     state Update {
         CreateSnapshot --> NotifyObservers
-        NotifyObservers --> DiffVDOM
-        DiffVDOM --> TranslateToWidgets
+        NotifyObservers --> CompareTreeVersion
+        CompareTreeVersion --> TranslateToWidgets
         TranslateToWidgets --> LayoutWidgets
         LayoutWidgets --> PaintCells
         PaintCells --> UpdateConsole
@@ -175,7 +175,6 @@ Translators run for every node that becomes a widget, including children of buil
 sequenceDiagram
     participant Renderer as ConsoleRenderer
     participant LiveDisplay as ConsoleLiveDisplayContext
-    participant DiffService as VdomDiffService
     participant Presenter as FramePresenter
     participant Terminal as AnsiTerminal
 
@@ -183,8 +182,7 @@ sequenceDiagram
     alt First frame
         LiveDisplay->>Presenter: UpdateTarget(frame)
     else Later frame
-        LiveDisplay->>DiffService: Diff(previousRoot, currentRoot)
-        alt Tree changed
+        alt Tree version changed
             LiveDisplay->>Presenter: UpdateTarget(frame)
         else No change
             LiveDisplay->>LiveDisplay: Skip redraw
@@ -194,6 +192,8 @@ sequenceDiagram
     Presenter->>Terminal: PresentAsync(frame)
     Terminal->>Terminal: Write the lines that changed
 ```
+
+The trees are not compared: Blazor already diffed the render trees, so the renderer moves the snapshot's tree version only when a render batch has edits or disposed components.
 
 A terminal resize refreshes the snapshot through the same path, so the frame is laid out again at the new size. Render notifications and refreshed snapshots can arrive out of order, so the live display context never replaces a view with one from an earlier render (`FrameSource.RenderSequence`).
 

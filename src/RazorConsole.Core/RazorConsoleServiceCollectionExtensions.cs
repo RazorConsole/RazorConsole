@@ -46,7 +46,6 @@ public static class RazorConsoleServiceCollectionExtensions
         services.AddSingleton<IScrollToLocationHash, NoopScrollToLocationHash>();
         services.TryAddSingleton<ILoggerFactory>(_ => NullLoggerFactory.Instance);
         services.TryAddSingleton<ConsoleRenderer>();
-        services.TryAddSingleton<VdomDiffService>();
         services.TryAddSingleton<IRenderEventDispatcher, RendererEventDispatcher>();
         services.TryAddSingleton<FocusManager>(sp => new FocusManager(sp.GetService<IRenderEventDispatcher>()));
         services.TryAddSingleton<KeyboardEventManager>();
