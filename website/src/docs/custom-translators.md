@@ -73,6 +73,8 @@ To change those, handle the enclosing element, for example the `<p>`.
 
 #### Composing widgets and children
 
+Treat the `VNode` you are given as read-only: renders that did not change it share it, so a change would stay in later frames.
+
 A translator can return any widget, not only a `SpectreWidget`. Translate child nodes with `context.Translate(child)`, which runs the whole chain again, and arrange them with the built-in widgets such as `FlexWidget`, `BoxWidget`, `StackWidget` or `TableWidget`.
 
 Translation runs when a frame is painted, on the frame loop rather than on the renderer's dispatcher, and only for the renders that reach the screen. A translator must therefore depend only on the node it is given (its attributes and children) and on services that are safe to call from any thread, not on component state.

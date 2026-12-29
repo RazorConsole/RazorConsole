@@ -44,6 +44,55 @@ public sealed class VNode : IEquatable<VNode>
 
     public IReadOnlyCollection<VNodeEvent> Events => _events.Values;
 
+    // Parent and Snapshot belong to the renderer's live tree and are used on its dispatcher only.
+
+    /// <summary>The live node that holds this one, set when a snapshot walks the tree.</summary>
+    internal VNode? Parent { get; set; }
+
+    /// <summary>
+    /// The copy of this node in the last snapshot, shared with the next one, or <see langword="null"/> when this node
+    /// or a descendant changed since. Snapshot copies are not changed, so the frame loop can read them.
+    /// </summary>
+    internal VNode? Snapshot { get; set; }
+
+    private VNode? _keyed;
+
+    /// <summary>
+    /// Returns a copy of this snapshot element with <paramref name="key"/>: the node itself is shared between snapshots,
+    /// so it is not changed. The same key gives the same copy.
+    /// </summary>
+    internal VNode WithKey(string key)
+    {
+        if (_keyed is { } keyed && string.Equals(keyed.Key, key, StringComparison.Ordinal))
+        {
+            return keyed;
+        }
+
+        var copy = CreateElement(TagName!, key);
+        copy.ID = ID;
+        copy._children.AddRange(_children);
+        foreach (var pair in _attributes)
+        {
+            copy._attributes.Add(pair.Key, pair.Value);
+        }
+
+        foreach (var pair in _events)
+        {
+            copy._events.Add(pair.Key, pair.Value);
+        }
+
+        return _keyed = copy;
+    }
+
+    // A changed node makes the snapshot copy of itself and of every ancestor stale.
+    private void Invalidate()
+    {
+        for (var node = this; node is not null; node = node.Parent)
+        {
+            node.Snapshot = null;
+        }
+    }
+
     public static VNode CreateComponent() => new(VNodeKind.Component);
 
     public static VNode CreateRegion() => new(VNodeKind.Region);
@@ -68,6 +117,7 @@ public sealed class VNode : IEquatable<VNode>
             throw new ArgumentNullException(nameof(child));
         }
 
+        Invalidate();
         _children.Add(child);
     }
 
@@ -83,6 +133,7 @@ public sealed class VNode : IEquatable<VNode>
             index = _children.Count;
         }
 
+        Invalidate();
         _children.Insert(index, child);
     }
 
@@ -93,12 +144,14 @@ public sealed class VNode : IEquatable<VNode>
             return;
         }
 
+        Invalidate();
         _children.RemoveAt(index);
     }
 
     /// <summary>Moves children as one simultaneous permutation, like Blazor's permutation list.</summary>
     public void PermuteChildren(IReadOnlyList<(int From, int To)> moves)
     {
+        Invalidate();
         var snapshot = _children.ToArray();
         foreach (var (from, to) in moves)
         {
@@ -113,6 +166,7 @@ public sealed class VNode : IEquatable<VNode>
             return;
         }
 
+        Invalidate();
         _attributes[name] = value;
     }
 
@@ -123,6 +177,7 @@ public sealed class VNode : IEquatable<VNode>
             return;
         }
 
+        Invalidate();
         _attributes.Remove(name);
     }
 
@@ -134,6 +189,7 @@ public sealed class VNode : IEquatable<VNode>
         }
 
         var resolvedOptions = options ?? new VNodeEventOptions(false, false);
+        Invalidate();
         _events[name] = new VNodeEvent(name, handlerId, resolvedOptions);
     }
 
@@ -144,6 +200,7 @@ public sealed class VNode : IEquatable<VNode>
             return;
         }
 
+        Invalidate();
         _events.Remove(name);
     }
 
@@ -151,6 +208,7 @@ public sealed class VNode : IEquatable<VNode>
     {
         if (Kind == VNodeKind.Text)
         {
+            Invalidate();
             Text = text ?? string.Empty;
         }
     }
@@ -159,6 +217,7 @@ public sealed class VNode : IEquatable<VNode>
     {
         if (Kind == VNodeKind.Element || Kind == VNodeKind.Component)
         {
+            Invalidate();
             Key = string.IsNullOrWhiteSpace(key) ? null : key;
         }
     }
@@ -167,6 +226,7 @@ public sealed class VNode : IEquatable<VNode>
     {
         if (Kind == VNodeKind.Element && !string.IsNullOrWhiteSpace(tagName))
         {
+            Invalidate();
             TagName = tagName;
         }
     }

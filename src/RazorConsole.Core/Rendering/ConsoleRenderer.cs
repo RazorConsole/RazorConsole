@@ -646,6 +646,7 @@ internal sealed class ConsoleRenderer(
         var result = new List<VNode>();
         foreach (var child in node.Children)
         {
+            child.Parent = node;
             EnumerateRenderableSubtree(child, visitedComponents, result);
         }
 
@@ -657,10 +658,10 @@ internal sealed class ConsoleRenderer(
         switch (node.Kind)
         {
             case VNodeKind.Element:
-                result.Add(CloneElementWithRenderableChildren(node, visitedComponents));
+                result.Add(node.Snapshot ??= CloneElementWithRenderableChildren(node, visitedComponents));
                 break;
             case VNodeKind.Text:
-                result.Add(VNode.CreateText(node.Text));
+                result.Add(node.Snapshot ??= CloneText(node));
                 break;
             case VNodeKind.Component:
                 EnumerateComponentRenderableChildren(node, visitedComponents, result);
@@ -668,6 +669,7 @@ internal sealed class ConsoleRenderer(
             default:
                 foreach (var child in node.Children)
                 {
+                    child.Parent = node;
                     EnumerateRenderableSubtree(child, visitedComponents, result);
                 }
                 break;
@@ -677,7 +679,15 @@ internal sealed class ConsoleRenderer(
     private void EnumerateComponentRenderableChildren(VNode node, HashSet<int> visitedComponents, List<VNode> result)
     {
         var childId = TryGetComponentId(node);
-        if (childId.HasValue && !visitedComponents.Contains(childId.Value) && _componentRoots.TryGetValue(childId.Value, out var componentRoot))
+
+        // The component's own tree hangs off this node, so that its changes reach the root. The link must exist before
+        // the component first renders, or that render leaves the copies above it in place.
+        if (childId.HasValue)
+        {
+            GetOrCreateComponentSlot(childId.Value).Parent = node;
+        }
+
+        if (childId.HasValue && !visitedComponents.Contains(childId.Value) && _componentRoots.TryGetValue(childId.Value, out var componentRoot) && componentRoot.Children.Count > 0)
         {
             visitedComponents.Add(childId.Value);
             var descendants = CollectRenderableChildren(componentRoot, visitedComponents);
@@ -689,8 +699,16 @@ internal sealed class ConsoleRenderer(
 
         foreach (var child in node.Children)
         {
+            child.Parent = node;
             EnumerateRenderableSubtree(child, visitedComponents, result);
         }
+    }
+
+    private static VNode CloneText(VNode text)
+    {
+        var clone = VNode.CreateText(text.Text);
+        clone.ID = text.ID;
+        return clone;
     }
 
     private VNode CloneElementWithRenderableChildren(VNode element, HashSet<int> visitedComponents)
@@ -722,6 +740,7 @@ internal sealed class ConsoleRenderer(
         var nestedChildren = new List<VNode>();
         foreach (var child in element.Children)
         {
+            child.Parent = element;
             EnumerateRenderableSubtree(child, visitedComponents, nestedChildren);
         }
 
@@ -740,11 +759,12 @@ internal sealed class ConsoleRenderer(
             return;
         }
 
-        foreach (var descendant in descendants)
+        for (var i = 0; i < descendants.Count; i++)
         {
+            var descendant = descendants[i];
             if (descendant.Kind == VNodeKind.Element && string.IsNullOrWhiteSpace(descendant.Key))
             {
-                descendant.SetKey(componentKey);
+                descendants[i] = descendant.WithKey(componentKey);
                 return;
             }
         }

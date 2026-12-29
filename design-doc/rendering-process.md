@@ -33,7 +33,7 @@ sequenceDiagram
     Note over Component,Output: Initial render and every re-render
     Component->>Renderer: RenderBatch (UpdateDisplayAsync)
     Renderer->>VNode: Apply component edits
-    Renderer->>Renderer: Copy the tree into a RenderSnapshot (VdomFrameSource)
+    Renderer->>Renderer: Copy the changed nodes into a RenderSnapshot (VdomFrameSource)
     Renderer->>LiveDisplay: OnNext(snapshot)
     LiveDisplay->>LiveDisplay: Compare tree versions
     alt Tree changed
@@ -192,6 +192,8 @@ sequenceDiagram
     Presenter->>Terminal: PresentAsync(frame)
     Terminal->>Terminal: Write the lines that changed
 ```
+
+A snapshot shares the copy of every subtree that did not change with the one before it. An edit drops the copy of its node and of every ancestor, and the next snapshot copies only those, so snapshot nodes are read-only.
 
 The trees are not compared: Blazor already diffed the render trees, so the renderer moves the snapshot's tree version only when a render batch has edits or disposed components.
 
