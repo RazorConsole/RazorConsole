@@ -35,7 +35,10 @@ public sealed class StackWidget : Widget
     /// was measured, so this widget and its measured size stand for it.
     /// </summary>
     internal bool HasSameContent(StackWidget other)
-        => Gap == other.Gap
+        => string.Equals(VNodeId, other.VNodeId, StringComparison.Ordinal)
+            && ReferenceEquals(Attributes, other.Attributes)
+            && ZIndex == other.ZIndex
+            && Gap == other.Gap
             && Expand == other.Expand
             && Opaque == other.Opaque
             && Children.SequenceEqual(other.Children, ReferenceEqualityComparer.Instance)

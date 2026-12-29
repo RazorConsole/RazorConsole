@@ -14,10 +14,11 @@ public sealed class RetainedTreeTests
     [Fact]
     public async Task RetainedFrames_MatchAFullLayout_AfterEveryChange()
     {
-        using var renderer = TestHelpers.CreateTestRenderer();
+        using var harness = new RetainedHarness(60, 70);
+        var renderer = harness.Renderer;
         var app = new App();
         var snapshot = await renderer.MountComponentAsync(app, ParameterView.Empty, CancellationToken.None);
-        AssertMatchesFullLayout(snapshot, "mount");
+        harness.AssertMatchesFullLayout(snapshot, "mount");
 
         (string Name, Action Change)[] steps =
         [
@@ -28,15 +29,15 @@ public sealed class RetainedTreeTests
             ("remove", () => app.Items = ["d"]),
             ("padding", () => app.Padding = "3,1,3,1"),
             ("class", () => app.ListClass = "columns"),
-            ("scroll", () => app.ScrollTop = 2),
+            ("scroll", () => harness.Scroll.SetTop("small", 2, ScrollChangeSource.Parameter)),
             ("overlay on", () => app.Overlay = true),
             ("overlay moved", () => app.OverlayLeft = 7),
             ("overlay off", () => app.Overlay = false),
             ("table cell", () => app.Cell = "a wider cell"),
             ("figlet", () => app.Banner = "cd"),
             ("scrollbar appears", () => app.Lines = 8),
-            ("scrolled under the bar", () => app.LinesTop = 3),
-            ("scrolled again", () => app.LinesTop = 1),
+            ("scrolled under the bar", () => harness.Scroll.SetTop("lines", 3, ScrollChangeSource.Parameter)),
+            ("scrolled again", () => harness.Scroll.SetTop("lines", 1, ScrollChangeSource.Parameter)),
             ("line edited under the bar", () => app.Line = "edited line that wraps at the width of this box"),
             ("title over unchanged lines", () => app.LinesHeader = "lines"),
             ("scrollbar goes", () => app.Lines = 2),
@@ -49,12 +50,12 @@ public sealed class RetainedTreeTests
                 change();
                 app.Refresh();
             });
-            AssertMatchesFullLayout(await renderer.RefreshSnapshotAsync(), name);
+            harness.AssertMatchesFullLayout(await renderer.RefreshSnapshotAsync(), name);
         }
 
         // A child component that renders on its own must make its ancestors in the parent's markup dirty.
         await renderer.Dispatcher.InvokeAsync(() => app.Child!.Set("changed by the child itself"));
-        AssertMatchesFullLayout(await renderer.RefreshSnapshotAsync(), "child component");
+        harness.AssertMatchesFullLayout(await renderer.RefreshSnapshotAsync(), "child component");
     }
 
     [Fact]
@@ -83,33 +84,11 @@ public sealed class RetainedTreeTests
         next[1].ShouldBeSameAs(widgets[1]);
     }
 
-    private static void AssertMatchesFullLayout(ConsoleRenderer.RenderSnapshot snapshot, string step)
-    {
-        var actual = snapshot.Source!.Paint();
-
-        // A context without widget reuse translates and measures the same tree from scratch.
-        var layout = new LayoutEngine().Layout(new WidgetTranslationContext().Translate(snapshot.Root!), new BoxConstraints(0, 80, 0, 1000));
-        var expected = layout.ToFrameSource().Paint();
-
-        Text(actual).ShouldBe(Text(expected), step);
-    }
-
-    private static string Text(TerminalCanvas canvas)
-    {
-        var lines = new List<string>();
-        for (var y = 0; y < canvas.Height; y++)
-        {
-            lines.Add(string.Join('|', Enumerable.Range(0, canvas.Width).Select(x => canvas[x, y].ToString())));
-        }
-
-        return string.Join(Environment.NewLine, lines);
-    }
-
     private static void Text(RenderTreeBuilder builder, int sequence, string content)
     {
         builder.OpenElement(sequence, "span");
         builder.AddAttribute(sequence + 1, "data-text", "true");
-        builder.AddContent(sequence + 2, content);
+        builder.AddAttribute(sequence + 2, "data-content", content);
         builder.CloseElement();
     }
 
@@ -123,8 +102,6 @@ public sealed class RetainedTreeTests
 
         public string ListClass { get; set; } = "rows";
 
-        public int ScrollTop { get; set; }
-
         public bool Overlay { get; set; }
 
         public string Cell { get; set; } = "cell";
@@ -132,8 +109,6 @@ public sealed class RetainedTreeTests
         public string Banner { get; set; } = "ab";
 
         public int Lines { get; set; } = 2;
-
-        public int LinesTop { get; set; }
 
         public string Line { get; set; } = "line";
 
@@ -169,7 +144,7 @@ public sealed class RetainedTreeTests
             builder.AddAttribute(21, "class", "box");
             builder.AddAttribute(22, "data-height", "3");
             builder.AddAttribute(23, "data-overflow", "scroll");
-            builder.AddAttribute(24, "data-scroll-top", ScrollTop);
+            builder.AddAttribute(24, "data-scroll-id", "small");
             for (var i = 0; i < 6; i++)
             {
                 Text(builder, 25, $"line {i}");
@@ -222,7 +197,7 @@ public sealed class RetainedTreeTests
             builder.AddAttribute(92, "data-width", "24");
             builder.AddAttribute(93, "data-height", "5");
             builder.AddAttribute(94, "data-overflow", "scroll");
-            builder.AddAttribute(95, "data-scroll-top", LinesTop);
+            builder.AddAttribute(95, "data-scroll-id", "lines");
             builder.AddAttribute(96, "data-scrollbar-visibility", "Auto");
             builder.AddAttribute(97, "data-header", LinesHeader);
             for (var i = 0; i < Lines; i++)

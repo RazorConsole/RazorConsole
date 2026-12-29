@@ -107,11 +107,13 @@ public abstract class Widget
             return DesiredSize;
         }
 
+        // Invalid until it completes: a layout that throws leaves the widget half updated.
+        _measureValid = false;
+        _arrangeValid = false;
         DesiredSize = MeasureCore(context, constraints);
         _measureValid = true;
         _measuredConstraints = constraints;
         _measuredDocument = context.DocumentSize;
-        _arrangeValid = false;
         return DesiredSize;
     }
 
@@ -138,10 +140,26 @@ public abstract class Widget
             return;
         }
 
+        _arrangeValid = false;
         Bounds = bounds;
         ArrangeCore(context, bounds);
         _arrangeValid = true;
         _arrangeSkippable = context.UseCache && CanSkipArrange();
+    }
+
+    /// <summary>
+    /// Forgets the last arrange of this widget and everything below it, for a parent that does not arrange its children
+    /// this time: a widget is kept between layouts, and so would the place it had.
+    /// </summary>
+    internal virtual void ResetArrange()
+    {
+        Bounds = LayoutRect.Empty;
+        _arrangeValid = false;
+        _arrangeSkippable = false;
+        foreach (var child in Children)
+        {
+            child.ResetArrange();
+        }
     }
 
     // A viewport reports to the scroll registry and an absolute widget depends on the document, so neither they nor
@@ -379,6 +397,12 @@ public sealed class LayoutContext
     internal LayoutSize? DocumentSize { get; set; }
 
     internal bool UseCache { get; init; }
+
+    /// <summary>
+    /// Where scroll containers get their offset when the layout must not touch the live scroll state, or
+    /// <see langword="null"/> when they report to it.
+    /// </summary>
+    internal FrozenScroll? FrozenScroll { get; init; }
 
     internal LayoutPoint AbsoluteOrigin { get; set; }
 }

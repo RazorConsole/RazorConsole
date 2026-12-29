@@ -92,7 +92,9 @@ public sealed class ScrollViewportWidget : Widget
 
         // Engine-owned state: limits are written back and the offset is clamped in this same pass, so they are never a frame late.
         Top = _registry is not null && ScrollId is not null
-            ? _registry.ReportLayout(ScrollId, ContentHeight, bounds.Height)
+            ? context.FrozenScroll is { } frozen
+                ? frozen.Resolve(ScrollId, ContentHeight, bounds.Height)
+                : _registry.ReportLayout(ScrollId, ContentHeight, bounds.Height)
             : Math.Clamp(RequestedTop, 0, MaxTop);
 
         // A "fill height" child resolves to max(content, viewport).

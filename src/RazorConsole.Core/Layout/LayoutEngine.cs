@@ -17,7 +17,7 @@ public sealed class LayoutEngine
     internal static LayoutResult CreateResult(Widget root, LayoutSize size, int renderVersion = 0)
         => new(root, ApplyClips(root), size, renderVersion);
 
-    internal LayoutSize MeasureAndArrange(Widget root, BoxConstraints constraints, int renderVersion, bool useCache)
+    internal LayoutSize MeasureAndArrange(Widget root, BoxConstraints constraints, int renderVersion, bool useCache, FrozenScroll? frozenScroll = null)
     {
         if (root is null)
         {
@@ -28,6 +28,7 @@ public sealed class LayoutEngine
         {
             DocumentSize = new LayoutSize(constraints.MaxWidth, constraints.MaxHeight),
             UseCache = useCache,
+            FrozenScroll = frozenScroll,
         };
         var desiredSize = root.Measure(context, constraints);
         var finalSize = constraints.Constrain(desiredSize);

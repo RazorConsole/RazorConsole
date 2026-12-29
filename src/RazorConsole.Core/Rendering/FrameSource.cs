@@ -100,12 +100,6 @@ internal sealed class VdomFrameSource : FrameSource
         {
             lock (_layouter.WidgetLock)
             {
-                // Another render's layout updated the shared widgets since this one was made.
-                if (_layout is not null && _layout.Generation != _layouter.LayoutCount)
-                {
-                    _layout = null;
-                }
-
                 return Paint(EnsureLayout(forPaint: true)!);
             }
         }
@@ -124,7 +118,8 @@ internal sealed class VdomFrameSource : FrameSource
     {
         lock (_sync)
         {
-            if (_layout is not null && _layout.Key == _layouter.CurrentKey())
+            // To paint, the widgets must still show this layout; a later one may have updated them (Paint holds their lock).
+            if (_layout is not null && _layout.Key == _layouter.CurrentKey() && !(forPaint && _layouter.IsStale(_layout)))
             {
                 return _layout;
             }
@@ -137,7 +132,7 @@ internal sealed class VdomFrameSource : FrameSource
                 return _layout;
             }
 
-            _layout = _layouter.Layout(Root!, RenderSequence);
+            _layout = _layouter.Layout(Root!, RenderSequence, _layout);
             return _layout;
         }
     }

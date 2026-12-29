@@ -195,9 +195,9 @@ sequenceDiagram
 
 A snapshot shares the copy of every subtree that did not change with the one before it. An edit drops the copy of its node and of every ancestor, and the next snapshot copies only those, so snapshot nodes are read-only.
 
-Layout follows the same marks. Every live node has a widget slot that its snapshot copies share, so a node whose copy did not change is not translated again, and a changed one is updated in its previous widget where the type allows it. A widget measured with the same constraints returns its size, and an arranged subtree without scroll viewports or absolute widgets is not arranged again. A subtree with an animation is always translated, and custom translators turn this reuse off.
+Layout follows the same marks. Every live node has a widget slot that its snapshot copies share, so a node whose copy did not change is not translated again, and a changed one is updated in its previous widget where the type allows it. A widget measured with the same constraints returns its size, and an arranged subtree without scroll viewports or absolute widgets is not arranged again. A subtree whose translation depends on more than its nodes (an animation, canvas pixels, a Figlet font that is not registered yet) is always translated, and custom translators turn this reuse off.
 
-Lookups that walk the whole tree (layout boxes and parents, hook ids) are built when something reads them, so a frame nobody inspects does not pay for them. A layout that a later one replaced before it was read has none.
+Lookups that walk the whole tree (layout boxes and parents, hook ids) are built when something reads them, so a frame nobody inspects does not pay for them. When a later layout already updated the shared widgets, the lookup lays its tree out again apart: in widgets of its own, for the size and scroll offsets it was shown with. Painting an older render (diagnostics) does the same, so neither touches the widgets on screen or the live scroll state.
 
 The trees are not compared: Blazor already diffed the render trees, so the renderer moves the snapshot's tree version only when a render batch has edits or disposed components.
 

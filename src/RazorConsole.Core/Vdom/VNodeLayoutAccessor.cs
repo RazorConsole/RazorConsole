@@ -125,13 +125,13 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
     private VNode? _root;
     private volatile Deferred? _deferred;
 
-    private sealed record Deferred(VNode Root, Lock Gate, Func<Rendering.LayoutIndex?> Read);
+    private sealed record Deferred(VNode Root, Lock Gate, Func<Rendering.LayoutIndex> Read);
 
     /// <summary>
     /// Reports <paramref name="root"/> as the tree on screen and builds its lookups on first use.
     /// <paramref name="gate"/> guards the widgets that <paramref name="read"/> reads, and is taken before the own lock.
     /// </summary>
-    internal void UpdateDeferred(VNode root, Lock gate, Func<Rendering.LayoutIndex?> read)
+    internal void UpdateDeferred(VNode root, Lock gate, Func<Rendering.LayoutIndex> read)
     {
         lock (_sync)
         {
@@ -142,17 +142,17 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
 
     internal void Materialize()
     {
-        if (_deferred is not { } deferred)
+        // While this waits for the gate, a layout can install a newer index: then that one is built instead.
+        while (_deferred is { } deferred)
         {
-            return;
-        }
-
-        lock (deferred.Gate)
-        {
-            if (ReferenceEquals(_deferred, deferred))
+            lock (deferred.Gate)
             {
-                var index = deferred.Read();
-                UpdateSnapshot(deferred.Root, index?.Layouts, index?.Parents);
+                if (ReferenceEquals(_deferred, deferred))
+                {
+                    var index = deferred.Read();
+                    UpdateSnapshot(deferred.Root, index.Layouts, index.Parents);
+                    return;
+                }
             }
         }
     }

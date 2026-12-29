@@ -20,6 +20,9 @@ public sealed class TableWidget : Widget
     private int[] _preferredColumnWidths = [];
     private int[] _headerRowHeights = [];
     private int[] _bodyRowHeights = [];
+    private BoxConstraints _constraints;
+    private bool _fittedByArrange;
+    private bool _placed;
 
     public TableWidget(
         string vnodeId,
@@ -78,6 +81,8 @@ public sealed class TableWidget : Widget
 
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
     {
+        _constraints = constraints;
+        _fittedByArrange = false;
         if (ColumnCount == 0 || constraints.MaxWidth == 0 || constraints.MaxHeight == 0)
         {
             return constraints.Constrain(LayoutSize.Empty);
@@ -100,8 +105,21 @@ public sealed class TableWidget : Widget
     {
         if (ColumnCount == 0 || bounds.IsEmpty)
         {
+            if (_placed)
+            {
+                ResetCells();
+            }
+
             return;
         }
+
+        if (_fittedByArrange)
+        {
+            // The last arrange measured cells again for its own bounds; start from the measured state, as a new table does.
+            MeasureCore(context, _constraints);
+        }
+
+        _placed = true;
 
         if (_columnWidths.Length != ColumnCount)
         {
@@ -110,7 +128,7 @@ public sealed class TableWidget : Widget
         }
 
         _columnWidths = ResolveColumnWidths(_preferredColumnWidths, bounds.Width);
-        FitCellsToColumns(context, bounds.Height);
+        _fittedByArrange = FitCellsToColumns(context, bounds.Height);
         _headerRowHeights = CalculateRowHeights(HeaderRows, _columnWidths);
         _bodyRowHeights = CalculateRowHeights(BodyRows, _columnWidths);
 
@@ -181,14 +199,13 @@ public sealed class TableWidget : Widget
 
     // Like Spectre's Table, content wider than its resolved column is measured again at the column width,
     // so wrapping content wraps (and grows the row) instead of being cropped.
-    private void FitCellsToColumns(LayoutContext context, int maxHeight)
-    {
-        FitRowsToColumns(context, HeaderRows, maxHeight);
-        FitRowsToColumns(context, BodyRows, maxHeight);
-    }
+    // Returns whether any cell was measured again.
+    private bool FitCellsToColumns(LayoutContext context, int maxHeight)
+        => FitRowsToColumns(context, HeaderRows, maxHeight) | FitRowsToColumns(context, BodyRows, maxHeight);
 
-    private void FitRowsToColumns(LayoutContext context, IReadOnlyList<TableWidgetRow> rows, int maxHeight)
+    private bool FitRowsToColumns(LayoutContext context, IReadOnlyList<TableWidgetRow> rows, int maxHeight)
     {
+        var fitted = false;
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
@@ -200,9 +217,12 @@ public sealed class TableWidget : Widget
                 if (cell.Child.DesiredSize.Width != targetWidth)
                 {
                     cell.Child.Measure(context, new BoxConstraints(0, targetWidth, 0, maxHeight));
+                    fitted = true;
                 }
             }
         }
+
+        return fitted;
     }
 
     private int[] CalculatePreferredColumnWidths()
@@ -353,6 +373,27 @@ public sealed class TableWidget : Widget
         }
 
         return heights;
+    }
+
+    internal override void ResetArrange()
+    {
+        base.ResetArrange();
+        ResetCells();
+    }
+
+    private void ResetCells()
+    {
+        _placed = false;
+        foreach (var row in HeaderRows.Concat(BodyRows))
+        {
+            row.Bounds = LayoutRect.Empty;
+        }
+
+        foreach (var cell in _allCells)
+        {
+            cell.Bounds = LayoutRect.Empty;
+            cell.Child.ResetArrange();
+        }
     }
 
     private void ArrangeRows(LayoutContext context, IReadOnlyList<TableWidgetRow> rows, int[] rowHeights, LayoutRect tableBounds, ref int y)

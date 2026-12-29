@@ -52,7 +52,13 @@ public sealed class WidgetTranslationContext
     // A custom translator may read state outside the node, so with any of them every node is translated again.
     internal bool CanReuseWidgets => ReuseWidgets && _translators.Length == 0;
 
-    private int _animationsTracked;
+    // Counts nodes whose translation depends on more than the node: animations, tracked while translating, and content
+    // read from a registry. A subtree with one is translated on every layout.
+    private int _uncacheable;
+
+    /// <summary>Creates a context that translates the same way into widgets of its own.</summary>
+    internal WidgetTranslationContext CreateApart()
+        => new(_translators, _syntaxHighlightingService, _scrollStateRegistry);
 
     /// <summary>
     /// Gets the animated renderables found in the current translation.
@@ -73,7 +79,7 @@ public sealed class WidgetTranslationContext
     public void TrackAnimation(IAnimatedConsoleRenderable renderable)
     {
         ArgumentNullException.ThrowIfNull(renderable);
-        _animationsTracked++;
+        _uncacheable++;
         _animatedRenderables.Add(renderable);
     }
 
@@ -100,7 +106,7 @@ public sealed class WidgetTranslationContext
             return cached;
         }
 
-        var animations = _animationsTracked;
+        var uncacheable = _uncacheable;
         var widget = TranslateBuiltIn(node);
         if (slot.Widget is { } previous && previous.TryUpdate(widget))
         {
@@ -109,8 +115,7 @@ public sealed class WidgetTranslationContext
 
         slot.Widget = widget;
 
-        // Animations are tracked while translating, so a subtree with one is translated on every layout.
-        slot.Source = animations == _animationsTracked ? node : null;
+        slot.Source = uncacheable == _uncacheable ? node : null;
         return widget;
     }
 
@@ -455,6 +460,12 @@ public sealed class WidgetTranslationContext
         IRenderable? renderable;
         try
         {
+            if (node.Attributes.ContainsKey("data-canvas"))
+            {
+                // The pixels come from CanvasDataRegistry, and an app can change them in place.
+                _uncacheable++;
+            }
+
             renderable = CreateLeafRenderable(node, className);
         }
         catch (Exception)
@@ -519,7 +530,7 @@ public sealed class WidgetTranslationContext
         var autoDismiss = VNodeAttributeReader.TryGetBoolAttribute(node, "data-auto-dismiss", out var parsed) && parsed;
 
         var animated = new AnimatedSpinnerRenderable(spinner, message, style, autoDismiss);
-        _animationsTracked++;
+        _uncacheable++;
         _animatedRenderables.Add(animated);
         return animated;
     }
@@ -945,7 +956,7 @@ public sealed class WidgetTranslationContext
         => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, string.Empty, StringComparison.Ordinal);
 
-    private static FigletText CreateFigletRenderable(VNode node)
+    private FigletText CreateFigletRenderable(VNode node)
     {
         var content = GetAttribute(node, "data-content") ?? string.Empty;
         var style = TryParseStyle(GetAttribute(node, "data-style")) ?? new Style(Color.Default);
@@ -959,6 +970,12 @@ public sealed class WidgetTranslationContext
                 Justification = justify,
                 Color = style.Foreground,
             };
+        }
+
+        if (!string.IsNullOrWhiteSpace(fontKey))
+        {
+            // The font can still be registered later.
+            _uncacheable++;
         }
 
         return new FigletText(content)

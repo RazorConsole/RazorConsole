@@ -324,6 +324,12 @@ public sealed class BoxWidget : Widget
         _scroll = ComputeScrollbar(contentBounds);
     }
 
+    internal override void ResetArrange()
+    {
+        base.ResetArrange();
+        _scroll = null;
+    }
+
     public override LayoutBox CreateLayoutBox()
         => base.CreateLayoutBox() with { Scroll = _scroll is { ScrollId: not null } ? _scroll : null };
 
