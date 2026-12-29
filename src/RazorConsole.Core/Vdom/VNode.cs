@@ -58,6 +58,9 @@ public sealed class VNode : IEquatable<VNode>
     /// <summary>The widget slot of a live node and of its snapshot copies.</summary>
     internal Layout.WidgetSlot? Slot { get; set; }
 
+    /// <summary>Whether this snapshot node or a descendant can take focus; set on first use.</summary>
+    internal bool? HasFocusTargets { get; set; }
+
     private VNode? _keyed;
 
     /// <summary>

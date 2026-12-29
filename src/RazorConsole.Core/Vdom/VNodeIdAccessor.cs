@@ -35,6 +35,17 @@ public sealed class VNodeIdAccessor : IVNodeIdAccessor
     private readonly object _sync = new();
     private Dictionary<string, string> _hookToNodeId = new(StringComparer.Ordinal);
 
+    private VNode? _pending;
+
+    /// <summary>Like <see cref="UpdateSnapshot"/>, but walks the tree, which must not change, on first use.</summary>
+    internal void UpdateDeferred(VNode root)
+    {
+        lock (_sync)
+        {
+            _pending = root;
+        }
+    }
+
     public bool TryGetVNodeId(string hookKey, [NotNullWhen(true)] out string? vnodeId)
     {
         if (string.IsNullOrWhiteSpace(hookKey))
@@ -45,6 +56,11 @@ public sealed class VNodeIdAccessor : IVNodeIdAccessor
 
         lock (_sync)
         {
+            if (_pending is { } pending)
+            {
+                UpdateSnapshot(pending);
+            }
+
             return _hookToNodeId.TryGetValue(hookKey, out vnodeId);
         }
     }
@@ -59,6 +75,7 @@ public sealed class VNodeIdAccessor : IVNodeIdAccessor
             lock (_sync)
             {
                 _hookToNodeId = new Dictionary<string, string>(StringComparer.Ordinal);
+                _pending = null;
             }
 
             return;
@@ -86,6 +103,7 @@ public sealed class VNodeIdAccessor : IVNodeIdAccessor
         lock (_sync)
         {
             _hookToNodeId = nextMap;
+            _pending = null;
         }
     }
 }

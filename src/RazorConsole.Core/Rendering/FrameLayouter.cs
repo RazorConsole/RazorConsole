@@ -67,19 +67,48 @@ internal sealed class FrameLayouter(
             // lays out once more and settles.
             var key = CurrentKey();
             translationContext.ReuseWidgets = true;
+
+            // An older render is about to update the shared widgets: read the layout on screen out of them first.
+            if (renderSequence != 0 && renderSequence < _appliedSequence)
+            {
+                layoutAccessor?.Materialize();
+            }
+
             translationContext.ClearAnimatedRenderables();
             scrollStateRegistry?.BeginLayoutPass();
 
             var widgetRoot = translationContext.Translate(root);
             var size = layoutEngine.MeasureAndArrange(widgetRoot, ViewportConstraints(), renderVersion: 0, useCache: translationContext.CanReuseWidgets);
-            var result = LayoutEngine.CreateResult(widgetRoot, size);
             var generation = Interlocked.Increment(ref _layoutCount);
+
+            // The index walks the whole tree. With shared widgets it is built when something asks for it, and only
+            // until a later layout updates the widgets.
+            var shared = translationContext.CanReuseWidgets;
+            LayoutIndex? index = null;
+            LayoutIndex? ReadIndex()
+            {
+                lock (_sync)
+                {
+                    if (index is null && (!shared || generation == _layoutCount))
+                    {
+                        var result = LayoutEngine.CreateResult(widgetRoot, size);
+                        index = new LayoutIndex(result.EnumerateLayoutInfos(), result.EnumerateLayoutParentIds());
+                    }
+
+                    return index;
+                }
+            }
+
+            if (!shared)
+            {
+                ReadIndex();
+            }
+
             var layout = new FrameLayout(
                 key,
-                result.Root,
-                result.Size,
-                result.EnumerateLayoutInfos(),
-                result.EnumerateLayoutParentIds(),
+                widgetRoot,
+                size,
+                ReadIndex,
                 translationContext.AnimatedRenderables.ToArray())
             {
                 Generation = generation,
@@ -90,7 +119,15 @@ internal sealed class FrameLayouter(
             if (applied)
             {
                 _appliedSequence = Math.Max(_appliedSequence, renderSequence);
-                layoutAccessor?.UpdateSnapshot(root, layout.Layouts, layout.LayoutParents);
+                if (shared)
+                {
+                    layoutAccessor?.UpdateDeferred(root, _sync, ReadIndex);
+                }
+                else
+                {
+                    layoutAccessor?.UpdateSnapshot(root, layout.Layouts, layout.LayoutParents);
+                }
+
                 LayoutApplied?.Invoke();
             }
 
@@ -111,15 +148,23 @@ internal sealed class FrameLayouter(
 /// <summary>What a layout was made for: the viewport size and the scroll state version.</summary>
 internal readonly record struct LayoutKey(int Width, int Height, long ScrollVersion);
 
+/// <summary>The layout of every node of a laid-out tree, and the layout parent of each.</summary>
+internal sealed record LayoutIndex(
+    IReadOnlyCollection<VNodeLayoutInfo> Layouts,
+    IReadOnlyDictionary<string, string?> Parents);
+
 /// <summary>One layout of a rendered tree: the laid-out widgets and the layout of every node.</summary>
 internal sealed record FrameLayout(
     LayoutKey Key,
     Widget Root,
     LayoutSize Size,
-    IReadOnlyCollection<VNodeLayoutInfo> Layouts,
-    IReadOnlyDictionary<string, string?> LayoutParents,
+    Func<LayoutIndex?> ReadIndex,
     IReadOnlyCollection<IAnimatedConsoleRenderable> AnimatedRenderables)
 {
+    public IReadOnlyCollection<VNodeLayoutInfo>? Layouts => ReadIndex()?.Layouts;
+
+    public IReadOnlyDictionary<string, string?>? LayoutParents => ReadIndex()?.Parents;
+
     /// <summary>The number of the layout pass that made this layout.</summary>
     public int Generation { get; init; }
 }

@@ -607,7 +607,7 @@ internal sealed class ConsoleRenderer(
                 return RenderSnapshot.Empty;
             }
 
-            _vnodeIdAccessor?.UpdateSnapshot(rootNode);
+            _vnodeIdAccessor?.UpdateDeferred(rootNode);
             return new RenderSnapshot(rootNode, new VdomFrameSource(rootNode, sequence, _layouter), Array.Empty<IAnimatedConsoleRenderable>());
         }
         catch (Exception ex)

@@ -123,6 +123,39 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
     private Dictionary<string, List<string>> _hooksByVNodeId = new(StringComparer.Ordinal);
     private Dictionary<string, List<string>> _focusKeysByVNodeId = new(StringComparer.Ordinal);
     private VNode? _root;
+    private volatile Deferred? _deferred;
+
+    private sealed record Deferred(VNode Root, Lock Gate, Func<Rendering.LayoutIndex?> Read);
+
+    /// <summary>
+    /// Reports <paramref name="root"/> as the tree on screen and builds its lookups on first use.
+    /// <paramref name="gate"/> guards the widgets that <paramref name="read"/> reads, and is taken before the own lock.
+    /// </summary>
+    internal void UpdateDeferred(VNode root, Lock gate, Func<Rendering.LayoutIndex?> read)
+    {
+        lock (_sync)
+        {
+            _root = root;
+            _deferred = new Deferred(root, gate, read);
+        }
+    }
+
+    internal void Materialize()
+    {
+        if (_deferred is not { } deferred)
+        {
+            return;
+        }
+
+        lock (deferred.Gate)
+        {
+            if (ReferenceEquals(_deferred, deferred))
+            {
+                var index = deferred.Read();
+                UpdateSnapshot(deferred.Root, index?.Layouts, index?.Parents);
+            }
+        }
+    }
 
     /// <summary>
     /// The tree whose layout this reports (the tree on screen), or <see langword="null"/> when nothing is laid out.
@@ -147,6 +180,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             return false;
         }
 
+        Materialize();
+
         lock (_sync)
         {
             return _layoutByVNodeId.TryGetValue(vnodeId, out layout);
@@ -163,6 +198,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             layout = default;
             return false;
         }
+
+        Materialize();
 
         lock (_sync)
         {
@@ -181,6 +218,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             return false;
         }
 
+        Materialize();
+
         lock (_sync)
         {
             return _layoutByFocusKey.TryGetValue(focusKey, out layout);
@@ -197,6 +236,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             return Array.Empty<VNodeLayoutInfo>();
         }
 
+        Materialize();
+
         lock (_sync)
         {
             return GetLayoutAncestorsByVNodeId_NoLock(vnodeId);
@@ -209,6 +250,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
         {
             return Array.Empty<VNodeLayoutInfo>();
         }
+
+        Materialize();
 
         lock (_sync)
         {
@@ -225,6 +268,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             return Array.Empty<VNodeLayoutInfo>();
         }
 
+        Materialize();
+
         lock (_sync)
         {
             return _focusKeyToVNodeId.TryGetValue(focusKey, out var vnodeId)
@@ -239,6 +284,8 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
         {
             return;
         }
+
+        Materialize();
 
         lock (_sync)
         {
@@ -272,6 +319,7 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             lock (_sync)
             {
                 _root = null;
+                _deferred = null;
                 _layoutByVNodeId = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
                 _layoutByHookKey = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
                 _layoutByFocusKey = new Dictionary<string, VNodeLayoutInfo>(StringComparer.Ordinal);
@@ -380,6 +428,7 @@ public sealed class VNodeLayoutAccessor : IVNodeLayoutAccessor
             _hooksByVNodeId = nextHooksByVNodeId;
             _focusKeysByVNodeId = nextFocusKeysByVNodeId;
             _root = root;
+            _deferred = null;
         }
     }
 
