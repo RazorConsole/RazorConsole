@@ -96,7 +96,23 @@ internal sealed class VdomFrameSource : FrameSource
 
     public override TerminalCanvas Paint()
     {
-        var layout = EnsureLayout(forPaint: true)!;
+        lock (_sync)
+        {
+            lock (_layouter.WidgetLock)
+            {
+                // Another render's layout updated the shared widgets since this one was made.
+                if (_layout is not null && _layout.Generation != _layouter.LayoutCount)
+                {
+                    _layout = null;
+                }
+
+                return Paint(EnsureLayout(forPaint: true)!);
+            }
+        }
+    }
+
+    private static TerminalCanvas Paint(FrameLayout layout)
+    {
         var canvas = new TerminalCanvas(layout.Size.Width, layout.Size.Height);
         var context = new PaintContext(canvas) { DeferAbsolute = true };
         layout.Root.Paint(context);

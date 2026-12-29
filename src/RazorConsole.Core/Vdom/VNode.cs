@@ -55,6 +55,9 @@ public sealed class VNode : IEquatable<VNode>
     /// </summary>
     internal VNode? Snapshot { get; set; }
 
+    /// <summary>The widget slot of a live node and of its snapshot copies.</summary>
+    internal Layout.WidgetSlot? Slot { get; set; }
+
     private VNode? _keyed;
 
     /// <summary>
@@ -70,6 +73,7 @@ public sealed class VNode : IEquatable<VNode>
 
         var copy = CreateElement(TagName!, key);
         copy.ID = ID;
+        copy.Slot = Slot;
         copy._children.AddRange(_children);
         foreach (var pair in _attributes)
         {

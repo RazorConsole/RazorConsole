@@ -59,6 +59,8 @@ internal sealed class ConsoleRenderer(
 
     public override Dispatcher Dispatcher => _dispatcher;
 
+    private VNode? _wrapper;
+
 #if NET9_0_OR_GREATER
     /// <summary>The console renderer is interactive: components handle events as soon as they render.</summary>
     protected override RendererInfo RendererInfo { get; } = new("Console", isInteractive: true);
@@ -637,7 +639,7 @@ internal sealed class ConsoleRenderer(
         {
             0 => null,
             1 => collected[0],
-            _ => CreateDivWrapper(collected),
+            _ => RetainDivWrapper(collected),
         };
     }
 
@@ -658,10 +660,10 @@ internal sealed class ConsoleRenderer(
         switch (node.Kind)
         {
             case VNodeKind.Element:
-                result.Add(node.Snapshot ??= CloneElementWithRenderableChildren(node, visitedComponents));
+                result.Add(node.Snapshot ??= WithSlot(node, CloneElementWithRenderableChildren(node, visitedComponents)));
                 break;
             case VNodeKind.Text:
-                result.Add(node.Snapshot ??= CloneText(node));
+                result.Add(node.Snapshot ??= WithSlot(node, CloneText(node)));
                 break;
             case VNodeKind.Component:
                 EnumerateComponentRenderableChildren(node, visitedComponents, result);
@@ -702,6 +704,12 @@ internal sealed class ConsoleRenderer(
             child.Parent = node;
             EnumerateRenderableSubtree(child, visitedComponents, result);
         }
+    }
+
+    private static VNode WithSlot(VNode live, VNode copy)
+    {
+        copy.Slot = live.Slot ??= new WidgetSlot();
+        return copy;
     }
 
     private static VNode CloneText(VNode text)
@@ -772,6 +780,24 @@ internal sealed class ConsoleRenderer(
 
     /// <summary>Marks the div that groups a component's multiple root nodes; it is not authored markup.</summary>
     internal const string ComponentWrapperAttribute = "data-component-wrapper";
+
+    // The wrapper has no live node: it is reused while its children are, and otherwise keeps its id and widget slot.
+    private VNode RetainDivWrapper(List<VNode> children)
+    {
+        if (_wrapper is { } previous && previous.Children.SequenceEqual(children, ReferenceEqualityComparer.Instance))
+        {
+            return previous;
+        }
+
+        var wrapper = CreateDivWrapper(children);
+        wrapper.Slot = _wrapper?.Slot ?? new WidgetSlot();
+        if (_wrapper is not null)
+        {
+            wrapper.ID = _wrapper.ID;
+        }
+
+        return _wrapper = wrapper;
+    }
 
     private static VNode CreateDivWrapper(List<VNode> children)
     {

@@ -195,6 +195,8 @@ sequenceDiagram
 
 A snapshot shares the copy of every subtree that did not change with the one before it. An edit drops the copy of its node and of every ancestor, and the next snapshot copies only those, so snapshot nodes are read-only.
 
+Layout follows the same marks. Every live node has a widget slot that its snapshot copies share, so a node whose copy did not change is not translated again, and a changed one is updated in its previous widget where the type allows it. A widget measured with the same constraints returns its size, and an arranged subtree without scroll viewports or absolute widgets is not arranged again. A subtree with an animation is always translated, and custom translators turn this reuse off.
+
 The trees are not compared: Blazor already diffed the render trees, so the renderer moves the snapshot's tree version only when a render batch has edits or disposed components.
 
 A terminal resize refreshes the snapshot through the same path, so the frame is laid out again at the new size. Render notifications and refreshed snapshots can arrive out of order, so the live display context never replaces a view with one from an earlier render (`FrameSource.RenderSequence`).

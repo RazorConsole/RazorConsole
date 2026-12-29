@@ -51,25 +51,41 @@ public sealed class FlexWidget : Widget
         Height = height;
     }
 
-    public FlexDirection Direction { get; }
+    public FlexDirection Direction { get; private set; }
 
-    public FlexJustify Justify { get; }
+    public FlexJustify Justify { get; private set; }
 
-    public FlexAlign Align { get; }
+    public FlexAlign Align { get; private set; }
 
-    public FlexWrap Wrap { get; }
+    public FlexWrap Wrap { get; private set; }
 
-    public int Gap { get; }
+    public int Gap { get; private set; }
 
-    public bool Expand { get; }
+    public bool Expand { get; private set; }
 
-    public bool FillWidth { get; }
+    public bool FillWidth { get; private set; }
 
-    public bool FillHeight { get; }
+    public bool FillHeight { get; private set; }
 
-    public int? Width { get; }
+    public int? Width { get; private set; }
 
-    public int? Height { get; }
+    public int? Height { get; private set; }
+
+    private protected override bool TryCopyFrom(Widget next)
+    {
+        var other = (FlexWidget)next;
+        Direction = other.Direction;
+        Justify = other.Justify;
+        Align = other.Align;
+        Wrap = other.Wrap;
+        Gap = other.Gap;
+        Expand = other.Expand;
+        FillWidth = other.FillWidth;
+        FillHeight = other.FillHeight;
+        Width = other.Width;
+        Height = other.Height;
+        return true;
+    }
 
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
     {

@@ -26,6 +26,9 @@ internal sealed class FrameLayouter(
     private long _appliedSequence;
     private int _layoutCount;
 
+    /// <summary>Held while shared widgets are laid out or painted: a later layout updates them in place.</summary>
+    public Lock WidgetLock => _sync;
+
     /// <summary>Raised after a layout became what <see cref="IVNodeLayoutAccessor"/> reports, on the thread that laid out.</summary>
     public event Action? LayoutApplied;
 
@@ -63,19 +66,24 @@ internal sealed class FrameLayouter(
             // Taken before laying out: a scroll change that layout itself makes leaves the key stale, so the next paint
             // lays out once more and settles.
             var key = CurrentKey();
+            translationContext.ReuseWidgets = true;
             translationContext.ClearAnimatedRenderables();
             scrollStateRegistry?.BeginLayoutPass();
 
             var widgetRoot = translationContext.Translate(root);
-            var result = layoutEngine.Layout(widgetRoot, ViewportConstraints());
-            Interlocked.Increment(ref _layoutCount);
+            var size = layoutEngine.MeasureAndArrange(widgetRoot, ViewportConstraints(), renderVersion: 0, useCache: translationContext.CanReuseWidgets);
+            var result = LayoutEngine.CreateResult(widgetRoot, size);
+            var generation = Interlocked.Increment(ref _layoutCount);
             var layout = new FrameLayout(
                 key,
                 result.Root,
                 result.Size,
                 result.EnumerateLayoutInfos(),
                 result.EnumerateLayoutParentIds(),
-                translationContext.AnimatedRenderables.ToArray());
+                translationContext.AnimatedRenderables.ToArray())
+            {
+                Generation = generation,
+            };
 
             // A render without a sequence (tests) always applies; an older render never replaces a newer one.
             var applied = renderSequence == 0 || renderSequence >= _appliedSequence;
@@ -110,4 +118,8 @@ internal sealed record FrameLayout(
     LayoutSize Size,
     IReadOnlyCollection<VNodeLayoutInfo> Layouts,
     IReadOnlyDictionary<string, string?> LayoutParents,
-    IReadOnlyCollection<IAnimatedConsoleRenderable> AnimatedRenderables);
+    IReadOnlyCollection<IAnimatedConsoleRenderable> AnimatedRenderables)
+{
+    /// <summary>The number of the layout pass that made this layout.</summary>
+    public int Generation { get; init; }
+}

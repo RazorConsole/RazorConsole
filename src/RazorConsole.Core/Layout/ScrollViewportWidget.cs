@@ -44,6 +44,15 @@ public sealed class ScrollViewportWidget : Widget
 
     public Widget Child => Children[0];
 
+    /// <summary>Keeps the content of <paramref name="previous"/> when this one holds the same widgets.</summary>
+    internal void KeepContent(ScrollViewportWidget previous)
+    {
+        if (previous.Child is StackWidget old && Child is StackWidget next && old.HasSameContent(next))
+        {
+            ReplaceChild(old);
+        }
+    }
+
     /// <summary>Gets the id under which engine-owned scroll state is kept, or <see langword="null"/> for a fixed offset.</summary>
     public string? ScrollId { get; }
 

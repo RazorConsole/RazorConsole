@@ -25,13 +25,13 @@ public abstract class Widget
 
     public string VNodeId { get; }
 
-    public string? Key { get; }
+    public string? Key { get; private set; }
 
-    public IReadOnlyDictionary<string, string?> Attributes { get; }
+    public IReadOnlyDictionary<string, string?> Attributes { get; private set; }
 
-    public IReadOnlyList<Widget> Children { get; }
+    public IReadOnlyList<Widget> Children { get; private set; }
 
-    public int ZIndex { get; }
+    public int ZIndex { get; private set; }
 
     public LayoutSize DesiredSize { get; private set; }
 
@@ -47,8 +47,19 @@ public abstract class Widget
     private const int FlagFillHeight = 32;
 
     private int _flags;
+    private bool _measureValid;
+    private bool _arrangeValid;
+    private bool _arrangeSkippable;
+    private BoxConstraints _measuredConstraints;
+    private LayoutSize? _measuredDocument;
     private IReadOnlyList<Widget>? _flowChildren;
     private IReadOnlyList<Widget>? _paintOrderChildren;
+
+    /// <summary>Gets a value indicating whether the widget was not updated since it was last measured.</summary>
+    internal bool IsMeasureValid => _measureValid;
+
+    /// <summary>Gets a value indicating whether the last layout found no absolute widget or viewport below this one.</summary>
+    internal bool HasPlainSubtree => _arrangeSkippable;
 
     internal bool IsAbsolutePositioned => (Flags & FlagAbsolute) != 0;
 
@@ -87,7 +98,20 @@ public abstract class Widget
             constraints = new BoxConstraints(0, availableWidth, 0, document.Height);
         }
 
+        // Only the last call is cached: measuring also sets state in the widget and its children that arrange reads.
+        if (context.UseCache
+            && _measureValid
+            && _measuredConstraints == constraints
+            && _measuredDocument == context.DocumentSize)
+        {
+            return DesiredSize;
+        }
+
         DesiredSize = MeasureCore(context, constraints);
+        _measureValid = true;
+        _measuredConstraints = constraints;
+        _measuredDocument = context.DocumentSize;
+        _arrangeValid = false;
         return DesiredSize;
     }
 
@@ -109,9 +133,66 @@ public abstract class Widget
             return;
         }
 
+        if (context.UseCache && _arrangeValid && _arrangeSkippable && Bounds == bounds)
+        {
+            return;
+        }
+
         Bounds = bounds;
         ArrangeCore(context, bounds);
+        _arrangeValid = true;
+        _arrangeSkippable = context.UseCache && CanSkipArrange();
     }
+
+    // A viewport reports to the scroll registry and an absolute widget depends on the document, so neither they nor
+    // their ancestors are ever skipped.
+    private bool CanSkipArrange()
+    {
+        if (this is ScrollViewportWidget)
+        {
+            return false;
+        }
+
+        var children = Children;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (!children[i]._arrangeSkippable || children[i].IsAbsolutePositioned)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Takes over the properties of <paramref name="next"/>, a new translation of the same node, so the widget keeps its
+    /// identity. Returns <see langword="false"/> when this widget cannot be updated in place.
+    /// </summary>
+    internal bool TryUpdate(Widget next)
+    {
+        if (next.GetType() != GetType() || !string.Equals(next.VNodeId, VNodeId, StringComparison.Ordinal) || !TryCopyFrom(next))
+        {
+            return false;
+        }
+
+        Key = next.Key;
+        Attributes = next.Attributes;
+        Children = next.Children;
+        ZIndex = next.ZIndex;
+        _flags = 0;
+        _flowChildren = null;
+        _paintOrderChildren = null;
+        _measureValid = false;
+        _arrangeValid = false;
+        _arrangeSkippable = false;
+        return true;
+    }
+
+    private protected virtual bool TryCopyFrom(Widget next) => false;
+
+    // For a new parent of an unchanged child, before it is laid out.
+    private protected void ReplaceChild(Widget child) => Children = [child];
 
     public void Paint(PaintContext context)
     {
@@ -121,6 +202,12 @@ public abstract class Widget
         }
 
         if (IsAbsolutePositioned && context.TryDeferOverlay(this))
+        {
+            return;
+        }
+
+        // A collapsed widget paints nothing, and neither does its subtree unless an absolute widget hides in it.
+        if (Bounds.IsEmpty && HasPlainSubtree)
         {
             return;
         }
@@ -290,6 +377,8 @@ public sealed class LayoutContext
     public int RenderVersion { get; }
 
     internal LayoutSize? DocumentSize { get; set; }
+
+    internal bool UseCache { get; init; }
 
     internal LayoutPoint AbsoluteOrigin { get; set; }
 }

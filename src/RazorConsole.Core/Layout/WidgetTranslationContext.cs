@@ -46,6 +46,14 @@ public sealed class WidgetTranslationContext
         _syntaxHighlightingService = syntaxHighlightingService;
     }
 
+    // Set by the frame layouter, whose layouts alone may share widgets.
+    internal bool ReuseWidgets { get; set; }
+
+    // A custom translator may read state outside the node, so with any of them every node is translated again.
+    internal bool CanReuseWidgets => ReuseWidgets && _translators.Length == 0;
+
+    private int _animationsTracked;
+
     /// <summary>
     /// Gets the animated renderables found in the current translation.
     /// </summary>
@@ -65,6 +73,7 @@ public sealed class WidgetTranslationContext
     public void TrackAnimation(IAnimatedConsoleRenderable renderable)
     {
         ArgumentNullException.ThrowIfNull(renderable);
+        _animationsTracked++;
         _animatedRenderables.Add(renderable);
     }
 
@@ -76,7 +85,33 @@ public sealed class WidgetTranslationContext
     public Widget Translate(VNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        return _translators.Length == 0 ? TranslateBuiltIn(node) : TranslateWith(0, node);
+        if (_translators.Length > 0)
+        {
+            return TranslateWith(0, node);
+        }
+
+        return ReuseWidgets && node.Slot is { } slot ? TranslateRetained(node, slot) : TranslateBuiltIn(node);
+    }
+
+    private Widget TranslateRetained(VNode node, WidgetSlot slot)
+    {
+        if (ReferenceEquals(slot.Source, node) && slot.Widget is { } cached)
+        {
+            return cached;
+        }
+
+        var animations = _animationsTracked;
+        var widget = TranslateBuiltIn(node);
+        if (slot.Widget is { } previous && previous.TryUpdate(widget))
+        {
+            widget = previous;
+        }
+
+        slot.Widget = widget;
+
+        // Animations are tracked while translating, so a subtree with one is translated on every layout.
+        slot.Source = animations == _animationsTracked ? node : null;
+        return widget;
     }
 
     private Widget TranslateWith(int index, VNode node)
@@ -484,6 +519,7 @@ public sealed class WidgetTranslationContext
         var autoDismiss = VNodeAttributeReader.TryGetBoolAttribute(node, "data-auto-dismiss", out var parsed) && parsed;
 
         var animated = new AnimatedSpinnerRenderable(spinner, message, style, autoDismiss);
+        _animationsTracked++;
         _animatedRenderables.Add(animated);
         return animated;
     }

@@ -23,12 +23,32 @@ public sealed class StackWidget : Widget
         Expand = expand;
     }
 
-    public int Gap { get; }
+    public int Gap { get; private set; }
 
-    public bool Expand { get; }
+    public bool Expand { get; private set; }
 
     /// <summary>Clears its bounds before painting, so overlays hide what lies beneath.</summary>
-    internal bool Opaque { get; init; }
+    internal bool Opaque { get; set; }
+
+    /// <summary>
+    /// Returns whether <paramref name="other"/> arranges the same widgets the same way, none of them updated since it
+    /// was measured, so this widget and its measured size stand for it.
+    /// </summary>
+    internal bool HasSameContent(StackWidget other)
+        => Gap == other.Gap
+            && Expand == other.Expand
+            && Opaque == other.Opaque
+            && Children.SequenceEqual(other.Children, ReferenceEqualityComparer.Instance)
+            && Children.All(child => child.IsMeasureValid);
+
+    private protected override bool TryCopyFrom(Widget next)
+    {
+        var other = (StackWidget)next;
+        Gap = other.Gap;
+        Expand = other.Expand;
+        Opaque = other.Opaque;
+        return true;
+    }
 
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
     {

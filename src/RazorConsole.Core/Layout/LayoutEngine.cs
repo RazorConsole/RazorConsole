@@ -9,6 +9,16 @@ public sealed class LayoutEngine
 {
     public LayoutResult Layout(Widget root, BoxConstraints constraints, int renderVersion = 0)
     {
+        var size = MeasureAndArrange(root, constraints, renderVersion, useCache: false);
+        return CreateResult(root, size, renderVersion);
+    }
+
+    /// <summary>Builds the layout boxes of an arranged tree. It walks the whole tree.</summary>
+    internal static LayoutResult CreateResult(Widget root, LayoutSize size, int renderVersion = 0)
+        => new(root, ApplyClips(root), size, renderVersion);
+
+    internal LayoutSize MeasureAndArrange(Widget root, BoxConstraints constraints, int renderVersion, bool useCache)
+    {
         if (root is null)
         {
             throw new ArgumentNullException(nameof(root));
@@ -17,6 +27,7 @@ public sealed class LayoutEngine
         var context = new LayoutContext(renderVersion)
         {
             DocumentSize = new LayoutSize(constraints.MaxWidth, constraints.MaxHeight),
+            UseCache = useCache,
         };
         var desiredSize = root.Measure(context, constraints);
         var finalSize = constraints.Constrain(desiredSize);
@@ -26,9 +37,7 @@ public sealed class LayoutEngine
         context.DocumentSize = new LayoutSize(constraints.MaxWidth, finalSize.Height);
         root.Arrange(context, rootBounds);
 
-        finalSize = ExpandToAbsoluteChildren(root, finalSize, constraints.MaxWidth);
-
-        return new LayoutResult(root, ApplyClips(root), finalSize, renderVersion);
+        return ExpandToAbsoluteChildren(root, finalSize, constraints.MaxWidth);
     }
 
     /// <summary>
@@ -96,6 +105,10 @@ public sealed class LayoutEngine
             {
                 width = Math.Max(width, Math.Min(widget.Bounds.Right, maxWidth));
                 height = Math.Max(height, widget.Bounds.Bottom);
+            }
+            else if (widget.HasPlainSubtree)
+            {
+                continue;
             }
 
             foreach (var child in widget.Children)
