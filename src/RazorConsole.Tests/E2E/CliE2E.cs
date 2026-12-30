@@ -189,7 +189,7 @@ internal sealed class CliE2E : IAsyncDisposable
     {
     }
 
-    public static string PtyAppPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll");
+    public static string PtyAppPath => TestApps.PathOf("RazorConsole.Tests.PtyApp");
 
     /// <summary>
     /// The tool as built for its own target frameworks, not the copy in the test output: that one sits next to a

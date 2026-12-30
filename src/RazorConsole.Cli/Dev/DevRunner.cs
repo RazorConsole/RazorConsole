@@ -233,7 +233,7 @@ internal sealed partial class DevRunner
             Adopt(session with { Ui = session.Ui ?? Session?.Ui });
             if (restart && (session.Width, session.Height) != (width, height))
             {
-                await _host.ResizeAsync(width, height, cancellationToken).ConfigureAwait(false);
+                await ResizeAppAsync(width, height, cancellationToken).ConfigureAwait(false);
             }
 
             Log("app", DevEventLevel.Success, $"{(restart ? "restarted" : "started")} (pid {session.Pid})");
@@ -311,7 +311,7 @@ internal sealed partial class DevRunner
 
         if (TakeResize() is { } size)
         {
-            await _host.ResizeAsync(size.Width, size.Height, cancellationToken).ConfigureAwait(false);
+            await ResizeAppAsync(size.Width, size.Height, cancellationToken).ConfigureAwait(false);
         }
 
         if (session.AppLayer is { Connected: true })
@@ -325,6 +325,27 @@ internal sealed partial class DevRunner
         }
 
         return true;
+    }
+
+    private async Task ResizeAppAsync(int width, int height, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _host.ResizeAsync(width, height, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DiagnosticsProtocolException)
+        {
+            // The next look tries again.
+            lock (_sync)
+            {
+                _resized = true;
+            }
+
+            throw;
+        }
+
+        Session = Session! with { Width = width, Height = height };
+        Changed?.Invoke();
     }
 
     private static string ExitMessage(int? exitCode)

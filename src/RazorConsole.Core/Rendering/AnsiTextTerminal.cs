@@ -35,7 +35,10 @@ internal sealed class AnsiTextTerminal : ITerminal
             ColorSystem = ColorSystemSupport.TrueColor,
             Out = new AnsiConsoleOutput(new StringWriter(_buffer)),
         });
+        // The host's terminal decides what can be shown, not the environment of this process: on a CI server, for
+        // example, Spectre.Console turns links off.
         _console.Profile.Capabilities.Unicode = true;
+        _console.Profile.Capabilities.Links = true;
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         SetProfileSize(width, height);

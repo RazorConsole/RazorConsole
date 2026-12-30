@@ -18,10 +18,10 @@ internal static class PtyE2E
     /// </summary>
     private static readonly TimeSpan s_writeTimeout = TimeSpan.FromSeconds(3);
 
-    public static async Task<PtyTerminal> StartAsync(string assembly, int width, int height, bool respondToTerminalQueries, params string[] arguments)
+    public static async Task<PtyTerminal> StartAsync(string app, int width, int height, bool respondToTerminalQueries, params string[] arguments)
     {
         Assert.SkipUnless(PtyTerminal.IsSupported, "Pseudoterminals are not supported here.");
-        var options = PtyTerminal.CreateDotnetOptions(Path.Combine(AppContext.BaseDirectory, assembly), width, height, arguments);
+        var options = PtyTerminal.CreateDotnetOptions(TestApps.PathOf(app), width, height, arguments);
         ColorEnvironment.Clear(options);
         options.RespondToTerminalQueries = respondToTerminalQueries;
         options.DefaultTimeout = TimeSpan.FromSeconds(20);

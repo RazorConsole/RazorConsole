@@ -130,6 +130,19 @@ public sealed class DevRunnerTests
     }
 
     [Fact]
+    public async Task Resize_IsTriedAgain_WhenTheHostDidNotAnswer()
+    {
+        await using var dev = new Dev();
+        await dev.UntilAsync("started (pid 1)");
+        dev.Host.FailNextResize = true;
+
+        dev.Runner.Resize(70, 20);
+
+        await dev.UntilAsync(static runner => runner.Session is { Width: 70, Height: 20 });
+        dev.Host.Calls.Count(static call => call == "resize 70x20").ShouldBe(2);
+    }
+
+    [Fact]
     public async Task SessionStoppedElsewhere_EndsTheLoop()
     {
         await using var dev = new Dev();
@@ -320,6 +333,8 @@ public sealed class DevRunnerTests
 
         public List<ErrorResult> Errors { get; } = [];
 
+        public bool FailNextResize { get; set; }
+
         public IReadOnlyList<string> Calls
         {
             get
@@ -371,6 +386,12 @@ public sealed class DevRunnerTests
         public Task ResizeAsync(int width, int height, CancellationToken cancellationToken)
         {
             Record($"resize {width}x{height}");
+            if (FailNextResize)
+            {
+                FailNextResize = false;
+                throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.HostUnavailable, "busy");
+            }
+
             _session = _session! with { Width = width, Height = height };
             return Task.CompletedTask;
         }

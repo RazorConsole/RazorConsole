@@ -43,6 +43,9 @@ type MirrorMessage =
 const APP_TIMEOUT_MS = 5000
 const RECONNECT_MS = 1000
 
+/** WebSocket.OPEN; Node 20, which runs the tests, has no WebSocket to read it from. */
+const SOCKET_OPEN = 1
+
 /** The session host at the other end of the page's sockets. */
 export class HostClient {
   private readonly pending = new Map<number, Pending>()
@@ -134,7 +137,7 @@ export class Mirror {
     const connection: TerminalConnection = {
       // Empty input marks an idle interval, which the app sees on its own terminal.
       input: async data => {
-        if (data && this.socket?.readyState === WebSocket.OPEN) this.socket.send(data)
+        if (data && this.socket?.readyState === SOCKET_OPEN) this.socket.send(data)
       },
       resize: async () => {},
       close: () => {
