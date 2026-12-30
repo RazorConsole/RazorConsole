@@ -68,6 +68,8 @@ Clicking needs `EnableMouseEvents` on in the app; without it, press keys instead
 
 Same loop, one command per step: `razorconsole start <name> --project <dir>`, `wait --text`, `tree --depth 2`, `click --element hook:save`, `assert --text`, `screen`, `stop`. Pass `-s <name>` on every command, add `--json` for parseable output, and branch on the exit code. The exit code table is in `cli.md`.
 
+`razorconsole dev` is for the user, not for you: it needs an interactive terminal. When the user runs it, the app is already in a session (`razorconsole list` shows its name), and it is rebuilt and restarted after each file you save. Use that session instead of starting another one, and look again after a change.
+
 ## Tests instead of a live session
 
 For a repeatable check, write a test with `RazorConsole.Testing` (`dotnet add package RazorConsole.Testing`):

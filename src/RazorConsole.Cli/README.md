@@ -35,6 +35,15 @@ razorconsole record stop -o demo.gif
 
 The terminal commands work with any program. The app commands (`tree`, `find`, `elements`, `inspect`, `focus`, `route`, `errors`, `logs`, `events`, `stats`, and `--element` selectors) need the app's diagnostics endpoint, which a RazorConsole app registers only when its host environment is `Development` or its entry assembly is a Debug build. Release builds never do.
 
+## Develop an app
+
+```bash
+cd MyApp
+razorconsole dev --open
+```
+
+`dev` builds and runs the project in a session, rebuilds and restarts it when you save a file, and logs compiler errors, crashes and the errors the app caught. The app itself runs in the browser page below. Each restart loses the app's state.
+
 ## Watch sessions in the browser
 
 `start` prints the address of the dev UI, a page that the session host serves on your machine only. It shows each session's live terminal, which you can click and type in, next to the app's elements, component tree, input events, logs, errors and frame counts. `razorconsole host status` prints the address again, and `start --no-ui` leaves the server out.

@@ -20,6 +20,7 @@ internal static class HostMethods
     public const string Start = "session.start";
     public const string Stop = "session.stop";
     public const string Restart = "session.restart";
+    public const string Halt = "session.halt";
     public const string Resize = "session.resize";
     public const string Record = "session.record";
     public const string List = "session.list";
@@ -131,6 +132,7 @@ internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Ser
 /// <param name="Framework">For a project, the target framework to build and run with. The host picks one when this is <see langword="null"/>.</param>
 /// <param name="Configuration">For a project, the build configuration to build and run with. Debug when this is <see langword="null"/>.</param>
 /// <param name="NoUi">Whether to leave the dev UI off if the host does not serve it yet.</param>
+/// <param name="NoBuild">For a project: whether the caller has just built it.</param>
 internal sealed record StartParams(
     string? Name,
     StartTargetKind TargetKind,
@@ -145,7 +147,8 @@ internal sealed record StartParams(
     long TimeoutMs,
     string? Framework = null,
     string? Configuration = null,
-    bool NoUi = false);
+    bool NoUi = false,
+    bool NoBuild = false);
 
 /// <summary>
 /// The parameters of methods that take none.
@@ -198,7 +201,10 @@ internal sealed record StopParams(string Session, long TimeoutMs);
 /// <param name="Killed">Whether the process had to be killed after Ctrl+C.</param>
 internal sealed record StopResult(int? ExitCode, bool Killed);
 
-internal sealed record RestartParams(string Session, long TimeoutMs);
+/// <param name="Session">The session.</param>
+/// <param name="TimeoutMs">How long the first frame may take.</param>
+/// <param name="NoBuild">For a project: whether the caller has just built it.</param>
+internal sealed record RestartParams(string Session, long TimeoutMs, bool NoBuild = false);
 
 internal sealed record ResizeParams(string Session, int Width, int Height);
 

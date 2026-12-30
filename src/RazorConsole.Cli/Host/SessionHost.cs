@@ -571,7 +571,14 @@ internal sealed class SessionHost
             {
                 var parameters = Required(message, json.RestartParams);
                 var session = Find(parameters.Session).RequirePty("restart");
-                await session.RestartAsync(TimeSpan.FromMilliseconds(parameters.TimeoutMs), cancellationToken).ConfigureAwait(false);
+                await session.RestartAsync(TimeSpan.FromMilliseconds(parameters.TimeoutMs), !parameters.NoBuild, cancellationToken).ConfigureAwait(false);
+                return Success(id, session.Info, json.SessionInfo);
+            }
+
+            case HostMethods.Halt:
+            {
+                var session = Find(Required(message, json.SessionParams).Session).RequirePty("halt");
+                await session.HaltAsync(cancellationToken).ConfigureAwait(false);
                 return Success(id, session.Info, json.SessionInfo);
             }
 

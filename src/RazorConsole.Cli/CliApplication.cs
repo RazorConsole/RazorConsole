@@ -24,6 +24,7 @@ internal static class CliApplication
     /// <param name="cancellationToken">Cancelled by Ctrl+C.</param>
     /// <param name="runMcp">Runs the <c>mcp</c> verb with the global options as the tools' defaults and returns the exit
     /// code. It owns standard input and output, so nothing here writes to <paramref name="output"/> for it.</param>
+    /// <param name="runDev">Runs the <c>dev</c> verb, which owns the terminal until it returns.</param>
     /// <returns>The process exit code.</returns>
     public static async Task<int> RunAsync(
         IReadOnlyList<string> args,
@@ -33,7 +34,8 @@ internal static class CliApplication
         Func<string, string?> getEnvironmentVariable,
         string currentDirectory,
         CancellationToken cancellationToken,
-        Func<CliGlobalOptions, CancellationToken, Task<int>>? runMcp = null)
+        Func<CliGlobalOptions, CancellationToken, Task<int>>? runMcp = null,
+        Func<DevRequest, CliGlobalOptions, CancellationToken, Task<CliResult>>? runDev = null)
     {
         var outcome = new CliCommandLine(getEnvironmentVariable, currentDirectory).Parse(args);
         if (outcome.BuiltIn is { } builtIn)
@@ -76,11 +78,17 @@ internal static class CliApplication
         {
             try
             {
-                result = await operations.ExecuteAsync(outcome.Request!, outcome.Options, cancellationToken, new OutputStream(output, outcome.Options.Json)).ConfigureAwait(false);
+                result = outcome.Request is DevRequest dev && runDev is not null
+                    ? await runDev(dev, outcome.Options, cancellationToken).ConfigureAwait(false)
+                    : await operations.ExecuteAsync(outcome.Request!, outcome.Options, cancellationToken, new OutputStream(output, outcome.Options.Json)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 result = CliResult.Failure(DiagnosticsErrorCodes.Cancelled, "The command was cancelled.", session: outcome.Options.Session);
+            }
+            catch (DiagnosticsProtocolException exception)
+            {
+                result = CliResult.Failure(exception.Code, exception.Message, exception.ErrorData, outcome.Options.Session);
             }
             catch (Exception exception)
             {

@@ -64,6 +64,35 @@ $ razorconsole assert --text "clicked: 1"
 assertion passed: the screen to contain "clicked: 1"
 ```
 
+## Developing an app
+
+`razorconsole dev` is for you at the keyboard. It builds the project in the current directory, runs it in a session, and rebuilds and restarts it when you save a file:
+
+```bash
+cd MyApp
+razorconsole dev --open
+```
+
+The terminal shows the dev console instead of the app: whether the app runs, the address of its page in the [dev UI](#dev-ui), and a log of builds, compiler errors, changed files, restarts, and the errors the app caught. The app itself is on that page (`--open` opens it), and every other command and an agent can use its session, which has the project's name in lower case unless you pass `-s`.
+
+| Key | |
+| --- | --- |
+| `o` | Open the dev UI in the browser. |
+| `r` | Build and restart now. |
+| `c` | Clear the log. |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End`, wheel | Scroll the log. |
+| `q`, `Ctrl+C` | Quit, and stop the app. |
+
+- **A restart, not a hot reload.** The app starts again after each change, so its state is lost; the session's name, its page and a running recording stay. For [hot reload](https://razorconsole.com/docs/hot-reload/) use `dotnet watch` in a terminal of its own.
+- A build that fails leaves the running app alone. On Windows the files of a running program are locked, so there the app stops before each build.
+- It watches `.cs`, `.razor`, `.resx`, project files, `appsettings*.json` and `launchSettings.json` in the project and the projects it references. `--no-watch` leaves restarting to `r`.
+- When the app exits or crashes, the log has the exit code and the end of its output. It starts again on the next change or with `r`.
+- `--project`, `--dll`, `--exe`, `--framework`, `--configuration`, `--env`, `--cwd` and the arguments after `--` work as they do for `start`. With `--dll` or `--exe` nothing is built: the app restarts when that file changes.
+- The app's terminal has the size of yours and follows it, unless you pass `--width` or `--height`.
+- `--keep` leaves the app running in its session when you quit. Stopping the session from elsewhere ends `dev` too.
+
+`dev` needs an interactive terminal; scripts and agents use `start`.
+
 ## Two layers
 
 The tool works at two levels, and says which one a command needs:
@@ -143,6 +172,7 @@ Anyone who can open the page can type into your apps. It is therefore served on 
 
 | Command | What it does |
 | --- | --- |
+| `dev` | [Develop an app](#developing-an-app): run it, and rebuild and restart it when files change. |
 | `start [name]`, `stop`, `restart`, `list`, `use`, `resize` | Manage PTY sessions. |
 | `attach <pid>`, `detach` | Manage attached sessions. |
 | `keys`, `type`, `paste`, `raw` | Send keys (`Tab`, `Enter`, `Ctrl+C`, `Shift+Tab`, `F5`, `a`), text, a paste, or raw terminal input. `keys --element <selector>` focuses that element first. |

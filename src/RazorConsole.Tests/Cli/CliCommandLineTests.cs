@@ -164,6 +164,31 @@ public sealed class CliCommandLineTests
     public void Start_RejectsInvalidCombinations(params string[] args) => ShouldBeUsageError(Parse(args));
 
     [Fact]
+    public void Dev_BuildsTheRequest_AndNamesTheSessionAfterTheApp()
+    {
+        // Neither the project nor the directory exists here.
+        ShouldBeUsageError(Parse("dev", "--project", "src/My App.csproj"), "no project");
+        ShouldBeUsageError(Parse("dev"), "no project");
+
+        var dll = Parse("dev", "--dll", "bin/My App.dll", "--width", "90", "--env", "A=1", "--no-watch", "--open", "--keep", "--", "--json").Request.ShouldBeOfType<DevRequest>();
+        dll.TargetKind.ShouldBe(StartTargetKind.Dll);
+        dll.TargetPath.ShouldBe(Path.Combine(CurrentDirectory, "bin", "My App.dll"));
+        dll.Arguments.ShouldBe(["--json"]);
+        dll.Environment.ShouldBe(new Dictionary<string, string> { ["A"] = "1" });
+        (dll.Width, dll.Height).ShouldBe((90, null));
+        (dll.NoWatch, dll.NoUi, dll.Open, dll.Keep).ShouldBe((true, false, true, true));
+        dll.DisplayName.ShouldBe("My App");
+        dll.DefaultSession.ShouldBe("my-app");
+    }
+
+    [Theory]
+    [InlineData("dev", "--exe", "a", "--dll", "b")]
+    [InlineData("dev", "--exe", "a", "--framework", "net10.0")]
+    [InlineData("dev", "--exe", "a", "--width", "1001")]
+    [InlineData("dev", "--exe", "a", "--open", "--no-ui")]
+    public void Dev_RejectsInvalidCombinations(params string[] args) => ShouldBeUsageError(Parse(args));
+
+    [Fact]
     public void Separator_OnlySplitsForStart()
     {
         Parse("type", "--", "--json").Request.ShouldBe(new TypeRequest("--json"));

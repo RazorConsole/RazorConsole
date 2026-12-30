@@ -1,0 +1,166 @@
+@namespace RazorConsole.Cli.Dev
+@implements IDisposable
+@inject DevRunner Runner
+@inject DevConsoleOptions Options
+@inject ITerminalViewport Viewport
+
+<Flex Direction="FlexDirection.Column"
+      Width="@Viewport.Width"
+      Height="@Viewport.Height"
+      data-focusable="true"
+      data-focus-key="dev"
+      data-input-managed="true"
+      @onkeydown="OnKey"
+      @onwheel="OnWheel">
+    <Flex Direction="FlexDirection.Row" Height="1">
+        <Markup Content="RazorConsole dev" Foreground="Color.Aqua" Decoration="Decoration.Bold" />
+        <Markup Content="@Title" Decoration="Decoration.Bold" />
+        <Markup Content="@StateText" Foreground="@StateColor" />
+    </Flex>
+    <Markup Content="@($"Dev UI   {Runner.Session?.Ui ?? "-"}")" />
+    <Markup Content="@($"Session  {Options.Session}{Size}")" Foreground="Color.Grey70" />
+    <Markup Content="@(new string('─', Viewport.Width))" Foreground="Color.Grey39" />
+    <Flex Direction="FlexDirection.Column" Height="@LogHeight">
+        @foreach (var line in VisibleLines)
+        {
+            <Flex Direction="FlexDirection.Row" Height="1">
+                <Markup Content="@line.Label" Foreground="Color.Grey58" />
+                <Markup Content="@line.Text" Foreground="@ColorOf(line)" />
+            </Flex>
+        }
+    </Flex>
+    <Markup Content="@KeyBar" Foreground="Color.Grey70" />
+</Flex>
+
+@code {
+    // Header, rule and key bar.
+    private const int ChromeLines = 5;
+
+    private IReadOnlyList<DevLogLine> _lines = [];
+
+    // How many lines the view is above the newest one; 0 follows the log.
+    private int _scrolledUp;
+
+    private int LogHeight => Math.Max(1, Viewport.Height - ChromeLines);
+
+    private int MaxScroll => Math.Max(0, _lines.Count - LogHeight);
+
+    private IEnumerable<DevLogLine> VisibleLines => _lines.Skip(MaxScroll - _scrolledUp).Take(LogHeight);
+
+    private string Title
+    {
+        get
+        {
+            var build = new[] { Runner.Session?.Framework, Runner.Session?.Configuration }.OfType<string>().ToList();
+            return $" · {Options.Name}{(build.Count > 0 ? $" ({string.Join(", ", build)})" : string.Empty)} · ";
+        }
+    }
+
+    private string Size => Runner.Session is { } session ? $" · {session.Width}×{session.Height}" : string.Empty;
+
+    private string StateText => Runner.State switch
+    {
+        DevState.Building => "building",
+        DevState.Running => "running",
+        _ => "not running",
+    };
+
+    private Color StateColor => Runner.State switch
+    {
+        DevState.Building => Color.Yellow,
+        DevState.Running => Color.Green,
+        _ => Color.Red,
+    };
+
+    private string KeyBar => (Runner.Session?.Ui is null ? string.Empty : "[o] open dev UI  ")
+        + "[r] restart  [c] clear  [q] quit"
+        + (_scrolledUp > 0 ? $"  ↓ {_scrolledUp} newer lines (End)" : string.Empty);
+
+    protected override void OnInitialized()
+    {
+        Runner.Changed += OnChanged;
+        Viewport.OnResized += OnResized;
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        Runner.Changed -= OnChanged;
+        Viewport.OnResized -= OnResized;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    private void OnResized()
+    {
+        if (Options.FollowsSize)
+        {
+            Runner.Resize(Viewport.Width, Viewport.Height);
+        }
+
+        OnChanged();
+    }
+
+    private void Refresh()
+    {
+        var before = _lines.Count;
+        _lines = DevLog.Layout(Runner.Events, Viewport.Width);
+
+        // New lines do not move the ones that are being read.
+        _scrolledUp = _scrolledUp == 0 ? 0 : Math.Clamp(_scrolledUp + _lines.Count - before, 0, MaxScroll);
+    }
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "o" or "O" when Runner.Session?.Ui is { } url:
+                Options.OpenUi(url);
+                break;
+            case "r" or "R":
+                Runner.Restart();
+                break;
+            case "c" or "C":
+                _scrolledUp = 0;
+                Runner.Clear();
+                break;
+            case "q" or "Q":
+                Runner.Quit();
+                break;
+            case "ArrowUp":
+                Scroll(1);
+                break;
+            case "ArrowDown":
+                Scroll(-1);
+                break;
+            case "PageUp":
+                Scroll(LogHeight - 1);
+                break;
+            case "PageDown":
+                Scroll(1 - LogHeight);
+                break;
+            case "Home":
+                Scroll(int.MaxValue / 2);
+                break;
+            case "End":
+                Scroll(int.MinValue / 2);
+                break;
+        }
+    }
+
+    private void OnWheel(WheelEventArgs e) => Scroll(e.DeltaY < 0 ? 3 : -3);
+
+    private void Scroll(int up) => _scrolledUp = Math.Clamp(_scrolledUp + up, 0, MaxScroll);
+
+    private static Color ColorOf(DevLogLine line) => (line.Level, line.IsDetail) switch
+    {
+        (_, true) => Color.Grey70,
+        (DevEventLevel.Error, _) => Color.Red,
+        (DevEventLevel.Success, _) => Color.Green,
+        _ => Color.Default,
+    };
+}

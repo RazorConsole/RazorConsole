@@ -27,12 +27,13 @@ public sealed class FramePresenterTests
         await canvas.WhenIdleAsync(Token);
         await canvas.DisposeAsync();
 
-        captured.Count.ShouldBe(5);
+        captured.Count.ShouldBe(6);
         GetControlCode(captured[0]).ShouldBe(SM(DECALTSCR));
         GetControlCode(captured[1]).ShouldBe("\u001b[?1003h\u001b[?1006h");
         captured[2].ShouldSatisfyAllConditions(static frame => IsFrame(frame).ShouldBeTrue());
         GetControlCode(captured[3]).ShouldBe("\u001b[?1003l\u001b[?1006l");
         GetControlCode(captured[4]).ShouldBe(RM(DECALTSCR));
+        GetControlCode(captured[5]).ShouldBe(SM(DECTCEM));
     }
 
     [Fact]
@@ -486,8 +487,9 @@ public sealed class FramePresenterTests
         // The frame in progress finished, the queued refresh was dropped because leaving the alternate screen restores
         // the terminal anyway, and the terminal was restored last.
         captured.Count(static item => IsFrame(item)).ShouldBe(2);
-        GetControlCode(captured[^2]).ShouldBe("\u001b[?1003l\u001b[?1006l");
-        GetControlCode(captured[^1]).ShouldBe(RM(DECALTSCR));
+        GetControlCode(captured[^3]).ShouldBe("\u001b[?1003l\u001b[?1006l");
+        GetControlCode(captured[^2]).ShouldBe(RM(DECALTSCR));
+        GetControlCode(captured[^1]).ShouldBe(SM(DECTCEM));
     }
 
     [Fact]

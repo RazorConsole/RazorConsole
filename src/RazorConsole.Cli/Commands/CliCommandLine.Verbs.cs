@@ -16,114 +16,194 @@ internal sealed partial class CliCommandLine
     private const int MaxTerminalSize = 1000;
 
     /// <summary>
-    /// Builds every verb and returns <c>start</c>, the one verb that takes the arguments after <c>--</c>.
+    /// Builds every verb and returns the ones that take the arguments after <c>--</c>.
     /// </summary>
-    private Command AddVerbs()
+    private IReadOnlyList<Command> AddVerbs()
     {
+        var dev = AddDevVerb();
         var start = AddSessionVerbs();
         AddInputVerbs();
         AddScreenVerbs();
         AddWaitVerbs();
         AddAppVerbs();
         AddToolVerbs();
-        return start;
+        return [dev, start];
     }
 
-    private Command AddSessionVerbs()
+    private Command AddDevVerb()
     {
-        var startName = SessionNameArgument("The session name. Defaults to s1, s2, …");
-        var exe = new Option<string?>("--exe") { Description = "Start an executable.", HelpName = "path" };
-        var dll = new Option<string?>("--dll") { Description = "Start an assembly with dotnet.", HelpName = "path" };
-        var project = new Option<string?>("--project") { Description = "Build and start a project.", HelpName = "dir" };
-        var width = IntOption("--width", StartRequest.DefaultWidth, 1, MaxTerminalSize, "The terminal width in columns.");
-        var height = IntOption("--height", StartRequest.DefaultHeight, 1, MaxTerminalSize, "The terminal height in rows.");
-        var environment = new Option<List<KeyValuePair<string, string>>>("--env")
+        var target = new TargetOptions(defaultsToProject: true);
+        var width = OptionalIntOption("--width", 1, "The app's terminal width in columns. Defaults to this terminal's.", MaxTerminalSize);
+        var height = OptionalIntOption("--height", 1, "The app's terminal height in rows. Defaults to this terminal's.", MaxTerminalSize);
+        var noWatch = new Option<bool>("--no-watch") { Description = "Do not rebuild and restart when files change." };
+        var open = new Option<bool>("--open") { Description = "Open the dev UI in the browser." };
+        var keep = new Option<bool>("--keep") { Description = "Leave the app running in its session after quitting." };
+        var noUi = NoUiOption();
+        var dev = new Command("dev", "Develop an app: build and run it, restart it when files change, and show what happens. Pass the app's arguments after --.")
+        {
+            width, height, noWatch, noUi, open, keep,
+        };
+        target.AddTo(dev);
+        Add(_root, dev, context =>
+        {
+            if (context.Get(open) && context.Get(noUi))
+            {
+                throw new CliUsageException("Use only one of --open and --no-ui.");
+            }
+
+            var (kind, path) = target.Read(context) ?? (StartTargetKind.Project, ".");
+            path = FullPath(path);
+            if (kind == StartTargetKind.Project && (Directory.Exists(path) ? !Directory.EnumerateFiles(path, "*.*proj").Any() : !File.Exists(path)))
+            {
+                throw new CliUsageException($"There is no project in '{path}'. Pass --project, --dll or --exe.");
+            }
+
+            return new DevRequest(
+                kind,
+                path,
+                context.AppArguments,
+                target.ReadEnvironment(context),
+                context.Get(target.WorkingDirectory) is { } directory ? FullPath(directory) : null,
+                context.Get(target.Framework),
+                context.Get(target.Configuration),
+                context.Get(width),
+                context.Get(height),
+                context.Get(noWatch),
+                context.Get(noUi),
+                context.Get(open),
+                context.Get(keep));
+        });
+        return dev;
+    }
+
+    /// <summary>
+    /// What to run and how to build it: the options <c>start</c> and <c>dev</c> share.
+    /// </summary>
+    private sealed class TargetOptions(bool defaultsToProject)
+    {
+        private readonly Option<string?> _exe = new("--exe") { Description = "Start an executable.", HelpName = "path" };
+        private readonly Option<string?> _dll = new("--dll") { Description = "Start an assembly with dotnet.", HelpName = "path" };
+        private readonly Option<string?> _project = new("--project")
+        {
+            Description = defaultsToProject ? "Build and start a project. Defaults to the one in the current directory." : "Build and start a project.",
+            HelpName = "dir",
+        };
+        private readonly Option<List<KeyValuePair<string, string>>> _environment = new("--env")
         {
             Description = "Set an environment variable for the app. Repeat for more.",
             HelpName = "NAME=value",
             Arity = ArgumentArity.ZeroOrMore,
             CustomParser = ParseEnvironment,
         };
-        var cwd = new Option<string?>("--cwd") { Description = "The app's working directory.", HelpName = "dir" };
+
+        public Option<string?> Framework { get; } = new("--framework")
+        {
+            Description = "With --project, the target framework to build and run, such as net9.0. Defaults to the highest one with an installed runtime.",
+            HelpName = "tfm",
+        };
+
+        public Option<string?> Configuration { get; } = new("--configuration")
+        {
+            Description = "With --project, the build configuration to build and run, such as Release. Defaults to Debug.",
+            HelpName = "name",
+        };
+
+        public Option<string?> WorkingDirectory { get; } = new("--cwd") { Description = "The app's working directory.", HelpName = "dir" };
+
+        public void AddTo(Command command)
+        {
+            foreach (Option option in new Option[] { _exe, _dll, _project, Framework, Configuration, _environment, WorkingDirectory })
+            {
+                command.Add(option);
+            }
+        }
+
+        /// <summary>
+        /// The target, or <see langword="null"/> when none is given and there is a default.
+        /// </summary>
+        public (StartTargetKind Kind, string Path)? Read(VerbContext context)
+        {
+            var targets = new (StartTargetKind Kind, string? Path)[]
+            {
+                (StartTargetKind.Exe, context.Get(_exe)),
+                (StartTargetKind.Dll, context.Get(_dll)),
+                (StartTargetKind.Project, context.Get(_project)),
+            }.Where(static target => target.Path is not null).ToList();
+            if (targets.Count > 1 || (targets.Count == 0 && !defaultsToProject))
+            {
+                throw new CliUsageException(defaultsToProject ? "Use only one of --exe, --dll or --project." : "Use exactly one of --exe, --dll or --project.");
+            }
+
+            var isProject = targets.Count == 0 || targets[0].Kind == StartTargetKind.Project;
+            CheckProjectOption("--framework", context.Get(Framework), "a target framework, such as net9.0", isProject);
+            CheckProjectOption("--configuration", context.Get(Configuration), "a build configuration, such as Release", isProject);
+            return targets.Count == 0 ? null : (targets[0].Kind, targets[0].Path!);
+        }
+
+        public IReadOnlyDictionary<string, string> ReadEnvironment(VerbContext context)
+        {
+            var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (name, value) in context.Get(_environment) ?? [])
+            {
+                variables[name] = value;
+            }
+
+            return variables;
+        }
+
+        private static void CheckProjectOption(string name, string? value, string expected, bool isProject)
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            if (!isProject)
+            {
+                throw new CliUsageException($"{name} can only be used with --project.");
+            }
+
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new CliUsageException($"{name} needs {expected}.");
+            }
+        }
+    }
+
+    private Command AddSessionVerbs()
+    {
+        var startName = SessionNameArgument("The session name. Defaults to s1, s2, …");
+        var target = new TargetOptions(defaultsToProject: false);
+        var width = IntOption("--width", StartRequest.DefaultWidth, 1, MaxTerminalSize, "The terminal width in columns.");
+        var height = IntOption("--height", StartRequest.DefaultHeight, 1, MaxTerminalSize, "The terminal height in rows.");
         var term = new Option<string>("--term")
         {
             Description = "The TERM value on Linux and macOS.",
             DefaultValueFactory = _ => StartRequest.DefaultTerminalType,
         };
         var noWait = new Option<bool>("--no-wait") { Description = "Return without waiting for the first frame." };
-        var framework = new Option<string?>("--framework")
-        {
-            Description = "With --project, the target framework to build and run, such as net9.0. Defaults to the highest one with an installed runtime.",
-            HelpName = "tfm",
-        };
-        var configuration = new Option<string?>("--configuration")
-        {
-            Description = "With --project, the build configuration to build and run, such as Release. Defaults to Debug.",
-            HelpName = "name",
-        };
         var noUi = NoUiOption();
         var start = new Command("start", "Start an app in a new PTY session. Pass the app's arguments after --.")
         {
-            startName, exe, dll, project, framework, configuration, width, height, environment, cwd, term, noWait, noUi,
+            startName, width, height, term, noWait, noUi,
         };
+        target.AddTo(start);
         Add(_root, start, context =>
         {
-            var targets = new (string Name, string? Path, StartTargetKind Kind)[]
-            {
-                ("--exe", context.Get(exe), StartTargetKind.Exe),
-                ("--dll", context.Get(dll), StartTargetKind.Dll),
-                ("--project", context.Get(project), StartTargetKind.Project),
-            }.Where(static target => target.Path is not null).ToList();
-            if (targets.Count != 1)
-            {
-                throw new CliUsageException("Use exactly one of --exe, --dll or --project.");
-            }
-
-            if (context.Get(framework) is { } requested)
-            {
-                if (targets[0].Kind != StartTargetKind.Project)
-                {
-                    throw new CliUsageException("--framework can only be used with --project.");
-                }
-
-                if (string.IsNullOrWhiteSpace(requested))
-                {
-                    throw new CliUsageException("--framework needs a target framework, such as net9.0.");
-                }
-            }
-
-            if (context.Get(configuration) is { } requestedConfiguration)
-            {
-                if (targets[0].Kind != StartTargetKind.Project)
-                {
-                    throw new CliUsageException("--configuration can only be used with --project.");
-                }
-
-                if (string.IsNullOrWhiteSpace(requestedConfiguration))
-                {
-                    throw new CliUsageException("--configuration needs a build configuration, such as Release.");
-                }
-            }
-
-            var variables = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (name, value) in context.Get(environment) ?? [])
-            {
-                variables[name] = value;
-            }
-
+            var (kind, path) = target.Read(context)!.Value;
             return new StartRequest(
                 context.Get(startName),
-                targets[0].Kind,
-                FullPath(targets[0].Path!),
+                kind,
+                FullPath(path),
                 context.AppArguments,
                 context.Get(width),
                 context.Get(height),
-                variables,
-                context.Get(cwd) is { } directory ? FullPath(directory) : null,
+                target.ReadEnvironment(context),
+                context.Get(target.WorkingDirectory) is { } directory ? FullPath(directory) : null,
                 context.Get(term)!,
                 context.Get(noWait),
-                context.Get(framework),
-                context.Get(configuration),
+                context.Get(target.Framework),
+                context.Get(target.Configuration),
                 context.Get(noUi));
         });
 

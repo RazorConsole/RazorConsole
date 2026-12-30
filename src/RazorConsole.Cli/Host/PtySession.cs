@@ -146,8 +146,11 @@ internal sealed class PtySession : HostSession
             };
         }
 
+        // Only for this start: a later restart builds, unless its caller did.
+        var build = !spec.NoBuild;
+        spec = spec with { NoBuild = false };
         var token = AppPairing.NewToken();
-        var (options, command) = await CreateOptionsAsync(spec, stateDirectory, token, cancellationToken).ConfigureAwait(false);
+        var (options, command) = await CreateOptionsAsync(spec, build, stateDirectory, token, cancellationToken).ConfigureAwait(false);
         var output = new OutputRing();
         var recorder = new SessionRecorder(options.Width, options.Height, time);
         options.RawOutputObserver = chars =>
@@ -209,9 +212,24 @@ internal sealed class PtySession : HostSession
     }
 
     /// <summary>
+    /// Kills the process but keeps the session, so that its files can be replaced before a restart.
+    /// </summary>
+    public Task HaltAsync(CancellationToken cancellationToken)
+        => WithLockAsync(
+            async () =>
+            {
+                await _terminal.DisposeAsync().ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>
     /// Kills the process and starts the same target again under the same name.
     /// </summary>
-    public async Task RestartAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    /// <param name="timeout">How long the first frame may take.</param>
+    /// <param name="build">Whether to build a project first.</param>
+    /// <param name="cancellationToken">Cancels the restart.</param>
+    public async Task RestartAsync(TimeSpan timeout, bool build, CancellationToken cancellationToken)
     {
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -219,7 +237,7 @@ internal sealed class PtySession : HostSession
             await _terminal.DisposeAsync().ConfigureAwait(false);
             await _app.ResetAsync().ConfigureAwait(false);
             var token = AppPairing.NewToken();
-            var (options, _) = await CreateOptionsAsync(Spec with { TimeoutMs = (long)timeout.TotalMilliseconds }, _stateDirectory, token, cancellationToken).ConfigureAwait(false);
+            var (options, _) = await CreateOptionsAsync(Spec with { TimeoutMs = (long)timeout.TotalMilliseconds }, build, _stateDirectory, token, cancellationToken).ConfigureAwait(false);
             var output = new OutputRing();
             options.RawOutputObserver = chars =>
             {
@@ -621,6 +639,7 @@ internal sealed class PtySession : HostSession
 
     private static async Task<(PtyTerminalOptions Options, string Command)> CreateOptionsAsync(
         StartParams spec,
+        bool build,
         string stateDirectory,
         string token,
         CancellationToken cancellationToken)
@@ -667,7 +686,11 @@ internal sealed class PtySession : HostSession
                 }
 
                 var configuration = string.IsNullOrWhiteSpace(spec.Configuration) ? DefaultConfiguration : spec.Configuration;
-                await BuildProjectAsync(spec.TargetPath, spec.Framework, configuration, cancellationToken).ConfigureAwait(false);
+                if (build)
+                {
+                    await BuildProjectAsync(spec.TargetPath, spec.Framework, configuration, cancellationToken).ConfigureAwait(false);
+                }
+
                 options.FileName = DotnetLocator.Resolve();
 
                 // The directory picks the SDK (global.json, a version manager's shim), so the run uses the project's
@@ -736,8 +759,21 @@ internal sealed class PtySession : HostSession
         return arguments;
     }
 
-    // Builds outside the terminal, so build output never shows up as the app's screen.
     private static async Task BuildProjectAsync(string project, string? framework, string configuration, CancellationToken cancellationToken)
+    {
+        var (exitCode, output) = await RunBuildAsync(project, framework, configuration, cancellationToken).ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            throw new DiagnosticsProtocolException(
+                DiagnosticsErrorCodes.Internal,
+                $"dotnet build failed with exit code {exitCode}.{Environment.NewLine}{output}");
+        }
+    }
+
+    /// <summary>
+    /// Builds a project outside the terminal, so build output never shows up as the app's screen.
+    /// </summary>
+    internal static Task<(int ExitCode, string Tail)> RunBuildAsync(string project, string? framework, string configuration, CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo(DotnetLocator.Resolve())
         {
@@ -753,13 +789,7 @@ internal sealed class PtySession : HostSession
             startInfo.ArgumentList.Add(argument);
         }
 
-        var (exitCode, output) = await RunCapturedAsync(startInfo, BuildTimeout, "dotnet build", cancellationToken).ConfigureAwait(false);
-        if (exitCode != 0)
-        {
-            throw new DiagnosticsProtocolException(
-                DiagnosticsErrorCodes.Internal,
-                $"dotnet build failed with exit code {exitCode}.{Environment.NewLine}{output}");
-        }
+        return RunCapturedAsync(startInfo, BuildTimeout, "dotnet build", cancellationToken);
     }
 
     /// <summary>

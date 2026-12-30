@@ -63,6 +63,71 @@ internal sealed record StartRequest(
     public const string DefaultTerminalType = "xterm-256color";
 }
 
+/// <summary>
+/// Develops an app: keeps it built and running in a session, with a dev console in the terminal.
+/// </summary>
+/// <param name="TargetKind">What <paramref name="TargetPath"/> is.</param>
+/// <param name="TargetPath">The full path of the program, assembly or project.</param>
+/// <param name="Arguments">The application's arguments.</param>
+/// <param name="Environment">Environment variable overrides.</param>
+/// <param name="WorkingDirectory">The app's working directory, or <see langword="null"/> for the default.</param>
+/// <param name="Framework">For a project, the target framework, or <see langword="null"/> to pick one.</param>
+/// <param name="Configuration">For a project, the build configuration, or <see langword="null"/> for Debug.</param>
+/// <param name="Width">The app's terminal width, or <see langword="null"/> for the dev console's.</param>
+/// <param name="Height">The app's terminal height, or <see langword="null"/> for the dev console's.</param>
+/// <param name="NoWatch">Whether file changes are ignored.</param>
+/// <param name="NoUi">Whether to leave the dev UI off if it does not run yet.</param>
+/// <param name="Open">Whether to open the dev UI in a browser.</param>
+/// <param name="Keep">Whether the session outlives the dev console.</param>
+internal sealed record DevRequest(
+    StartTargetKind TargetKind,
+    string TargetPath,
+    IReadOnlyList<string> Arguments,
+    IReadOnlyDictionary<string, string> Environment,
+    string? WorkingDirectory = null,
+    string? Framework = null,
+    string? Configuration = null,
+    int? Width = null,
+    int? Height = null,
+    bool NoWatch = false,
+    bool NoUi = false,
+    bool Open = false,
+    bool Keep = false) : CliRequest
+{
+    private const int MaxSessionLength = 40;
+
+    /// <summary>
+    /// The name of the project, assembly or executable.
+    /// </summary>
+    public string DisplayName
+    {
+        get
+        {
+            var file = TargetKind == StartTargetKind.Project && Directory.Exists(TargetPath)
+                ? Directory.EnumerateFiles(TargetPath, "*.*proj").FirstOrDefault() ?? TargetPath + ".csproj"
+                : TargetPath;
+            return Path.GetFileNameWithoutExtension(file);
+        }
+    }
+
+    /// <summary>
+    /// The session's name when the user gives none: the app's name in lower case.
+    /// </summary>
+    public string DefaultSession
+    {
+        get
+        {
+            var name = string.Concat(DisplayName.ToLowerInvariant().Select(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '-')).TrimStart('.', '_', '-');
+            return name.Length switch
+            {
+                0 => "app",
+                > MaxSessionLength => name[..MaxSessionLength],
+                _ => name,
+            };
+        }
+    }
+}
+
 internal sealed record StopRequest(string? Name, TimeSpan Timeout) : CliRequest
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);

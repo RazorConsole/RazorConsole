@@ -15,4 +15,6 @@ RazorConsole supports hot reload via its metadata update handler so UI changes a
 dotnet watch run
 ```
 
+> **Tip:** `razorconsole dev` from the [command-line tool](https://razorconsole.com/docs/cli/) restarts the app on each change instead. It loses the app's state, but it always works, and it shows the app in the browser next to its elements, logs and errors.
+
 > **Tip:** Hot reload shines for component tweaks. Certain structural changes may still need a full restart.
