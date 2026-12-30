@@ -154,7 +154,7 @@ xterm.js uses its Unicode 11 widths, because its default gives emoji one cell wh
 
 #### Diagnostics
 
-The workbench panels (`@razorconsole/workbench/panels`) read an app through a `DiagnosticsSource`: `query(method, params)` takes the read-only methods of the diagnostics protocol, and `screenshot()` returns the screen as SVG. They poll, and only the open panel does.
+The workbench panels (`@razorconsole/workbench/panels`) read an app through a `DiagnosticsSource`: `query(method, params)` takes the read-only methods of the diagnostics protocol, and `screenshot()` returns the screen as SVG. They poll, and only the open panel does. `XTermPreview.tsx` loads them when a reader switches a preview to the workbench; until then nothing is asked. Switching never restarts the component.
 
 The browser never opens a diagnostics endpoint. Instead, the website's `RazorConsoleRenderer` puts the parts of one together itself (`DiagnosticsState`, `DiagnosticsSnapshotObserver`, `DiagnosticsFrameObserver` and `DiagnosticsQueryHandler`, which the endpoint uses too), and `Registry.QueryDiagnostics` and `Registry.Screenshot` answer the page directly with the protocol's JSON. `DiagnosticsActivation` still keeps diagnostics off for every other app in the browser.
 

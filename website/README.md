@@ -7,7 +7,7 @@ The site is built as a **Static Site (SSG)** with readable initial HTML and page
 ## 🚀 Key Features
 
   - **Full SSG Support**: Every page, including hundreds of API reference nodes, is pre-rendered into static HTML during build time, using **React Router v7**.
-  - **Interactive WASM Previews**: Real-time console rendering using .NET WASM and XTerm.js directly in the browser.
+  - **Interactive WASM Previews**: Real-time console rendering using .NET WASM and XTerm.js directly in the browser. A preview's title bar switches between `Preview` and `Workbench`, which adds the panels of `workbench/src/panels`; component pages keep the choice in `?view=workbench`.
   - **Automated API Reference**: Documentation is automatically synchronized with C\# source code via DocFX.
   - **SEO & Accessibility**: Optimized meta tags for every sub-page and 90+ Lighthouse scores for accessibility.
 
