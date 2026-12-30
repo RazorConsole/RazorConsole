@@ -17,7 +17,7 @@ public sealed class GalleryScrollPtyTests
     public async Task WheelStorm_WithResizeAndStaleReplies_KeepsTheGalleryResponsive()
     {
         // Never answer cursor-position queries: rendering must not wait for a reply.
-        await using var terminal = await PtyE2E.StartAsync("RazorConsole.Gallery.dll", 100, 35, respondToTerminalQueries: false);
+        await using var terminal = await PtyE2E.StartAsync("RazorConsole.Gallery", 100, 35, respondToTerminalQueries: false);
         var ct = TestContext.Current.CancellationToken;
 
         await terminal.WaitForTextAsync("Hello, layout!", cancellationToken: ct);
