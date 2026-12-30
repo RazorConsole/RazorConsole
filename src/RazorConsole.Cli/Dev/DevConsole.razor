@@ -17,7 +17,10 @@
         <Markup Content="@Title" Decoration="Decoration.Bold" />
         <Markup Content="@StateText" Foreground="@StateColor" />
     </Flex>
-    <Markup Content="@($"Dev UI   {Runner.Session?.Ui ?? "-"}")" />
+    @foreach (var line in UiLines)
+    {
+        <Markup Content="@line" />
+    }
     <Markup Content="@($"Session  {Options.Session}{Size}")" Foreground="Color.Grey70" />
     <Markup Content="@(new string('─', Viewport.Width))" Foreground="Color.Grey39" />
     <Flex Direction="FlexDirection.Column" Height="@LogHeight">
@@ -29,19 +32,22 @@
             </Flex>
         }
     </Flex>
-    <Markup Content="@KeyBar" Foreground="Color.Grey70" />
+    @foreach (var line in KeyLines)
+    {
+        <Markup Content="@line" Foreground="Color.Grey70" />
+    }
 </Flex>
 
 @code {
-    // Header, rule and key bar.
-    private const int ChromeLines = 5;
+    // Title, session and rule.
+    private const int FixedLines = 3;
 
     private IReadOnlyList<DevLogLine> _lines = [];
 
     // How many lines the view is above the newest one; 0 follows the log.
     private int _scrolledUp;
 
-    private int LogHeight => Math.Max(1, Viewport.Height - ChromeLines);
+    private int LogHeight => Math.Max(1, Viewport.Height - FixedLines - UiLines.Count - KeyLines.Count);
 
     private int MaxScroll => Math.Max(0, _lines.Count - LogHeight);
 
@@ -72,9 +78,33 @@
         _ => Color.Red,
     };
 
-    private string KeyBar => (Runner.Session?.Ui is null ? string.Empty : "[o] open dev UI  ")
-        + "[r] restart  [c] clear  [q] quit"
-        + (_scrolledUp > 0 ? $"  ↓ {_scrolledUp} newer lines (End)" : string.Empty);
+    // The address is long; the log gets what is left.
+    private IReadOnlyList<string> UiLines => [.. DevLog.Wrap($"Dev UI   {Runner.Session?.Ui ?? "-"}", Viewport.Width)];
+
+    private IReadOnlyList<string> KeyLines
+    {
+        get
+        {
+            var keys = new List<string>();
+            if (Runner.AppRuns)
+            {
+                keys.Add($"[v] show app ({Options.EscapeKey.Name} returns)");
+            }
+
+            if (Runner.Session?.Ui is not null)
+            {
+                keys.Add("[o] open dev UI");
+            }
+
+            keys.AddRange(["[r] restart", "[c] clear", "[q] quit"]);
+            if (_scrolledUp > 0)
+            {
+                keys.Add($"↓ {_scrolledUp} newer lines (End)");
+            }
+
+            return DevLog.Flow(keys, Viewport.Width);
+        }
+    }
 
     protected override void OnInitialized()
     {
@@ -118,6 +148,9 @@
     {
         switch (e.Key)
         {
+            case "v" or "V" when Runner.AppRuns:
+                Options.ShowApp();
+                break;
             case "o" or "O" when Runner.Session?.Ui is { } url:
                 Options.OpenUi(url);
                 break;

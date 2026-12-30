@@ -42,7 +42,7 @@ cd MyApp
 razorconsole dev --open
 ```
 
-`dev` builds and runs the project in a session, rebuilds and restarts it when you save a file, and logs compiler errors, crashes and the errors the app caught. The app itself runs in the browser page below. Each restart loses the app's state.
+`dev` builds and runs the project in a session, rebuilds and restarts it when you save a file, and logs compiler errors, crashes and the errors the app caught. Press `v` to use the app in the same terminal (`Ctrl+]` returns), or open it in the browser page below. Each restart loses the app's state.
 
 ## Watch sessions in the browser
 

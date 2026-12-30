@@ -21,6 +21,7 @@ internal static class HostMethods
     public const string Stop = "session.stop";
     public const string Restart = "session.restart";
     public const string Halt = "session.halt";
+    public const string Mirror = "session.mirror";
     public const string Resize = "session.resize";
     public const string Record = "session.record";
     public const string List = "session.list";
@@ -495,6 +496,8 @@ internal sealed record LayerUnavailableData(string Reason);
 [JsonSerializable(typeof(SentResult))]
 [JsonSerializable(typeof(PasteResult))]
 [JsonSerializable(typeof(RawResult))]
+[JsonSerializable(typeof(MirrorParams))]
+[JsonSerializable(typeof(MirrorResult))]
 [JsonSerializable(typeof(ClickParams))]
 [JsonSerializable(typeof(ClickResult))]
 [JsonSerializable(typeof(MouseParams))]

@@ -46,6 +46,28 @@ internal static class DevLog
     }
 
     /// <summary>
+    /// Puts items next to each other, on as many lines as they need.
+    /// </summary>
+    internal static IReadOnlyList<string> Flow(IEnumerable<string> items, int width)
+    {
+        const string Gap = "  ";
+        var lines = new List<string>();
+        foreach (var item in items)
+        {
+            if (lines.Count > 0 && TextMetrics.CellWidth(lines[^1]) + Gap.Length + TextMetrics.CellWidth(item) <= width)
+            {
+                lines[^1] += Gap + item;
+            }
+            else
+            {
+                lines.Add(item);
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>
     /// Breaks text at line breaks and after <paramref name="width"/> cells. Control characters are left out.
     /// </summary>
     internal static IEnumerable<string> Wrap(string text, int width)

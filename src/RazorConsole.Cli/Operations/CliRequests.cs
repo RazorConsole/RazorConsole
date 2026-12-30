@@ -1,5 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using RazorConsole.Cli.Dev;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Input;
 
@@ -79,6 +80,7 @@ internal sealed record StartRequest(
 /// <param name="NoUi">Whether to leave the dev UI off if it does not run yet.</param>
 /// <param name="Open">Whether to open the dev UI in a browser.</param>
 /// <param name="Keep">Whether the session outlives the dev console.</param>
+/// <param name="Escape">The key that takes the terminal back from the app, or <see langword="null"/> for the default.</param>
 internal sealed record DevRequest(
     StartTargetKind TargetKind,
     string TargetPath,
@@ -92,8 +94,11 @@ internal sealed record DevRequest(
     bool NoWatch = false,
     bool NoUi = false,
     bool Open = false,
-    bool Keep = false) : CliRequest
+    bool Keep = false,
+    EscapeKey? Escape = null) : CliRequest
 {
+    public EscapeKey EscapeKey => Escape ?? EscapeKey.Default;
+
     private const int MaxSessionLength = 40;
 
     /// <summary>

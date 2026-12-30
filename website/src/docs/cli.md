@@ -73,22 +73,24 @@ cd MyApp
 razorconsole dev --open
 ```
 
-The terminal shows the dev console instead of the app: whether the app runs, the address of its page in the [dev UI](#dev-ui), and a log of builds, compiler errors, changed files, restarts, and the errors the app caught. The app itself is on that page (`--open` opens it), and every other command and an agent can use its session, which has the project's name in lower case unless you pass `-s`.
+The terminal shows the dev console instead of the app: whether the app runs, the address of its page in the [dev UI](#dev-ui), and a log of builds, compiler errors, changed files, restarts, and the errors the app caught. The app itself is on that page (`--open` opens it) or, after `v`, in this terminal; every other command and an agent can use its session, which has the project's name in lower case unless you pass `-s`.
 
 | Key | |
 | --- | --- |
+| `v` | Show the app in this terminal; `Ctrl+]` returns. |
 | `o` | Open the dev UI in the browser. |
 | `r` | Build and restart now. |
 | `c` | Clear the log. |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End`, wheel | Scroll the log. |
 | `q`, `Ctrl+C` | Quit, and stop the app. |
 
+- **`v` gives the app the whole terminal**: all keys, `Ctrl+C` included, and the mouse go to it. `Ctrl+]` brings the dev console back; press it twice to send it to the app, or pick another key with `--escape-key Ctrl+T`. When the app exits or crashes, the dev console returns by itself and says why. A restart after a change keeps the app on the screen.
 - **A restart, not a hot reload.** The app starts again after each change, so its state is lost; the session's name, its page and a running recording stay. For [hot reload](https://razorconsole.com/docs/hot-reload/) use `dotnet watch` in a terminal of its own.
 - A build that fails leaves the running app alone. On Windows the files of a running program are locked, so there the app stops before each build.
 - It watches `.cs`, `.razor`, `.resx`, project files, `appsettings*.json` and `launchSettings.json` in the project and the projects it references. `--no-watch` leaves restarting to `r`.
 - When the app exits or crashes, the log has the exit code and the end of its output. It starts again on the next change or with `r`.
 - `--project`, `--dll`, `--exe`, `--framework`, `--configuration`, `--env`, `--cwd` and the arguments after `--` work as they do for `start`. With `--dll` or `--exe` nothing is built: the app restarts when that file changes.
-- The app's terminal has the size of yours and follows it, unless you pass `--width` or `--height`.
+- The app's terminal has the size of yours and follows it, unless you pass `--width` or `--height`; those do not apply while `v` shows it here.
 - `--keep` leaves the app running in its session when you quit. Stopping the session from elsewhere ends `dev` too.
 
 `dev` needs an interactive terminal; scripts and agents use `start`.

@@ -177,6 +177,8 @@ public sealed class CliCommandLineTests
         dll.Environment.ShouldBe(new Dictionary<string, string> { ["A"] = "1" });
         (dll.Width, dll.Height).ShouldBe((90, null));
         (dll.NoWatch, dll.NoUi, dll.Open, dll.Keep).ShouldBe((true, false, true, true));
+        dll.EscapeKey.Name.ShouldBe("Ctrl+]");
+        Parse("dev", "--dll", "a.dll", "--escape-key", "ctrl+t").Request.ShouldBeOfType<DevRequest>().EscapeKey.Name.ShouldBe("Ctrl+T");
         dll.DisplayName.ShouldBe("My App");
         dll.DefaultSession.ShouldBe("my-app");
     }
@@ -186,6 +188,7 @@ public sealed class CliCommandLineTests
     [InlineData("dev", "--exe", "a", "--framework", "net10.0")]
     [InlineData("dev", "--exe", "a", "--width", "1001")]
     [InlineData("dev", "--exe", "a", "--open", "--no-ui")]
+    [InlineData("dev", "--exe", "a", "--escape-key", "ctrl+i")]
     public void Dev_RejectsInvalidCombinations(params string[] args) => ShouldBeUsageError(Parse(args));
 
     [Fact]

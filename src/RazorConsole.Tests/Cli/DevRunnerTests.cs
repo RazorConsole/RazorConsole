@@ -158,6 +158,7 @@ public sealed class DevRunnerTests
         await using var dev = new Dev();
         await dev.UntilAsync(static runner => runner.Session?.Ui is not null);
         var opened = new List<string>();
+        var shown = 0;
         await using var terminal = await HeadlessTerminal.StartAsync<DevConsole>(
             new HeadlessTerminalOptions
             {
@@ -165,7 +166,7 @@ public sealed class DevRunnerTests
                 Height = 12,
                 ConfigureServices = services => services
                     .AddSingleton(dev.Runner)
-                    .AddSingleton(new DevConsoleOptions("MyApp", "myapp", FollowsSize: true, opened.Add)),
+                    .AddSingleton(new DevConsoleOptions("MyApp", "myapp", FollowsSize: true, opened.Add, () => shown++, EscapeKey.Default)),
             },
             Token);
 
@@ -176,6 +177,10 @@ public sealed class DevRunnerTests
 
         await terminal.TypeAsync("o", Token);
         opened.ShouldBe(["http://127.0.0.1:1/?t=x#myapp"]);
+
+        frame.ScreenText.ShouldContain("[v] show app (Ctrl+] returns)");
+        await terminal.TypeAsync("v", Token);
+        shown.ShouldBe(1);
 
         await terminal.TypeAsync("r", Token);
         await terminal.WaitForTextAsync("restarted (pid 2)", cancellationToken: Token);
@@ -206,7 +211,7 @@ public sealed class DevRunnerTests
                 Height = 10,
                 ConfigureServices = services => services
                     .AddSingleton(runner)
-                    .AddSingleton(new DevConsoleOptions("MyApp", "myapp", FollowsSize: false, static _ => { })),
+                    .AddSingleton(new DevConsoleOptions("MyApp", "myapp", FollowsSize: false, static _ => { }, static () => { }, EscapeKey.Default)),
             },
             Token);
         (await terminal.WaitForTextAsync("line 20", cancellationToken: Token)).ScreenText.ShouldNotContain("line 15");
@@ -228,6 +233,10 @@ public sealed class DevRunnerTests
         DevLog.Wrap("你好吗", 4).ShouldBe(["你好", "吗"]);
         DevLog.Wrap(string.Empty, 4).ShouldBeEmpty();
     }
+
+    [Fact]
+    public void Flow_UsesAsManyLinesAsItNeeds()
+        => DevLog.Flow(["[v] show", "[r] restart", "[q] quit"], 21).ShouldBe(["[v] show  [r] restart", "[q] quit"]);
 
     [Fact]
     public void BuildErrors_AreListedOnce_WithoutTheProject()
@@ -381,6 +390,8 @@ public sealed class DevRunnerTests
             var errors = Errors.ToList();
             return Task.FromResult(new ErrorsResult([.. errors.Where(error => error.Seq >= since)], errors.Count));
         }
+
+        public Task<IAppScreen> OpenScreenAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         private Task<SessionInfo> Run(int pid, int width, int height)
         {

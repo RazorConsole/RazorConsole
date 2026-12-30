@@ -22,6 +22,7 @@ internal sealed class OutputRing
     /// </summary>
     public const int MaxReadBytes = 1024 * 1024;
 
+    private static long _lastId;
     private readonly object _gate = new();
     private readonly byte[] _buffer;
     private readonly Encoder _encoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetEncoder();
@@ -33,6 +34,11 @@ internal sealed class OutputRing
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 4);
         _buffer = new byte[capacity];
     }
+
+    /// <summary>
+    /// Tells this output from every other one of this process.
+    /// </summary>
+    public long Id { get; } = Interlocked.Increment(ref _lastId);
 
     public int Capacity => _buffer.Length;
 

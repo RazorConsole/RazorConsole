@@ -195,7 +195,7 @@ internal sealed class CliE2E : IAsyncDisposable
     /// The tool as built for its own target frameworks, not the copy in the test output: that one sits next to a
     /// RazorConsole.Core built for the test's framework (net9.0, net11.0), which the tool's runtime cannot load.
     /// </summary>
-    private static string CliPath { get; } = FindCli();
+    public static string CliPath { get; } = FindCli();
 
     private static string FindCli()
     {

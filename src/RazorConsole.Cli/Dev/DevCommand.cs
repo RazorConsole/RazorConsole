@@ -60,10 +60,11 @@ internal static class DevCommand
                 $"A session named '{name}' already exists. Stop it with 'razorconsole stop {name}', or pick another name with -s.");
         }
 
+        var size = (Width: request.Width ?? Math.Max(1, Console.WindowWidth), Height: request.Height ?? Math.Max(1, Console.WindowHeight));
         var runner = new DevRunner(
             host,
             isProject ? token => DevBuild.RunAsync(request.TargetPath, framework, configuration, token) : null,
-            (request.Width ?? Math.Max(1, Console.WindowWidth), request.Height ?? Math.Max(1, Console.WindowHeight)),
+            size,
             haltBeforeBuild: OperatingSystem.IsWindows(),
             TimeProvider.System);
 
@@ -78,11 +79,45 @@ internal static class DevCommand
             runner.Quit();
         });
 
-        var console = new DevConsoleOptions(request.DisplayName, name, FollowsSize: request.Width is null && request.Height is null, url => OpenBrowser(url, runner));
+        var followsSize = request.Width is null && request.Height is null;
+        var showApp = false;
+        var leaveConsole = new TaskCompletionSource();
+        var console = new DevConsoleOptions(
+            request.DisplayName,
+            name,
+            followsSize,
+            url => OpenBrowser(url, runner),
+            () =>
+            {
+                showApp = true;
+                leaveConsole.TrySetResult();
+            },
+            request.EscapeKey);
+        if (request.Open)
+        {
+            OpenWhenKnown(runner, console);
+        }
+
         string? ended = null;
         try
         {
-            ended = await ShowAsync(runner, console, request.Open, cancellationToken).ConfigureAwait(false);
+            var running = runner.RunAsync(cancellationToken);
+            while (!running.IsCompleted)
+            {
+                showApp = false;
+                leaveConsole = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                await ShowConsoleAsync(runner, console, Task.WhenAny(running, leaveConsole.Task), cancellationToken).ConfigureAwait(false);
+                if (showApp && !running.IsCompleted)
+                {
+                    await ShowAppAsync(runner, host, request.EscapeKey, running, cancellationToken).ConfigureAwait(false);
+                    if (!followsSize)
+                    {
+                        runner.Resize(size.Width, size.Height);
+                    }
+                }
+            }
+
+            ended = await running.ConfigureAwait(false);
         }
         finally
         {
@@ -100,7 +135,8 @@ internal static class DevCommand
         return CliResult.Success(name, null, text);
     }
 
-    private static async Task<string?> ShowAsync(DevRunner runner, DevConsoleOptions console, bool open, CancellationToken cancellationToken)
+    // Shows the dev console until the user asks for the app or the runner ends.
+    private static async Task ShowConsoleAsync(DevRunner runner, DevConsoleOptions console, Task until, CancellationToken cancellationToken)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.UseRazorConsole<DevConsole>();
@@ -118,19 +154,56 @@ internal static class DevCommand
 
         using var app = builder.Build();
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
-        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
-        if (open)
-        {
-            OpenWhenKnown(runner, console);
-        }
-
         try
         {
-            return await runner.RunAsync(stopping.Token).ConfigureAwait(false);
+            // Ctrl+C ends the app host first.
+            using (app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(runner.Quit))
+            {
+                await until.ConfigureAwait(false);
+            }
         }
         finally
         {
             await app.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    // Hands the terminal to the app until the escape key, or until the app no longer runs: then the log says why.
+    private static async Task ShowAppAsync(DevRunner runner, DevHost host, EscapeKey escape, Task running, CancellationToken cancellationToken)
+    {
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        void OnChanged()
+        {
+            if (runner.State == DevState.NotRunning)
+            {
+                leave.Cancel();
+            }
+        }
+
+        runner.Changed += OnChanged;
+        try
+        {
+            OnChanged();
+            var screen = await host.OpenScreenAsync(leave.Token).ConfigureAwait(false);
+            await using (screen.ConfigureAwait(false))
+            {
+                using var terminal = new RawConsole();
+                var showing = PassThrough.RunAsync(terminal, screen, escape, runner.Resize, leave.Token);
+                await Task.WhenAny(showing, running).ConfigureAwait(false);
+                await leave.CancelAsync().ConfigureAwait(false);
+                await showing.ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (leave.IsCancellationRequested)
+        {
+        }
+        catch (DiagnosticsProtocolException ex)
+        {
+            runner.Log("app", DevEventLevel.Error, "could not be shown", ex.Message);
+        }
+        finally
+        {
+            runner.Changed -= OnChanged;
         }
     }
 

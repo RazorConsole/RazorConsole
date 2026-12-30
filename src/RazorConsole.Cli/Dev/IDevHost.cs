@@ -1,5 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using RazorConsole.Cli.DevUi;
 using RazorConsole.Cli.Host;
 using RazorConsole.Core.Diagnostics.Protocol;
 
@@ -42,4 +43,25 @@ internal interface IDevHost
     /// when it no longer runs.
     /// </summary>
     Task<ErrorsResult> ErrorsAsync(long since, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens the app's terminal, to show it somewhere else.
+    /// </summary>
+    Task<IAppScreen> OpenScreenAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The terminal of the session's app.
+/// </summary>
+internal interface IAppScreen : IAsyncDisposable
+{
+    /// <summary>
+    /// Waits a moment for what comes after <paramref name="after"/>, starting with the screen for <see langword="null"/>.
+    /// </summary>
+    Task<MirrorResult> NextAsync(MirrorState? after, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends terminal input to the app.
+    /// </summary>
+    Task SendAsync(string input, CancellationToken cancellationToken);
 }

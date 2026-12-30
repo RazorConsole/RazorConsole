@@ -107,6 +107,11 @@ internal static class VtInputEncoder
         var character = key.KeyChar;
         if ((key.Modifiers & ConsoleModifiers.Control) != 0)
         {
+            if (character is '[' or '\\' or ']' or '^' or '_')
+            {
+                return ((char)(character & 0x1f)).ToString();
+            }
+
             if (key.Key is >= ConsoleKey.A and <= ConsoleKey.Z)
             {
                 return ((char)(key.Key - ConsoleKey.A + 1)).ToString();

@@ -30,6 +30,8 @@ public sealed class VtInputEncoderTests
     [InlineData(ConsoleKey.C, '\u0003', ConsoleModifiers.Control, false, "\u0003")]
     [InlineData(ConsoleKey.C, '\0', ConsoleModifiers.Control, false, "\u0003")]
     [InlineData(ConsoleKey.Spacebar, '\0', ConsoleModifiers.Control, false, "\0")]
+    [InlineData(ConsoleKey.Oem6, ']', ConsoleModifiers.Control, false, "\u001d")]
+    [InlineData(ConsoleKey.Oem5, '\\', ConsoleModifiers.Control, false, "\u001c")]
     [InlineData(ConsoleKey.X, 'x', ConsoleModifiers.Alt, false, "\u001bx")]
     [InlineData(ConsoleKey.A, '\0', ConsoleModifiers.Shift, false, "A")]
     [InlineData(ConsoleKey.D7, '\0', (ConsoleModifiers)0, false, "7")]

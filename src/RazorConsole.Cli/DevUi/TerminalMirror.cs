@@ -21,6 +21,23 @@ namespace RazorConsole.Cli.DevUi;
 internal sealed record MirrorMessage(string Type, int? Cols = null, int? Rows = null, string? Data = null);
 
 /// <summary>
+/// How much of a session's output a mirror has shown.
+/// </summary>
+/// <param name="Output">The <see cref="OutputRing.Id"/> of the output; a restarted app has a new one.</param>
+/// <param name="Width">The terminal's width.</param>
+/// <param name="Height">The terminal's height.</param>
+/// <param name="Position">The offset after the last byte shown.</param>
+internal sealed record MirrorState(long Output, int Width, int Height, long Position);
+
+/// <param name="Session">The session's name.</param>
+/// <param name="After">The state of the last answer, or <see langword="null"/> to start with the screen.</param>
+internal sealed record MirrorParams(string Session, MirrorState? After = null);
+
+/// <param name="State">What to pass as <see cref="MirrorParams.After"/> next.</param>
+/// <param name="Message">What to show, or <see langword="null"/> when nothing has changed yet.</param>
+internal sealed record MirrorResult(MirrorState? State, MirrorMessage? Message);
+
+/// <summary>
 /// Shows a session's terminal on a socket and sends what comes back to the app as terminal input.
 /// </summary>
 /// <remarks>
@@ -76,47 +93,53 @@ internal static class TerminalMirror
 
     private static async Task WriteOutputAsync(WebSocket socket, Func<HostSession?> findSession, CancellationToken cancellationToken)
     {
-        OutputRing? output = null;
-        (int Width, int Height) size = default;
-        long position = 0;
+        MirrorState? state = null;
         while (true)
         {
-            switch (findSession())
+            (state, var message) = await NextAsync(findSession(), state, cancellationToken).ConfigureAwait(false);
+            if (message is not null)
             {
-                case null:
-                    await SendAsync(socket, new MirrorMessage("ended"), cancellationToken).ConfigureAwait(false);
+                await SendAsync(socket, message, cancellationToken).ConfigureAwait(false);
+                if (message.Type is "ended" or "unavailable")
+                {
                     return;
-
-                case not PtySession:
-                    await SendAsync(socket, new MirrorMessage("unavailable"), cancellationToken).ConfigureAwait(false);
-                    return;
-
-                case PtySession session:
-                    // The size is read after the output: output that belongs to a new size is dropped for a new screen.
-                    var current = session.RawOutput;
-                    var (offset, next, data) = current.Read(position, MaxOutputBytes);
-                    var currentSize = (session.Terminal.Width, session.Terminal.Height);
-                    if (current != output || currentSize != size || offset != position)
-                    {
-                        var snapshot = await ReadSnapshotAsync(session, current, cancellationToken).ConfigureAwait(false);
-                        output = current;
-                        position = snapshot.Position;
-                        size = (snapshot.Frame.Width, snapshot.Frame.Height);
-                        await SendAsync(socket, new MirrorMessage("screen", size.Width, size.Height, Draw(snapshot)), cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    if (data.Length > 0)
-                    {
-                        position = next;
-                        await SendAsync(socket, new MirrorMessage("output", Data: data), cancellationToken).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    await current.WaitAsync(position, CheckInterval, cancellationToken).ConfigureAwait(false);
-                    break;
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Waits a moment for what comes after <paramref name="after"/>.
+    /// </summary>
+    /// <param name="session">The session, or <see langword="null"/> when it is gone.</param>
+    /// <param name="after">The state the last call returned, or <see langword="null"/> to start with the screen.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <returns>The new state, and what to show, if anything.</returns>
+    public static async Task<MirrorResult> NextAsync(HostSession? session, MirrorState? after, CancellationToken cancellationToken)
+    {
+        if (session is not PtySession pty)
+        {
+            return new MirrorResult(null, new MirrorMessage(session is null ? "ended" : "unavailable"));
+        }
+
+        // The size is read after the output: output that belongs to a new size is dropped for a new screen.
+        var output = pty.RawOutput;
+        var position = after?.Position ?? 0;
+        var (offset, next, data) = output.Read(position, MaxOutputBytes);
+        if (after is null || after != new MirrorState(output.Id, pty.Terminal.Width, pty.Terminal.Height, offset))
+        {
+            var snapshot = await ReadSnapshotAsync(pty, output, cancellationToken).ConfigureAwait(false);
+            var (width, height) = (snapshot.Frame.Width, snapshot.Frame.Height);
+            return new MirrorResult(new MirrorState(output.Id, width, height, snapshot.Position), new MirrorMessage("screen", width, height, Draw(snapshot)));
+        }
+
+        if (data.Length > 0)
+        {
+            return new MirrorResult(after with { Position = next }, new MirrorMessage("output", Data: data));
+        }
+
+        await output.WaitAsync(position, CheckInterval, cancellationToken).ConfigureAwait(false);
+        return new MirrorResult(after, null);
     }
 
     // A read of the terminal's output can end inside an escape sequence; the rest follows at once.

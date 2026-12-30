@@ -66,6 +66,11 @@ internal sealed partial class DevRunner
     public SessionInfo? Session { get; private set; }
 
     /// <summary>
+    /// Whether there is an app to show; during a build, the one that is about to be replaced.
+    /// </summary>
+    public bool AppRuns => State != DevState.NotRunning && Session is { Exited: false };
+
+    /// <summary>
     /// The log, oldest first. The list never changes; a new entry makes a new list.
     /// </summary>
     public IReadOnlyList<DevEvent> Events

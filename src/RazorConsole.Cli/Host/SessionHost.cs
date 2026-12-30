@@ -623,6 +623,12 @@ internal sealed class SessionHost
                 return Success(id, await Find(parameters.Session).RawAsync(parameters.Text, cancellationToken).ConfigureAwait(false), json.RawResult);
             }
 
+            case HostMethods.Mirror:
+            {
+                var parameters = Required(message, json.MirrorParams);
+                return Success(id, await TerminalMirror.NextAsync(Find(parameters.Session).RequirePty("mirror"), parameters.After, cancellationToken).ConfigureAwait(false), json.MirrorResult);
+            }
+
             case HostMethods.Click:
             {
                 var parameters = Required(message, json.ClickParams);

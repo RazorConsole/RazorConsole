@@ -1,6 +1,7 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using System.Text.Json;
+using RazorConsole.Cli.DevUi;
 using RazorConsole.Cli.Host;
 using RazorConsole.Cli.Operations;
 using RazorConsole.Core.Diagnostics.Protocol;
@@ -93,13 +94,46 @@ internal sealed class DevHost(HostConnector connector, StartParams start) : IDev
             },
             cancellationToken);
 
+    public async Task<IAppScreen> OpenScreenAsync(CancellationToken cancellationToken)
+    {
+        // A connection runs one request at a time, and keys must not wait for output.
+        var output = await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return new AppScreen(_name, output, await ConnectAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch
+        {
+            await output.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<HostClient> ConnectAsync(CancellationToken cancellationToken)
+        => await connector.ConnectExistingAsync(Patience, cancellationToken).ConfigureAwait(false)
+            ?? throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.SessionNotFound, "The session host has stopped.");
+
     private async Task<T> WithHostAsync<T>(Func<HostClient, Task<T>> request, CancellationToken cancellationToken)
     {
-        var client = await connector.ConnectExistingAsync(Patience, cancellationToken).ConfigureAwait(false)
-            ?? throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.SessionNotFound, "The session host has stopped.");
+        var client = await ConnectAsync(cancellationToken).ConfigureAwait(false);
         await using (client.ConfigureAwait(false))
         {
             return await request(client).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class AppScreen(string session, HostClient output, HostClient input) : IAppScreen
+    {
+        public Task<MirrorResult> NextAsync(MirrorState? after, CancellationToken cancellationToken)
+            => output.RequestAsync(HostMethods.Mirror, new MirrorParams(session, after), HostJsonContext.Default.MirrorParams, HostJsonContext.Default.MirrorResult, RequestLimit, cancellationToken);
+
+        public Task SendAsync(string text, CancellationToken cancellationToken)
+            => input.RequestAsync(HostMethods.Raw, new TextParams(session, text), HostJsonContext.Default.TextParams, HostJsonContext.Default.RawResult, RequestLimit, cancellationToken);
+
+        public async ValueTask DisposeAsync()
+        {
+            await output.DisposeAsync().ConfigureAwait(false);
+            await input.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

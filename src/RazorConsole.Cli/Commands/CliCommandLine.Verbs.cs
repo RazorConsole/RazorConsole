@@ -5,6 +5,7 @@ using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using RazorConsole.Cli.Dev;
 using RazorConsole.Cli.Operations;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Input;
@@ -38,10 +39,25 @@ internal sealed partial class CliCommandLine
         var noWatch = new Option<bool>("--no-watch") { Description = "Do not rebuild and restart when files change." };
         var open = new Option<bool>("--open") { Description = "Open the dev UI in the browser." };
         var keep = new Option<bool>("--keep") { Description = "Leave the app running in its session after quitting." };
+        var escape = new Option<EscapeKey?>("--escape-key")
+        {
+            Description = "The key that returns from the app's screen (v) to the dev console, such as Ctrl+T. Defaults to Ctrl+].",
+            HelpName = "key",
+            CustomParser = static result =>
+            {
+                if (EscapeKey.TryParse(result.Tokens[0].Value, out var key))
+                {
+                    return key;
+                }
+
+                result.AddError($"'{result.Tokens[0].Value}' cannot be the escape key. Use Ctrl with a letter other than H, I, J and M, or with \\, ], ^ or _.");
+                return null;
+            },
+        };
         var noUi = NoUiOption();
         var dev = new Command("dev", "Develop an app: build and run it, restart it when files change, and show what happens. Pass the app's arguments after --.")
         {
-            width, height, noWatch, noUi, open, keep,
+            width, height, noWatch, noUi, open, keep, escape,
         };
         target.AddTo(dev);
         Add(_root, dev, context =>
@@ -71,7 +87,8 @@ internal sealed partial class CliCommandLine
                 context.Get(noWatch),
                 context.Get(noUi),
                 context.Get(open),
-                context.Get(keep));
+                context.Get(keep),
+                context.Get(escape));
         });
         return dev;
     }
