@@ -27,7 +27,7 @@ public sealed class AppLayerTests : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static string AppPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll");
+    private static string AppPath => TestApps.PathOf("RazorConsole.Tests.PtyApp");
 
     public async ValueTask DisposeAsync()
     {

@@ -16,7 +16,7 @@ public sealed class TerminalInputPtyTests
     [Fact]
     public async Task WheelPackets_SlashCompletion_AndCtrlC_WorkThroughARealTerminal()
     {
-        await using var terminal = await PtyE2E.StartAsync("LLMAgentTUI.dll", 87, 35, respondToTerminalQueries: true, "--mock");
+        await using var terminal = await PtyE2E.StartAsync("LLMAgentTUI", 87, 35, respondToTerminalQueries: true, "--mock");
         var ct = TestContext.Current.CancellationToken;
 
         await terminal.WaitForTextAsync("LLMAgentTUI", cancellationToken: ct);

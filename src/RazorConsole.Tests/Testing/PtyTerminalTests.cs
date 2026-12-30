@@ -567,7 +567,7 @@ public sealed class PtyTerminalTests
         }
     }
 
-    private static string AppPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll");
+    private static string AppPath => TestApps.PathOf("RazorConsole.Tests.PtyApp");
 
     internal static Task<PtyTerminal> StartAppAsync(params string[] arguments) => StartAppAsync(80, 24, arguments);
 
