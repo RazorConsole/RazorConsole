@@ -48,6 +48,8 @@ razorconsole dev --open
 
 `start` prints the address of the dev UI, a page that the session host serves on your machine only. It shows each session's live terminal, which you can click and type in, next to the app's elements, component tree, input events, logs, errors and frame counts. `razorconsole host status` prints the address again, and `start --no-ui` leaves the server out.
 
+The page also lists apps that you started some other way, such as with `dotnet run` or from an IDE; click one to watch and use it. `razorconsole apps` lists them in the terminal, and `razorconsole attach <pid>` attaches to one.
+
 ## MCP server for AI agents
 
 `razorconsole mcp` serves the same operations as an [MCP](https://modelcontextprotocol.io) server over stdio: tools for sessions, input, the screen, waits and asserts, and the app layer, resources for the sessions, screen and tree, and prompts for keyboard-accessibility and layout checks. It shares the session host with the command line, so an agent and a developer see the same sessions.

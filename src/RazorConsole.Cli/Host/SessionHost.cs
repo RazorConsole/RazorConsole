@@ -557,6 +557,9 @@ internal sealed class SessionHost
             case HostMethods.List:
                 return Success(id, await ListAsync(cancellationToken).ConfigureAwait(false), json.ListResult);
 
+            case HostMethods.Apps:
+                return Success(id, await AppRegistry.ListAsync(_files.StateDirectory, SessionOf, Required(message, json.AppsParams).Check, cancellationToken).ConfigureAwait(false), json.AppsResult);
+
             case HostMethods.Start:
                 return Success(id, await StartAsync(Required(message, json.StartParams), cancellationToken).ConfigureAwait(false), json.SessionInfo);
 
@@ -626,7 +629,7 @@ internal sealed class SessionHost
             case HostMethods.Mirror:
             {
                 var parameters = Required(message, json.MirrorParams);
-                return Success(id, await TerminalMirror.NextAsync(Find(parameters.Session).RequirePty("mirror"), parameters.After, cancellationToken).ConfigureAwait(false), json.MirrorResult);
+                return Success(id, await TerminalMirror.NextAsync(Find(parameters.Session), parameters.After, cancellationToken).ConfigureAwait(false), json.MirrorResult);
             }
 
             case HostMethods.Click:
@@ -863,6 +866,8 @@ internal sealed class SessionHost
     {
         HostMethods.List,
         HostMethods.App,
+        HostMethods.Apps,
+        HostMethods.Attach,
         HostMethods.Restart,
         HostMethods.Stop,
         HostMethods.Detach,
@@ -944,6 +949,14 @@ internal sealed class SessionHost
             {
                 return name;
             }
+        }
+    }
+
+    private string? SessionOf(DiagnosticsDiscoveryInfo app)
+    {
+        lock (_sessions)
+        {
+            return _sessions.Values.FirstOrDefault(session => session.Runs(app))?.Name;
         }
     }
 

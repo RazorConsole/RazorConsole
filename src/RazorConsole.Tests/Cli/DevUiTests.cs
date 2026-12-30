@@ -165,6 +165,54 @@ public sealed class DevUiTests : IAsyncDisposable
         await mirror.UntilEndedAsync();
     }
 
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task Page_AttachesToARunningAppAndUsesItsTerminal()
+    {
+        Assert.SkipUnless(PtyTerminal.IsSupported, "PTY is not supported on this OS.");
+        var url = await StartAsync(Echo("app") with { Arguments = ["app"] });
+        using var rpc = await ConnectAsync(url, "/rpc");
+        (await _operations.ExecuteAsync(new TreeRequest(null, 1, false, false), Options with { Session = "app" }, Token)).Error.ShouldBeNull();
+
+        // The app runs in a session already; attaching to it too shows what an app in some other terminal looks like.
+        await SendAsync(rpc, """{"id":1,"method":"host.apps","params":{"check":true}}""");
+        int pid;
+        using (var apps = await ReceiveAsync(rpc))
+        {
+            var app = apps.RootElement.GetProperty("result").GetProperty("apps").EnumerateArray().ShouldHaveSingleItem();
+            app.GetProperty("name").GetString().ShouldBe("RazorConsole.Tests.PtyApp");
+            app.GetProperty("session").GetString().ShouldBe("app");
+            app.GetProperty("answers").GetBoolean().ShouldBeTrue();
+            pid = app.GetProperty("pid").GetInt32();
+        }
+
+        await SendAsync(rpc, $$"""{ "id": 2, "method": "session.attach", "params": { "pid": {{pid}}, "name": "live", "timeoutMs": 5000 } }""");
+        using (var attached = await ReceiveAsync(rpc))
+        {
+            attached.RootElement.GetProperty("result").GetProperty("name").GetString().ShouldBe("live");
+        }
+
+        using var socket = await ConnectAsync(url, "/terminal", "&session=live");
+        var mirror = new MirroredTerminal(socket);
+        await mirror.UntilAsync(terminal => Text(terminal).Contains("App layer view", StringComparison.Ordinal));
+        (mirror.Terminal.Width, mirror.Terminal.Height).ShouldBe((80, 12));
+        mirror.Terminal.MouseTracking.HasFlag(TerminalMouseTracking.AnyEvent).ShouldBeTrue();
+
+        // A click on the mirrored button, as xterm.js reports it.
+        var lines = Text(mirror.Terminal).Split('\n');
+        var row = Array.FindIndex(lines, static line => line.Contains("Save", StringComparison.Ordinal));
+        var cell = $"{lines[row].IndexOf("Save", StringComparison.Ordinal) + 1};{row + 1}";
+        await SendAsync(socket, $"\u001b[<0;{cell}M\u001b[<0;{cell}m");
+        await mirror.UntilAsync(terminal => Text(terminal).Contains("clicked: 1", StringComparison.Ordinal));
+        var events = await _operations.ExecuteAsync(new EventsRequest(null, false), Options with { Session = "live" }, Token);
+        events.Data!.Value.GetProperty("events").EnumerateArray().ShouldContain(static entry => entry.GetProperty("source").GetString() == "browser");
+
+        (await _operations.ExecuteAsync(new ResizeRequest(60, 20), Options with { Session = "app" }, Token)).Error.ShouldBeNull();
+        await mirror.UntilAsync(terminal => terminal is { Width: 60, Height: 20 } && Text(terminal).Contains("clicked: 1", StringComparison.Ordinal));
+
+        (await _operations.ExecuteAsync(new DetachRequest("live"), Options, Token)).Error.ShouldBeNull();
+        await mirror.UntilEndedAsync();
+    }
+
     [Fact]
     public void Draw_RestoresTheScreenAndItsModes()
     {
@@ -195,10 +243,12 @@ public sealed class DevUiTests : IAsyncDisposable
         => new(name, StartTargetKind.Dll, AppPath, ["echo", "h"], 80, 12, new Dictionary<string, string>(), null, StartRequest.DefaultTerminalType, false);
 
     // Starts a session and returns the address of its page.
-    private async Task<Uri> StartAsync(string name)
+    private Task<Uri> StartAsync(string name) => StartAsync(Echo(name));
+
+    private async Task<Uri> StartAsync(StartRequest request)
     {
         Assert.SkipUnless(PtyTerminal.IsSupported, "PTY is not supported on this OS.");
-        var start = await _operations.ExecuteAsync(Echo(name), Options, Token);
+        var start = await _operations.ExecuteAsync(request, Options, Token);
         start.Error.ShouldBeNull();
         return new Uri(start.Data!.Value.GetProperty("ui").GetString()!);
     }

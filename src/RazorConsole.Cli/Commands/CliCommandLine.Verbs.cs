@@ -244,10 +244,12 @@ internal sealed partial class CliCommandLine
         Add(_root, new Command("use", "Make a session the current one.") { useName }, context =>
             new UseRequest(context.Get(useName)!));
 
+        Add(_root, new Command("apps", "List the running apps with diagnostics enabled, to attach to."), static _ => new AppsRequest());
+
         var processId = IntArgument("pid", 1, int.MaxValue, "The process ID of a running app with diagnostics enabled.");
         var attachName = SessionNameArgument("The session name. Defaults to a1, a2, …");
         var attachNoUi = NoUiOption();
-        Add(_root, new Command("attach", "Attach to a running app through its diagnostics endpoint (app layer only).") { processId, attachName, attachNoUi }, context =>
+        Add(_root, new Command("attach", "Attach to a running app through its diagnostics endpoint (see apps). Its screen is shown in the dev UI.") { processId, attachName, attachNoUi }, context =>
             new AttachRequest(context.Get(processId), context.Get(attachName), context.Get(attachNoUi)));
 
         var detachName = SessionNameArgument("The attached session to drop. Defaults to the current session.");

@@ -21,7 +21,7 @@ namespace RazorConsole.Cli.Host;
 /// effect of earlier input as far as the app has drawn it. Nothing else takes the lock; later waits run concurrently.
 /// The raw output is kept in an <see cref="OutputRing"/> fed by the terminal's raw output observer.
 /// </remarks>
-internal sealed class PtySession : HostSession
+internal sealed class PtySession : HostSession, IMirrorSource
 {
     public const string SessionKind = "pty";
 
@@ -84,17 +84,10 @@ internal sealed class PtySession : HostSession
 
     public PtyTerminal Terminal => _terminal;
 
-    /// <summary>
-    /// The raw output of the running process; a restart starts a new one.
-    /// </summary>
-    public OutputRing RawOutput => _output;
+    OutputRing? IMirrorSource.Output => _output;
 
-    /// <summary>
-    /// The screen now, with the position in <paramref name="output"/> that it shows.
-    /// </summary>
-    /// <param name="output">The output the position refers to.</param>
-    /// <param name="snapshot">The screen, its modes and the position.</param>
-    /// <returns>Whether the output after the position starts with a whole escape sequence.</returns>
+    public (int Width, int Height) Size => (_terminal.Width, _terminal.Height);
+
     public bool ReadSnapshot(OutputRing output, out PtyTerminalSnapshot snapshot) => _terminal.ReadSnapshot(() => output.End, out snapshot);
 
     public override SessionInfo Info => new(
@@ -369,7 +362,12 @@ internal sealed class PtySession : HostSession
             },
             cancellationToken);
 
-    public override Task<RawResult> RawAsync(string data, CancellationToken cancellationToken)
+    public override IMirrorSource? OpenMirror() => this;
+
+    public override bool Runs(DiagnosticsDiscoveryInfo app)
+        => string.Equals(app.SessionToken, _token, StringComparison.Ordinal) || _app.Describe().Pid == app.Pid;
+
+    public override Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null)
         => InputAsync(
             async () =>
             {

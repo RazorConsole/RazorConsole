@@ -23,25 +23,9 @@ internal static class AppPairing
     /// </summary>
     public static DiagnosticsDiscoveryInfo? Locate(string stateDirectory, string? token, int? fallbackPid)
     {
-        var directory = DiagnosticsPaths.AppsDirectory(stateDirectory);
-        string[] files;
-        try
-        {
-            files = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.json") : [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
         DiagnosticsDiscoveryInfo? byPid = null;
-        foreach (var path in files)
+        foreach (var info in Running(stateDirectory))
         {
-            if (Read(path) is not { } info || !IsAlive(info))
-            {
-                continue;
-            }
-
             if (token is not null && string.Equals(info.SessionToken, token, StringComparison.Ordinal))
             {
                 return info;
@@ -54,6 +38,25 @@ internal static class AppPairing
         }
 
         return byPid;
+    }
+
+    /// <summary>
+    /// The discovery files of all apps that still run.
+    /// </summary>
+    public static IEnumerable<DiagnosticsDiscoveryInfo> Running(string stateDirectory)
+    {
+        var directory = DiagnosticsPaths.AppsDirectory(stateDirectory);
+        string[] files;
+        try
+        {
+            files = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.json") : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return files.Select(Read).OfType<DiagnosticsDiscoveryInfo>().Where(IsAlive);
     }
 
     /// <summary>

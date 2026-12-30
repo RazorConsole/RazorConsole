@@ -27,6 +27,7 @@ internal sealed class AttachSession : HostSession
     private readonly int _pid;
     private readonly string _command;
     private readonly AppLayer _app;
+    private readonly AppDisplay _display;
     private readonly DateTimeOffset _attachedAt = DateTimeOffset.UtcNow;
     private int _width;
     private int _height;
@@ -37,6 +38,7 @@ internal sealed class AttachSession : HostSession
     {
         _pid = pid;
         _command = $"attached to pid {pid}";
+        _display = new AppDisplay(() => AppPairing.ForPid(stateDirectory, pid));
         _app = new AppLayer(
             () => AppPairing.ForPid(stateDirectory, pid),
             static () => true,
@@ -149,9 +151,17 @@ internal sealed class AttachSession : HostSession
         return new PasteResult(false);
     }
 
-    public override async Task<RawResult> RawAsync(string data, CancellationToken cancellationToken)
+    public override IMirrorSource? OpenMirror()
     {
-        await SendAsync(new InputParams(Data: data), cancellationToken).ConfigureAwait(false);
+        _display.Look();
+        return _display.IsUnsupported ? null : _display;
+    }
+
+    public override bool Runs(DiagnosticsDiscoveryInfo app) => app.Pid == _pid;
+
+    public override async Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null)
+    {
+        await SendAsync(new InputParams(Data: data, Source: source), cancellationToken).ConfigureAwait(false);
         return new RawResult(Encoding.UTF8.GetByteCount(data));
     }
 
@@ -169,7 +179,11 @@ internal sealed class AttachSession : HostSession
         return new MouseResult(mouse.X, mouse.Y);
     }
 
-    public override async ValueTask DisposeAsync() => await _app.DisposeAsync().ConfigureAwait(false);
+    public override async ValueTask DisposeAsync()
+    {
+        await _display.DisposeAsync().ConfigureAwait(false);
+        await _app.DisposeAsync().ConfigureAwait(false);
+    }
 
     public override DiagnosticsProtocolException ProcessExited()
     {

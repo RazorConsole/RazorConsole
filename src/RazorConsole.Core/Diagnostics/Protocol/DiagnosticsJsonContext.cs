@@ -43,6 +43,8 @@ namespace RazorConsole.Core.Diagnostics.Protocol;
 [JsonSerializable(typeof(DiagnosticsUnavailableData))]
 [JsonSerializable(typeof(ScreenParams))]
 [JsonSerializable(typeof(ScreenResult))]
+[JsonSerializable(typeof(DisplayParams))]
+[JsonSerializable(typeof(DisplayResult))]
 [JsonSerializable(typeof(InputParams))]
 [JsonSerializable(typeof(InputResult))]
 [JsonSerializable(typeof(InputTimeoutData))]

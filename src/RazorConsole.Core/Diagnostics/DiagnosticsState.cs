@@ -31,6 +31,7 @@ internal sealed class DiagnosticsState : IInputObserver
     private long _deliveredFrames;
     private long _presentedFrames;
     private long _presentedSequence;
+    private TaskCompletionSource? _nextPresented;
     private readonly ConditionalWeakTable<FrameSource, StrongBox<long>> _sequences = [];
 
     /// <summary>
@@ -49,6 +50,9 @@ internal sealed class DiagnosticsState : IInputObserver
 
     /// <summary>Reads how many layouts ran; set when the renderer is observed.</summary>
     public Func<long>? LayoutCount { get; set; }
+
+    /// <summary>Reads the terminal's size; set when the renderer is observed.</summary>
+    public Func<(int Width, int Height)?>? TerminalSize { get; set; }
 
     /// <summary>Reads which element has focus; set when the app's focus manager is known.</summary>
     public Func<string?>? FocusedKey { get; set; }
@@ -86,10 +90,37 @@ internal sealed class DiagnosticsState : IInputObserver
     {
         Volatile.Write(ref _presentedFrame, frame);
         Interlocked.Increment(ref _presentedFrames);
+        Interlocked.Exchange(ref _nextPresented, null)?.TrySetResult();
         if (frame.Source is { } source && _sequences.TryGetValue(source, out var sequence))
         {
             Interlocked.Exchange(ref _presentedSequence, sequence.Value);
         }
+    }
+
+    /// <summary>Gets the frame the display wrote to the terminal last.</summary>
+    public TerminalFrame? PresentedFrame => Volatile.Read(ref _presentedFrame);
+
+    /// <summary>
+    /// Waits until <see cref="PresentedFrames"/> is no longer <paramref name="seen"/>, for at most
+    /// <paramref name="timeout"/>, and returns it.
+    /// </summary>
+    public async Task<long> WaitForPresentedFrameAsync(long seen, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (PresentedFrames == seen)
+        {
+            // Continuations run elsewhere: the display completes this while it presents.
+            var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            next = Interlocked.CompareExchange(ref _nextPresented, next, null) ?? next;
+
+            // A frame between the first look and the exchange completed nothing.
+            if (PresentedFrames == seen)
+            {
+                await next.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        return PresentedFrames;
     }
 
     /// <summary>

@@ -18,11 +18,16 @@ export type Session = {
   configuration?: string
 }
 
+/** A running app with diagnostics enabled. */
+export type RunningApp = { pid: number; name?: string; startedAt: string; directory?: string; session?: string }
+
 /** The details of a `process_exited` error. */
 export type ExitDetails = { outputTail?: string; lastErrors?: { type?: string; message?: string }[] }
 
 type HostMethods = {
   "session.list": { params: Record<string, never>; result: { sessions: Session[] } }
+  "host.apps": { params: { check: boolean }; result: { apps: RunningApp[] } }
+  "session.attach": { params: { pid: number; timeoutMs: number }; result: Session }
   "session.restart": { params: { session: string; timeoutMs: number }; result: Session }
   "session.stop": { params: { session: string; timeoutMs: number }; result: unknown }
   "session.detach": { params: { session: string }; result: unknown }
@@ -163,7 +168,7 @@ export class Mirror {
           break
         case "unavailable":
           this.finish()
-          onUnavailable(new Error("This app runs in a terminal of its own, so its screen is not mirrored here."))
+          onUnavailable(new Error("This app uses a version of RazorConsole that cannot show its screen here."))
           break
         case "ended":
           this.finish()

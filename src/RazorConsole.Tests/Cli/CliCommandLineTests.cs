@@ -212,6 +212,7 @@ public sealed class CliCommandLineTests
         Parse("restart").Request.ShouldBe(new RestartRequest(null));
         Parse("resize", "100", "30").Request.ShouldBe(new ResizeRequest(100, 30));
         Parse("use", "s3").Request.ShouldBe(new UseRequest("s3"));
+        Parse("apps").Request.ShouldBe(new AppsRequest());
         Parse("attach", "4242").Request.ShouldBe(new AttachRequest(4242, null));
         Parse("attach", "4242", "app").Request.ShouldBe(new AttachRequest(4242, "app"));
         Parse("attach", "4242", "--no-ui").Request.ShouldBe(new AttachRequest(4242, null, NoUi: true));

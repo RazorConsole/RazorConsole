@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { usePolling } from "@razorconsole/workbench/polling"
 import { SessionView } from "./SessionView"
-import type { HostClient, Session } from "./host"
+import type { HostClient, RunningApp, Session } from "./host"
 
 const POLL_MS = 1000
+const APPS_POLL_MS = 2000
+const ATTACH_TIMEOUT_MS = 5000
 
 /** All sessions of the session host, and the one that is selected. */
 export function App({ host }: { host: HostClient }) {
@@ -35,6 +37,7 @@ export function App({ host }: { host: HostClient }) {
             </button>
           ))}
         </nav>
+        <RunningApps host={host} onAttached={select} />
       </aside>
       <main>
         {list.error && (
@@ -54,6 +57,52 @@ export function App({ host }: { host: HostClient }) {
         )}
       </main>
     </div>
+  )
+}
+
+/** The running apps that no session shows yet, such as one started with `dotnet run` or from an IDE. */
+function RunningApps({ host, onAttached }: { host: HostClient; onAttached: (session: string) => void }) {
+  const apps = usePolling(useCallback(async () => (await host.request("host.apps", { check: false })).apps, [host]), APPS_POLL_MS)
+  const [attaching, setAttaching] = useState<number>()
+  const [error, setError] = useState<string>()
+  const others = apps.data?.filter(app => !app.session) ?? []
+
+  async function attach({ pid }: RunningApp) {
+    setAttaching(pid)
+    setError(undefined)
+    try {
+      onAttached((await host.request("session.attach", { pid, timeoutMs: ATTACH_TIMEOUT_MS })).name)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setAttaching(undefined)
+    }
+  }
+
+  if (others.length === 0 && !error) return null
+  return (
+    <nav aria-labelledby="running-apps">
+      <h2 id="running-apps">Other running apps</h2>
+      {others.map(app => (
+        <button
+          key={app.pid}
+          type="button"
+          data-app={app.pid}
+          disabled={attaching !== undefined}
+          title={[app.directory, `started ${new Date(app.startedAt).toLocaleString()}`].filter(Boolean).join("\n")}
+          onClick={() => attach(app)}
+        >
+          <span className="devui-dot" />
+          <span className="devui-name">{app.name ?? "app"}</span>
+          <span className="devui-muted">{attaching === app.pid ? "attaching…" : `pid ${app.pid}`}</span>
+        </button>
+      ))}
+      {error && (
+        <p className="devui-muted" role="alert">
+          {error}
+        </p>
+      )}
+    </nav>
   )
 }
 

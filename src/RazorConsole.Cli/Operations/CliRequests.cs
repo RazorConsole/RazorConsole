@@ -144,6 +144,11 @@ internal sealed record ResizeRequest(int Width, int Height) : CliRequest;
 
 internal sealed record ListRequest : CliRequest;
 
+/// <summary>
+/// Lists the running apps that <c>attach</c> can reach.
+/// </summary>
+internal sealed record AppsRequest : CliRequest;
+
 internal sealed record UseRequest(string Name) : CliRequest;
 
 internal sealed record AttachRequest(int ProcessId, string? Name, bool NoUi = false) : CliRequest;

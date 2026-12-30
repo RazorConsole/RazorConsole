@@ -47,6 +47,18 @@ pre {
   font-size: 15px;
 }
 
+.devui nav h2 {
+  margin: 14px 0 4px;
+  padding: 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.devui nav p {
+  margin: 4px 14px;
+}
+
 .devui nav button {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;

@@ -157,13 +157,23 @@ dev UI: http://127.0.0.1:52011/?t=6f0c…#demo
 
 The page shows the terminal of the selected session as it changes, and next to it the app's elements, component tree, input events, logs and errors, frame counts and a screenshot. Click and type in the terminal to use the app; you, the command line and an agent then drive the same session. The page never changes the terminal's size: `resize` does, and the page follows. Restart and Stop do what the commands do. When an app has exited, the page shows its exit code, its last errors and the end of its output.
 
-The terminal of an [attached](#attaching-to-a-running-app) app belongs to another program, so its session has the panels but no live terminal.
+The page also lists the other running apps that have diagnostics enabled, such as one started with `dotnet run` or from an IDE. Click one to [attach](#attaching-to-a-running-app) to it: the page then shows its screen live as well, and takes clicks and keys for it, while the app keeps running in its own terminal. The screen is what RazorConsole draws; what the app writes to the console itself is not in it. An app that uses a version of RazorConsole older than 0.7 cannot report its screen, so its session has the panels only.
 
-Anyone who can open the page can type into your apps. It is therefore served on the loopback interface only, on a random port, and each session host makes a new random token, which is part of the address. Requests without the token, or that come through another host name or from another site's page, are refused. A page cannot start programs or stop the host. Treat the address like a password, and pass `--no-ui` to `start` or `attach` to keep that command from starting the server, for example in CI. A new session host has a new address; `razorconsole host status` prints it.
+Anyone who can open the page can type into your apps. It is therefore served on the loopback interface only, on a random port, and each session host makes a new random token, which is part of the address. Requests without the token, or that come through another host name or from another site's page, are refused. A page can attach to running apps, but it cannot start programs or stop the host. Treat the address like a password, and pass `--no-ui` to `start` or `attach` to keep that command from starting the server, for example in CI. A new session host has a new address; `razorconsole host status` prints it.
 
 ### Attaching to a running app
 
-`razorconsole attach <pid>` connects to a RazorConsole app that was started some other way (a debugger, `dotnet run` in another terminal) through its diagnostics endpoint. An attached session has the app layer only:
+`razorconsole attach <pid>` connects to a RazorConsole app that was started some other way (a debugger, `dotnet run` in another terminal) through its diagnostics endpoint. `razorconsole apps` lists the apps it can reach, the newest first, with their process ID, name, start time, session and directory:
+
+```text
+$ razorconsole apps
+26444 MyApp (started 2026-01-15 09:30:12) /home/me/MyApp
+$ razorconsole attach 26444
+```
+
+An app that has a session already, whether `start` runs it or `attach` found it, shows the name of that session. `does not answer` means that the app is stuck, has too many clients, or uses a version of RazorConsole that this tool cannot talk to.
+
+The [dev UI](#dev-ui) shows the screen of an attached app live. For the commands, an attached session has the app layer only:
 
 - `screen` shows the renderer's canvas (`"source":"renderer"` in JSON), not a terminal screen, and not what the app wrote to the console itself.
 - `keys`, `click` and the other input commands go through the endpoint's input queue.
@@ -176,7 +186,7 @@ Anyone who can open the page can type into your apps. It is therefore served on 
 | --- | --- |
 | `dev` | [Develop an app](#developing-an-app): run it, and rebuild and restart it when files change. |
 | `start [name]`, `stop`, `restart`, `list`, `use`, `resize` | Manage PTY sessions. |
-| `attach <pid>`, `detach` | Manage attached sessions. |
+| `apps`, `attach <pid>`, `detach` | List the running apps with diagnostics enabled; [attach](#attaching-to-a-running-app) to one, or drop the session. |
 | `keys`, `type`, `paste`, `raw` | Send keys (`Tab`, `Enter`, `Ctrl+C`, `Shift+Tab`, `F5`, `a`), text, a paste, or raw terminal input. `keys --element <selector>` focuses that element first. |
 | `click`, `mouse` | Click a cell (`click 10 4`), text (`--text`, `--nth`) or an element (`--element`); send one mouse event. Clicks are real mouse input. |
 | `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg\|png` (`svg` and `png` are images of the screen; `-o file` writes one to a file, and `png` needs it), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
@@ -185,7 +195,7 @@ Anyone who can open the page can type into your apps. It is therefore served on 
 | `elements` | List the elements a user can act on (they handle events or can take focus), each with a selector that matches only it, its text, the rectangle on screen and its events. `*` marks the focused one. `--visible` leaves out the ones that are scrolled out or not laid out. |
 | `focus`, `route` | Show or change focus and the current route. `focus --set\|--next\|--prev` and `route --go` change the app's state directly; to press the key, use `keys Tab`. |
 | `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the frames written to the terminal, how many layouts ran, the latest frame and the uptime. `--follow` streams new entries. |
-| `events` | The keys, text and mouse events the app received (the last 500), with the focused element, the frame on screen, and the source: `terminal`, `browser` or `agent`. Input that a PTY session sends goes through the terminal, so it is `terminal` too; `agent` is input sent to an attached app. Mouse moves are not recorded. The log holds what was typed, passwords included. `--follow` streams new entries. |
+| `events` | The keys, text and mouse events the app received (the last 500), with the focused element, the frame on screen, and the source: `terminal`, `browser` or `agent`. Input that a PTY session sends goes through the terminal, so it is `terminal` too; for an attached app, `browser` is input from the dev UI and `agent` input from the commands. Mouse moves are not recorded. The log holds what was typed, passwords included. `--follow` streams new entries. |
 | `wait`, `assert` | Wait for a condition up to `--timeout` (default 10s), or check it now and exit 1 if it does not hold. `assert --not` inverts it. |
 | `doctor`, `host` | Check the setup; manage the background host. `host status` prints the address of the [dev UI](#dev-ui). |
 | `mcp` | Serve these commands to an AI agent as an [MCP server](#mcp-server) over stdio. |
@@ -332,7 +342,7 @@ A selector is always called `selector`, on `send_keys` (focus that element first
 
 | Group | Tools |
 | --- | --- |
-| Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `attach_app`, `detach_session` |
+| Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `list_apps`, `attach_app`, `detach_session` |
 | Input | `send_keys`, `type_text`, `paste_text`, `send_raw`, `click`, `mouse` (`move`, `down`, `up`, `wheel`) |
 | Screen | `screenshot` (`text`, `ansi`, `svg` as markup, `png` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
 | Recording | `record_start`, `record_stop`, `save_recording` (`last`): write an asciinema `.cast` file and return its `path`, or with `format` `gif` or `mp4` also draw it. `render_recording` draws an existing `.cast`. The drawing tools take `output`, `speed`, `idleLimit`, `fps` and `fontSize` |

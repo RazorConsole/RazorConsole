@@ -17,6 +17,7 @@ using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
+using RazorConsole.Testing.Vt;
 
 namespace RazorConsole.Tests.Diagnostics;
 
@@ -101,6 +102,58 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
             await CallAsync(client, DiagnosticsAppMethods.InspectAt, new InspectAtParams(save.Rect.Left, save.Rect.Top), DiagnosticsJsonContext.Default.InspectAtParams, ct),
             DiagnosticsJsonContext.Default.InspectAtResult);
         at.Stack[0].Id.ShouldBe(save.Id);
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task Endpoint_Display_SendsTheNewestFrameToEachConnection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var state = new DiagnosticsState();
+        var service = await StartAsync(state, new FocusManager());
+        var first = await ConnectAsync(service, ct);
+        await HelloAsync(first, ct);
+        var terminal = new VtEmulator(6, 2);
+
+        // Nothing was presented yet.
+        (await DisplayAsync(first, 0, ct)).Output.ShouldBeNull();
+
+        Present("one");
+        var full = await DisplayAsync(first, 0, ct);
+        (full.Width, full.Height, full.Full).ShouldBe((6, 2, true));
+        Feed(full).ShouldBe("one");
+        (await DisplayAsync(first, 0, ct)).Output.ShouldBeNull();
+
+        // Frames that were replaced before the client asked are skipped, and the answer changes the last screen.
+        Present("two");
+        Present("three");
+        var changes = await DisplayAsync(first, 0, ct);
+        changes.Full.ShouldBeFalse();
+        Feed(changes).ShouldBe("three");
+
+        // A waiting client gets the next frame as soon as there is one.
+        var waiting = DisplayAsync(first, 5000, ct);
+        Present("four");
+        Feed(await waiting).ShouldBe("four");
+
+        // Another connection starts with a whole screen, and a new size starts over.
+        var second = await ConnectAsync(service, ct);
+        await HelloAsync(second, ct);
+        (await DisplayAsync(second, 0, ct)).Full.ShouldBeTrue();
+        Present("five", width: 9);
+        var resized = await DisplayAsync(first, 0, ct);
+        (resized.Width, resized.Full).ShouldBe((9, true));
+
+        void Present(string text, int width = 6)
+        {
+            var source = new DrawWidget(width, 2, canvas => canvas.Write(0, 0, text)).ToFrameSource();
+            state.RecordPresentedFrame(new TerminalFrame(1, source, source.Paint()));
+        }
+
+        string Feed(DisplayResult display)
+        {
+            terminal.Feed(display.Output.ShouldNotBeNull());
+            return terminal.CreateFrame(1, default).GetLine(0).TrimEnd();
+        }
     }
 
     [Fact(Timeout = TestTimeoutMs)]
@@ -727,6 +780,11 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
 
     private Task<DiagnosticsMessage> InputAsync(DiagnosticsConnection client, InputParams parameters, CancellationToken ct)
         => CallAsync(client, DiagnosticsAppMethods.Input, parameters, DiagnosticsJsonContext.Default.InputParams, ct);
+
+    private async Task<DisplayResult> DisplayAsync(DiagnosticsConnection client, int waitMs, CancellationToken ct)
+        => Result(
+            await CallAsync(client, DiagnosticsAppMethods.Display, new DisplayParams(waitMs), DiagnosticsJsonContext.Default.DisplayParams, ct),
+            DiagnosticsJsonContext.Default.DisplayResult);
 
     private async Task<DiagnosticsConnection> ConnectAsync(DiagnosticsEndpointService service, CancellationToken ct)
     {

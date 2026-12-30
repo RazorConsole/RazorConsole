@@ -65,7 +65,20 @@ internal abstract class HostSession : IAsyncDisposable
 
     public abstract Task<PasteResult> PasteAsync(string text, CancellationToken cancellationToken);
 
-    public abstract Task<RawResult> RawAsync(string data, CancellationToken cancellationToken);
+    /// <param name="data">Terminal input.</param>
+    /// <param name="cancellationToken">Cancels sending.</param>
+    /// <param name="source">Who sent it, for the app's event log; only an attached app can tell.</param>
+    public abstract Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null);
+
+    /// <summary>
+    /// The terminal to show elsewhere, or <see langword="null"/> when the app cannot report it.
+    /// </summary>
+    public abstract IMirrorSource? OpenMirror();
+
+    /// <summary>
+    /// Whether <paramref name="app"/> is this session's app.
+    /// </summary>
+    public abstract bool Runs(DiagnosticsDiscoveryInfo app);
 
     public abstract Task<MouseResult> MouseAsync(MouseParams mouse, CancellationToken cancellationToken);
 

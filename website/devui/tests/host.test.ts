@@ -71,12 +71,12 @@ test("a mirror connects again after the connection is lost, until it is closed",
   assert.equal(FakeSocket.all.length, 2)
 })
 
-test("a mirror of a session without a terminal fails and does not try again", async () => {
+test("a mirror of an app that cannot report its screen fails and does not try again", async () => {
   const { connecting } = start()
   FakeSocket.all[0].receive({ type: "unavailable" })
   FakeSocket.all[0].close()
 
-  await assert.rejects(connecting, /terminal of its own/)
+  await assert.rejects(connecting, /cannot show its screen/)
   await pause()
   assert.equal(FakeSocket.all.length, 1)
 })

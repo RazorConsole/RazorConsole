@@ -20,6 +20,7 @@ internal static class DiagnosticsAppMethods
     public const string Elements = "elements";
     public const string Events = "events";
     public const string Screen = "screen";
+    public const string Display = "display";
     public const string Input = "input";
     public const string FocusSet = "focus.set";
     public const string FocusNext = "focus.next";
@@ -31,7 +32,7 @@ internal static class DiagnosticsAppMethods
     /// added when the app's input loop accepts injected input, and the state-changing methods
     /// (<see cref="Changes"/>) when the app has a renderer to run them on.
     /// </summary>
-    public static readonly IReadOnlyList<string> All = [Tree, Find, Inspect, InspectAt, Focus, Route, Errors, Logs, Stats, Screen, Elements, Events];
+    public static readonly IReadOnlyList<string> All = [Tree, Find, Inspect, InspectAt, Focus, Route, Errors, Logs, Stats, Screen, Display, Elements, Events];
 
     /// <summary>
     /// Methods that change focus or the route in-process, on the renderer's dispatcher. Unlike <see cref="Input"/>
@@ -99,6 +100,7 @@ internal sealed record DiagnosticsUnavailableData(string Reason);
 /// <param name="AppName">The entry assembly's name, when known.</param>
 /// <param name="CoreVersion">The RazorConsole.Core version the app runs.</param>
 /// <param name="SessionToken">The CLI session token from the app's environment, used to pair it with its PTY.</param>
+/// <param name="Directory">The directory the app was started in.</param>
 internal sealed record DiagnosticsDiscoveryInfo(
     int Pid,
     DateTimeOffset ProcessStartTime,
@@ -106,7 +108,8 @@ internal sealed record DiagnosticsDiscoveryInfo(
     string Endpoint,
     string? AppName,
     string CoreVersion,
-    string? SessionToken = null);
+    string? SessionToken = null,
+    string? Directory = null);
 
 /// <summary>
 /// A layout rectangle in screen cells.
@@ -389,3 +392,18 @@ internal sealed record EventsResult(IReadOnlyList<EventResult> Events, long Next
 /// The <c>data</c> of an <see cref="DiagnosticsErrorCodes.AmbiguousSelector"/> error.
 /// </summary>
 internal sealed record AmbiguousSelectorData(IReadOnlyList<DiagnosticsMatch> Candidates);
+
+/// <summary>
+/// Follows what the app's terminal shows. Each connection has its own position: an answer has what changed since the
+/// connection's last one, and frames that were replaced in between are skipped.
+/// </summary>
+/// <param name="WaitMs">How long to wait for a frame, at most 5 s.</param>
+internal sealed record DisplayParams(int WaitMs = 0);
+
+/// <param name="Width">The terminal's width.</param>
+/// <param name="Height">The terminal's height.</param>
+/// <param name="MouseEvents">Whether the app handles mouse input.</param>
+/// <param name="Full">Whether <paramref name="Output"/> draws the whole screen, as the first answer and the one after a
+/// resize do, instead of what changed.</param>
+/// <param name="Output">Terminal output, or <see langword="null"/> when there is no new frame.</param>
+internal sealed record DisplayResult(int Width, int Height, bool MouseEvents, bool Full, string? Output = null);

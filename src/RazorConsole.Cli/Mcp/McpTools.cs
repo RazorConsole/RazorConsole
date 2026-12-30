@@ -244,6 +244,14 @@ internal static class McpTools
                 arguments.Integer("rows", 1, 1000, required: true) ?? 0),
             idempotent: true),
         Define(
+            "list_apps",
+            "List running apps",
+            "Lists the running RazorConsole apps that have diagnostics enabled (Development or Debug), however they were started: pid, name, start time, directory, the session they belong to, and whether they answer. Use it to find the pid for attach_app.",
+            McpToolKind.ReadOnly,
+            static schema => { },
+            static _ => new AppsRequest(),
+            scoped: false),
+        Define(
             "attach_app",
             "Attach to a running app",
             "Attaches to a RazorConsole app that already runs with diagnostics enabled (Development or Debug) through its diagnostics endpoint. The session has the app layer only: no raw output, frames or resize. Returns the session name to pass as `session`.",

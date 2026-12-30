@@ -325,6 +325,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private async Task ServeConnectionAsync(DiagnosticsConnection connection, CancellationToken cancellationToken)
     {
         var helloDone = false;
+        var display = new DiagnosticsDisplay(_state!, _options);
         while (true)
         {
             DiagnosticsMessage? message;
@@ -371,6 +372,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
 
             var result = message.Method switch
             {
+                DiagnosticsAppMethods.Display => await DisplayAsync(display, message, id, cancellationToken).ConfigureAwait(false),
                 DiagnosticsAppMethods.Input => await InputAsync(message, id, cancellationToken).ConfigureAwait(false),
                 DiagnosticsAppMethods.FocusSet or DiagnosticsAppMethods.FocusNext or DiagnosticsAppMethods.FocusPrevious
                     or DiagnosticsAppMethods.Navigate when _renderer is not null
@@ -491,6 +493,24 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             id,
             new FocusChangeResult(changed, _queries!.Queries.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
             DiagnosticsJsonContext.Default.FocusChangeResult);
+
+    private async Task<DiagnosticsMessage> DisplayAsync(DiagnosticsDisplay display, DiagnosticsMessage message, long id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var parameters = message.GetParams(DiagnosticsJsonContext.Default.DisplayParams) ?? new DisplayParams();
+            return Success(id, await display.NextAsync(parameters, cancellationToken).ConfigureAwait(false), DiagnosticsJsonContext.Default.DisplayResult);
+        }
+        catch (DiagnosticsProtocolException ex)
+        {
+            return DiagnosticsMessage.Failure(id, ex.ToError());
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogRequestFailed(_logger, message.Method, ex);
+            return Failure(id, DiagnosticsErrorCodes.Internal, ex.Message);
+        }
+    }
 
     // Answers once the input's handlers have started, or with a timeout error.
     private async Task<DiagnosticsMessage> InputAsync(DiagnosticsMessage message, long id, CancellationToken cancellationToken)
@@ -697,7 +717,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             endpoint,
             Assembly.GetEntryAssembly()?.GetName().Name,
             CoreVersion,
-            ValidSessionToken(_settings.SessionToken ?? Environment.GetEnvironmentVariable(SessionTokenEnvironmentVariableName)));
+            ValidSessionToken(_settings.SessionToken ?? Environment.GetEnvironmentVariable(SessionTokenEnvironmentVariableName)),
+            Environment.CurrentDirectory);
         var payload = JsonSerializer.SerializeToUtf8Bytes(info, DiagnosticsJsonContext.Default.DiagnosticsDiscoveryInfo);
 
         // Written aside and moved into place, so readers never see a partial file.

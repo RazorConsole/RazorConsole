@@ -33,6 +33,8 @@ Drive the real app, look at the real screen, and report what you observed, not w
 5. `wait_for` the result, or `assert` it. A failed `assert` returns `passed: false` with the screen; it is not an error. If input seems to do nothing, `get_events` shows whether the app received it and what had focus.
 6. `stop_session` when done.
 
+When the user's app is already running outside a session (from an IDE or `dotnet run`), do not start a second copy: `list_apps` gives its pid, `attach_app` returns a session for it, and `detach_session` drops that session without stopping the app. It has no raw output, frames or resize.
+
 Always pass `session` on every call: the current session is shared with the developer.
 
 `wait_for` and `assert` take one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route` (`assert` also takes `not`). Durations are strings with a unit (`500ms`, `10s`, `2m`) or a number of seconds; they are never milliseconds. The default is 10s, at most 5m for `wait_for` and `assert`, 10m for the other tools.

@@ -14,7 +14,7 @@ namespace RazorConsole.Cli.DevUi;
 /// One message of a mirrored terminal to the page.
 /// </summary>
 /// <param name="Type"><c>screen</c>: start over with this size and content. <c>output</c>: more output.
-/// <c>unavailable</c>: the session has no terminal. <c>ended</c>: the session is gone.</param>
+/// <c>unavailable</c>: the app cannot report its screen. <c>ended</c>: the session is gone.</param>
 /// <param name="Cols">For <c>screen</c>: the width in columns.</param>
 /// <param name="Rows">For <c>screen</c>: the height in rows.</param>
 /// <param name="Data">For <c>screen</c> and <c>output</c>: terminal output.</param>
@@ -52,6 +52,7 @@ internal static class TerminalMirror
     private static readonly TimeSpan BoundaryInterval = TimeSpan.FromMilliseconds(5);
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(1);
     private const int BoundaryAttempts = 20;
+    private const string BrowserSource = "browser";
     private const int MaxOutputBytes = 256 * 1024;
 
     public static async Task RunAsync(WebSocket socket, Func<HostSession?> findSession, CancellationToken cancellationToken)
@@ -75,14 +76,14 @@ internal static class TerminalMirror
     {
         while (await DevUiServer.ReadTextAsync(socket, cancellationToken).ConfigureAwait(false) is { } input)
         {
-            if (input.Length == 0 || findSession() is not PtySession session)
+            if (input.Length == 0 || findSession() is not { } session)
             {
                 continue;
             }
 
             try
             {
-                await session.RawAsync(input, cancellationToken).ConfigureAwait(false);
+                await session.RawAsync(input, cancellationToken, BrowserSource).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is DiagnosticsProtocolException or IOException or ObjectDisposedException or InvalidOperationException)
             {
@@ -117,18 +118,23 @@ internal static class TerminalMirror
     /// <returns>The new state, and what to show, if anything.</returns>
     public static async Task<MirrorResult> NextAsync(HostSession? session, MirrorState? after, CancellationToken cancellationToken)
     {
-        if (session is not PtySession pty)
+        if (session?.OpenMirror() is not { } source)
         {
             return new MirrorResult(null, new MirrorMessage(session is null ? "ended" : "unavailable"));
         }
 
+        if (source.Output is not { } output)
+        {
+            await Task.Delay(CheckInterval, cancellationToken).ConfigureAwait(false);
+            return new MirrorResult(after, null);
+        }
+
         // The size is read after the output: output that belongs to a new size is dropped for a new screen.
-        var output = pty.RawOutput;
         var position = after?.Position ?? 0;
         var (offset, next, data) = output.Read(position, MaxOutputBytes);
-        if (after is null || after != new MirrorState(output.Id, pty.Terminal.Width, pty.Terminal.Height, offset))
+        if (after is null || after != new MirrorState(output.Id, source.Size.Width, source.Size.Height, offset))
         {
-            var snapshot = await ReadSnapshotAsync(pty, output, cancellationToken).ConfigureAwait(false);
+            var snapshot = await ReadSnapshotAsync(source, output, cancellationToken).ConfigureAwait(false);
             var (width, height) = (snapshot.Frame.Width, snapshot.Frame.Height);
             return new MirrorResult(new MirrorState(output.Id, width, height, snapshot.Position), new MirrorMessage("screen", width, height, Draw(snapshot)));
         }
@@ -143,11 +149,11 @@ internal static class TerminalMirror
     }
 
     // A read of the terminal's output can end inside an escape sequence; the rest follows at once.
-    private static async Task<PtyTerminalSnapshot> ReadSnapshotAsync(PtySession session, OutputRing output, CancellationToken cancellationToken)
+    private static async Task<PtyTerminalSnapshot> ReadSnapshotAsync(IMirrorSource source, OutputRing output, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
-            if (session.ReadSnapshot(output, out var snapshot) || attempt == BoundaryAttempts)
+            if (source.ReadSnapshot(output, out var snapshot) || attempt == BoundaryAttempts)
             {
                 return snapshot;
             }

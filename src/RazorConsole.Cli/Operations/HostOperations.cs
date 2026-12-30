@@ -41,6 +41,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 StopRequest stop => await StopAsync(stop, options, cancellationToken).ConfigureAwait(false),
                 RestartRequest restart => await RestartAsync(restart, options, cancellationToken).ConfigureAwait(false),
                 ListRequest => await ListAsync(options, cancellationToken).ConfigureAwait(false),
+                AppsRequest => await AppsAsync(options, cancellationToken).ConfigureAwait(false),
                 UseRequest use => await UseAsync(use, options, cancellationToken).ConfigureAwait(false),
                 HostStatusRequest => await HostStatusAsync(options, cancellationToken).ConfigureAwait(false),
                 HostStopRequest => await HostStopAsync(options, cancellationToken).ConfigureAwait(false),
@@ -204,6 +205,40 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 Deadline(options.Timeout),
                 cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task<CliResult> AppsAsync(CliGlobalOptions options, CancellationToken cancellationToken)
+    {
+        // The host knows which app belongs to which session. Without one there are no sessions.
+        AppsResult result;
+        var client = await connector.ConnectExistingAsync(cancellationToken).ConfigureAwait(false);
+        if (client is null)
+        {
+            result = await AppRegistry.ListAsync(Files.StateDirectory, static _ => null, check: true, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await using (client.ConfigureAwait(false))
+            {
+                result = await client.RequestAsync(HostMethods.Apps, new AppsParams(Check: true), HostJsonContext.Default.AppsParams, HostJsonContext.Default.AppsResult, Deadline(options.Timeout), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var text = result.Apps.Count == 0
+            ? "no running apps with diagnostics (Development or Debug builds have them)"
+            : string.Join(Environment.NewLine, result.Apps.Select(Describe));
+        return CliResult.Success(null, Json(result, HostJsonContext.Default.AppsResult), text);
+    }
+
+    private static string Describe(RunningApp app)
+    {
+        var details = new[]
+        {
+            $"started {app.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}",
+            app.Session is { } session ? $"session {session}" : null,
+            app.Answers == false ? "does not answer" : null,
+        };
+        return $"{app.Pid.ToString(CultureInfo.InvariantCulture)} {app.Name ?? "?"} ({string.Join(", ", details.OfType<string>())}) {app.Directory}".TrimEnd();
     }
 
     private async Task<CliResult> UseAsync(UseRequest request, CliGlobalOptions options, CancellationToken cancellationToken)
