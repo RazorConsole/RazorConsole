@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
+using RazorConsole.Core.Input;
 using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Diagnostics;
@@ -155,7 +156,134 @@ internal sealed class DiagnosticsAppQueries(
             state.Frames,
             (long)state.Uptime.TotalMilliseconds,
             "WidgetLayout",
-            state.LatestFrame?.Sequence ?? 0);
+            state.LatestFrame?.Sequence ?? 0,
+            state.PresentedFrames,
+            state.LayoutCount?.Invoke());
+    }
+
+    /// <summary>
+    /// The elements that handle events or can take focus, each with a selector that matches only it.
+    /// </summary>
+    public ElementsResult Elements(ElementsParams parameters, DiagnosticsFrame? frame = null)
+    {
+        var index = CreateIndex(frame ?? state.LatestFrame);
+        var hooks = new Dictionary<string, int>(StringComparer.Ordinal);
+        var keys = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in index.Nodes.Where(static e => e.Node.Kind == VNodeKind.Element))
+        {
+            Count(hooks, HookOf(entry.Node));
+            Count(keys, entry.Node.Key);
+        }
+
+        var elements = new List<DiagnosticsElement>();
+        foreach (var entry in index.Nodes)
+        {
+            var node = entry.Node;
+            var focusKey = index.FocusKeyOf(node);
+            if (node.Kind != VNodeKind.Element || (node.Events.Count == 0 && focusKey is null))
+            {
+                continue;
+            }
+
+            var rect = index.VisibleRectOf(node);
+            if (rect is null && parameters.IncludeHidden == false)
+            {
+                continue;
+            }
+
+            var container = index.ElementAncestors(entry).FirstOrDefault(e => index.IsScrollContainer(e.Node));
+            elements.Add(new DiagnosticsElement(
+                SelectorOf(entry),
+                node.ID,
+                node.TagName,
+                DiagnosticsTreeIndex.TextOf(node),
+                rect,
+                rect is not null,
+                node.Events.Select(e => e.Name).ToArray(),
+                focusKey is not null,
+                focusKey is not null && node.ID == index.FocusedId,
+                focusKey,
+                container is null ? null : SelectorOf(container)));
+        }
+
+        return new ElementsResult(elements, index.Frame);
+
+        // A hook or key used twice would match both elements, so such an element is named by its position.
+        string SelectorOf(DiagnosticsTreeEntry entry)
+            => HookOf(entry.Node) is { Length: > 0 } hook && hooks[hook] == 1 ? "hook:" + hook
+                : entry.Node.Key is { Length: > 0 } key && keys[key] == 1 ? "key:" + key
+                : "path:" + entry.Path;
+
+        static string? HookOf(VNode node)
+            => node.Attributes.TryGetValue(IVNodeIdAccessor.HookAttributeName, out var hook) ? hook : null;
+
+        static void Count(Dictionary<string, int> counts, string? name)
+        {
+            if (name is not null)
+            {
+                counts[name] = counts.GetValueOrDefault(name) + 1;
+            }
+        }
+    }
+
+    /// <summary>The input the app received, mouse moves left out, oldest first.</summary>
+    public EventsResult Events(EventsParams parameters)
+    {
+        var entries = state.Inputs.Read(AfterSequence(parameters.Since));
+        return new EventsResult(Array.ConvertAll(entries, ToEvent), Next(entries, parameters.Since));
+    }
+
+    private static EventResult ToEvent(DiagnosticsRingEntry<DiagnosticsInputEntry> entry)
+    {
+        var input = entry.Value;
+        var result = new EventResult(entry.Sequence, input.Timestamp, input.Source.ToString().ToLowerInvariant(), "key", input.Frame, FocusKey: input.FocusKey);
+        return input.Event switch
+        {
+            KeyInputEvent key => result with { Key = KeyName(key.Key) },
+            KeyBatchInputEvent batch => result with { Kind = "text", Text = string.Concat(batch.Keys.Select(static key => key.KeyChar)) },
+            MouseInputEvent mouse => result with
+            {
+                Kind = "mouse",
+                Mouse = new DiagnosticsMouseInput(
+                    mouse.Mouse.Kind.ToString().ToLowerInvariant(),
+                    mouse.Mouse.X,
+                    mouse.Mouse.Y,
+                    mouse.Mouse.Kind == TerminalMouseKind.Wheel ? null : mouse.Mouse.Button switch { 1 => "middle", 2 => "right", _ => "left" },
+                    mouse.Mouse.Kind == TerminalMouseKind.Wheel ? mouse.Mouse.DeltaY : null,
+                    Modifiers(mouse.Mouse.Modifiers) is { Count: > 0 } modifiers ? modifiers.ConvertAll(static name => name.ToLowerInvariant()) : null),
+            },
+            _ => result,
+        };
+    }
+
+    private static string KeyName(ConsoleKeyInfo key)
+    {
+        // A printable character already shows Shift.
+        var printable = !char.IsControl(key.KeyChar) && key.KeyChar != ' ';
+        var name = printable ? key.KeyChar.ToString() : key.Key == ConsoleKey.None ? $"U+{(int)key.KeyChar:X4}" : key.Key.ToString();
+        var modifiers = Modifiers(printable ? key.Modifiers & ~ConsoleModifiers.Shift : key.Modifiers);
+        return string.Join('+', modifiers.Append(name));
+    }
+
+    private static List<string> Modifiers(ConsoleModifiers modifiers)
+    {
+        var names = new List<string>();
+        if (modifiers.HasFlag(ConsoleModifiers.Control))
+        {
+            names.Add("Ctrl");
+        }
+
+        if (modifiers.HasFlag(ConsoleModifiers.Alt))
+        {
+            names.Add("Alt");
+        }
+
+        if (modifiers.HasFlag(ConsoleModifiers.Shift))
+        {
+            names.Add("Shift");
+        }
+
+        return names;
     }
 
     private DiagnosticsTreeIndex CreateIndex(DiagnosticsFrame? frame) => new(frame, focusManager.GetFocusTargets());

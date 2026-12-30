@@ -51,8 +51,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 DetachRequest detach => await DetachAsync(detach, options, cancellationToken).ConfigureAwait(false),
                 WaitRequest wait => await WaitAsync(wait, options, cancellationToken).ConfigureAwait(false),
                 AssertRequest assert => await AssertAsync(assert, options, cancellationToken).ConfigureAwait(false),
-                ErrorsRequest or LogsRequest => await EntriesAsync(request, options, stream, cancellationToken).ConfigureAwait(false),
-                TreeRequest or FindRequest or InspectRequest or InspectAtRequest or FocusRequest or RouteRequest or StatsRequest
+                ErrorsRequest or LogsRequest or EventsRequest => await EntriesAsync(request, options, stream, cancellationToken).ConfigureAwait(false),
+                TreeRequest or FindRequest or InspectRequest or InspectAtRequest or FocusRequest or RouteRequest or StatsRequest or ElementsRequest
                     => await AppVerbAsync(request, options, cancellationToken).ConfigureAwait(false),
                 _ when IsSessionRequest(request) => await SessionAsync(request, options, cancellationToken).ConfigureAwait(false),
                 _ => NotImplemented($"'{request.GetType().Name}'"),
@@ -619,6 +619,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             FocusRequest => Call(DiagnosticsAppMethods.Focus),
             RouteRequest { Go: { } go } => Call(DiagnosticsAppMethods.Navigate, Json(new NavigateParams(go), app.NavigateParams)),
             RouteRequest => Call(DiagnosticsAppMethods.Route),
+            ElementsRequest elements => Call(DiagnosticsAppMethods.Elements, Json(new ElementsParams(!elements.VisibleOnly), app.ElementsParams)),
             _ => Call(DiagnosticsAppMethods.Stats),
         };
 
@@ -658,6 +659,9 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             case RouteRequest:
                 return CliResult.Success(name, raw, AppText.Route(AppLayer.Deserialize(raw, app.RouteResult, method)));
 
+            case ElementsRequest:
+                return CliResult.Success(name, raw, AppText.Elements(AppLayer.Deserialize(raw, app.ElementsResult, method)));
+
             default:
                 return CliResult.Success(name, raw, AppText.Stats(AppLayer.Deserialize(raw, app.StatsResult, method)));
         }
@@ -674,28 +678,37 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             Deadline(timeout),
             cancellationToken);
 
-    // errors and logs: once, or with --follow as a stream of entries that ends at Ctrl+C or an explicit --timeout.
+    // errors, logs and events: once, or with --follow as a stream of entries that ends at Ctrl+C or an explicit --timeout.
     private async Task<CliResult> EntriesAsync(CliRequest request, CliGlobalOptions options, ICliStream? stream, CancellationToken cancellationToken)
     {
         var name = ResolveSession(options);
         var app = DiagnosticsJsonContext.Default;
-        var logs = request as LogsRequest;
-        var errors = request as ErrorsRequest;
-        var method = logs is null ? DiagnosticsAppMethods.Errors : DiagnosticsAppMethods.Logs;
-        var items = logs is null ? "errors" : "entries";
-        var follow = logs?.Follow ?? errors!.Follow;
-        var since = logs?.Since ?? errors?.Since;
+        var (method, items, none, follow, since) = request switch
+        {
+            LogsRequest logs => (DiagnosticsAppMethods.Logs, "entries", "no log entries", logs.Follow, logs.Since),
+            EventsRequest events => (DiagnosticsAppMethods.Events, "events", "no input events", events.Follow, events.Since),
+            ErrorsRequest errors => (DiagnosticsAppMethods.Errors, "errors", "no errors", errors.Follow, errors.Since),
+            _ => throw new ArgumentOutOfRangeException(nameof(request)),
+        };
 
-        JsonElement Parameters(long? cursor) => logs is null
-            ? Json(new ErrorsParams(cursor), app.ErrorsParams)
-            : Json(new LogsParams(cursor, logs.Level, logs.Category), app.LogsParams);
-        string Line(JsonElement item) => logs is null ? AppText.ErrorLine(item) : AppText.LogLine(item);
+        JsonElement Parameters(long? cursor) => request switch
+        {
+            LogsRequest logs => Json(new LogsParams(cursor, logs.Level, logs.Category), app.LogsParams),
+            EventsRequest => Json(new EventsParams(cursor), app.EventsParams),
+            _ => Json(new ErrorsParams(cursor), app.ErrorsParams),
+        };
+        string Line(JsonElement item) => request switch
+        {
+            LogsRequest => AppText.LogLine(item),
+            EventsRequest => AppText.EventLine(item.Deserialize(app.EventResult)!),
+            _ => AppText.ErrorLine(item),
+        };
 
         if (!follow || stream is null)
         {
             var raw = await OnHostAsync(name, options.Timeout, client => AppRequestAsync(client, name, method, Parameters(since), options.Timeout, cancellationToken), cancellationToken).ConfigureAwait(false);
             var lines = raw.GetProperty(items).EnumerateArray().Select(Line).ToList();
-            return CliResult.Success(name, raw, lines.Count == 0 ? (logs is null ? "no errors" : "no log entries") : string.Join('\n', lines));
+            return CliResult.Success(name, raw, lines.Count == 0 ? none : string.Join('\n', lines));
         }
 
         // The default timeout is for single calls; only a timeout the user chose bounds a follow.

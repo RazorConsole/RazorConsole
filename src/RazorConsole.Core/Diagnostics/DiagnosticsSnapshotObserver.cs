@@ -53,6 +53,7 @@ internal sealed partial class DiagnosticsSnapshotObserver(
                 return;
             }
 
+            state.LayoutCount = () => renderer.Layouter.LayoutCount;
             _replaying = true;
             try
             {

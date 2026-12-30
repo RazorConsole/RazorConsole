@@ -108,6 +108,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         // Injected input goes to the app's input router, behind input already waiting.
         if (state is not null && input is not null)
         {
+            state.FocusedKey = () => focusManager.CurrentFocusKey;
+            input.Observer = state;
             _input = new DiagnosticsInputQueue(input);
         }
     }
@@ -425,7 +427,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     {
         DiagnosticsFrame? frame = null;
         if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-                or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus
+                or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus or DiagnosticsAppMethods.Elements
             && _state!.LatestFrame is null)
         {
             // An empty tree here would read as "the app renders nothing"; the client waits and asks again.
@@ -433,7 +435,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         }
 
         if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-            or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus)
+            or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus or DiagnosticsAppMethods.Elements)
         {
             frame = await GetCurrentFrameAsync().ConfigureAwait(false);
         }
@@ -481,6 +483,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 DiagnosticsAppMethods.Errors => Success(id, queries.Errors(message.GetParams(context.ErrorsParams) ?? new ErrorsParams()), context.ErrorsResult),
                 DiagnosticsAppMethods.Logs => Success(id, queries.Logs(message.GetParams(context.LogsParams) ?? new LogsParams()), context.LogsResult),
                 DiagnosticsAppMethods.Stats => Success(id, queries.Stats(), context.StatsResult),
+                DiagnosticsAppMethods.Elements => Success(id, queries.Elements(message.GetParams(context.ElementsParams) ?? new ElementsParams(), frame), context.ElementsResult),
+                DiagnosticsAppMethods.Events => Success(id, queries.Events(message.GetParams(context.EventsParams) ?? new EventsParams()), context.EventsResult),
                 DiagnosticsAppMethods.Screen => Success(id, queries.Screen(message.GetParams(context.ScreenParams) ?? new ScreenParams()), context.ScreenResult),
                 DiagnosticsProtocol.HelloMethod => Failure(id, DiagnosticsErrorCodes.InvalidRequest, "hello was already sent."),
                 _ => Failure(id, DiagnosticsErrorCodes.MethodNotFound, $"Unknown method '{message.Method}'."),
@@ -610,7 +614,13 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 throw DiagnosticsInputQueue.Unavailable(DiagnosticsUnavailableReasons.MouseDisabled);
             }
 
-            var item = _input.Enqueue(parameters.Data, mouse);
+            var source = parameters.Source switch
+            {
+                null or "agent" => InputSource.Agent,
+                "browser" => InputSource.Browser,
+                _ => throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, $"Unknown input source '{parameters.Source}'."),
+            };
+            var item = _input.Enqueue(parameters.Data, mouse, source);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(parameters.TimeoutMs is { } ms ? TimeSpan.FromMilliseconds(ms) : DefaultInputTimeout);
             try

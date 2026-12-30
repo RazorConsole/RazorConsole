@@ -351,6 +351,10 @@ internal sealed partial class CliCommandLine
             return new FindRequest(context.Get(findSelector)!, context.Get(first));
         });
 
+        var visibleOnly = new Option<bool>("--visible") { Description = "Leave out the elements that are not on screen." };
+        Add(_root, new Command("elements", "List the elements a user can act on, each with a selector for it.") { visibleOnly }, context =>
+            new ElementsRequest(context.Get(visibleOnly)));
+
         var inspectSelector = new Argument<string>("selector") { Description = "The element to inspect." };
         Add(_root, new Command("inspect", "Show one element in detail.") { inspectSelector }, context =>
             new InspectRequest(context.Get(inspectSelector)!));
@@ -383,6 +387,11 @@ internal sealed partial class CliCommandLine
         var errorsFollow = new Option<bool>("--follow") { Description = "Keep streaming new entries as NDJSON until Ctrl+C or --timeout." };
         Add(_root, new Command("errors", "Show errors the app caught.") { errorsSince, errorsFollow }, context =>
             new ErrorsRequest(context.Get(errorsSince), context.Get(errorsFollow)));
+
+        var eventsSince = OptionalLongOption("--since", "Only entries after this sequence number.", "seq");
+        var eventsFollow = new Option<bool>("--follow") { Description = "Keep streaming new entries as NDJSON until Ctrl+C or --timeout." };
+        Add(_root, new Command("events", "Show the input the app received: keys, text and mouse, and where it came from.") { eventsSince, eventsFollow }, context =>
+            new EventsRequest(context.Get(eventsSince), context.Get(eventsFollow)));
 
         var logsSince = OptionalLongOption("--since", "Only entries after this sequence number.", "seq");
         var level = new Option<string?>("--level") { Description = "The minimum level: Trace, Debug, Information, Warning, Error or Critical." };

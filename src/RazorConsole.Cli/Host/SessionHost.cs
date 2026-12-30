@@ -531,6 +531,8 @@ internal sealed class SessionHost
         DiagnosticsAppMethods.Errors,
         DiagnosticsAppMethods.Logs,
         DiagnosticsAppMethods.Stats,
+        DiagnosticsAppMethods.Elements,
+        DiagnosticsAppMethods.Events,
     };
 
     private static readonly TimeSpan DefaultAppTimeout = TimeSpan.FromSeconds(10);

@@ -22,7 +22,7 @@ public sealed class McpToolCatalogTests
         // Wait and assert
         "wait_for", "assert",
         // App layer
-        "get_tree", "find_elements", "inspect_element", "inspect_at", "get_focus", "set_focus", "get_route", "navigate", "get_errors", "get_logs", "get_stats",
+        "get_tree", "find_elements", "get_elements", "inspect_element", "inspect_at", "get_focus", "set_focus", "get_route", "navigate", "get_errors", "get_logs", "get_events", "get_stats",
         // Environment
         "doctor",
     ];

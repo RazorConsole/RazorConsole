@@ -17,6 +17,8 @@ internal static class DiagnosticsAppMethods
     public const string Errors = "errors";
     public const string Logs = "logs";
     public const string Stats = "stats";
+    public const string Elements = "elements";
+    public const string Events = "events";
     public const string Screen = "screen";
     public const string Input = "input";
     public const string FocusSet = "focus.set";
@@ -29,7 +31,7 @@ internal static class DiagnosticsAppMethods
     /// added when the app's input loop accepts injected input, and the state-changing methods
     /// (<see cref="Changes"/>) when the app has a renderer to run them on.
     /// </summary>
-    public static readonly IReadOnlyList<string> All = [Tree, Find, Inspect, InspectAt, Focus, Route, Errors, Logs, Stats, Screen];
+    public static readonly IReadOnlyList<string> All = [Tree, Find, Inspect, InspectAt, Focus, Route, Errors, Logs, Stats, Screen, Elements, Events];
 
     /// <summary>
     /// Methods that change focus or the route in-process, on the renderer's dispatcher. Unlike <see cref="Input"/>
@@ -253,7 +255,8 @@ internal sealed record DiagnosticsMouseInput(
 /// <param name="Data">Terminal input, at most 64 Ki characters.</param>
 /// <param name="Mouse">A mouse action; needs mouse events enabled in the app.</param>
 /// <param name="TimeoutMs">How long to wait for the handlers, default 10 s.</param>
-internal sealed record InputParams(string? Data = null, DiagnosticsMouseInput? Mouse = null, int? TimeoutMs = null);
+/// <param name="Source">Who sent it, for the event log: <c>agent</c> (default) or <c>browser</c>.</param>
+internal sealed record InputParams(string? Data = null, DiagnosticsMouseInput? Mouse = null, int? TimeoutMs = null, string? Source = null);
 
 /// <summary>
 /// Returned once the input's handlers have started; an <c>async</c> handler may still be running.
@@ -312,7 +315,75 @@ internal sealed record LogsResult(IReadOnlyList<LogResult> Entries, long Next);
 /// <param name="UptimeMs">Milliseconds since the app's diagnostics started.</param>
 /// <param name="Pipeline">The rendering pipeline in use; always <c>WidgetLayout</c>.</param>
 /// <param name="Frame">The sequence of the latest published frame.</param>
-internal sealed record StatsResult(long Frames, long UptimeMs, string Pipeline, long Frame);
+/// <param name="Presented">Frames written to the terminal, repaints without a new render included.</param>
+/// <param name="Layouts">How many times a tree was laid out.</param>
+/// <remarks>The last two are missing in answers from apps with an older RazorConsole.Core.</remarks>
+internal sealed record StatsResult(long Frames, long UptimeMs, string Pipeline, long Frame, long? Presented = null, long? Layouts = null);
+
+/// <param name="IncludeHidden">Also return the elements that are not on screen. Default true.</param>
+internal sealed record ElementsParams(bool? IncludeHidden = null);
+
+/// <summary>
+/// The elements a user can act on: the ones that handle events or can take focus, in document order.
+/// </summary>
+internal sealed record ElementsResult(IReadOnlyList<DiagnosticsElement> Elements, long Frame);
+
+/// <summary>
+/// One element a user can act on.
+/// </summary>
+/// <param name="Selector">
+/// A selector that matches only this element in this frame: its hook, else its <c>@key</c>, else its position.
+/// </param>
+/// <param name="Id">The element's id.</param>
+/// <param name="Tag">The tag name.</param>
+/// <param name="Text">Its text, shortened.</param>
+/// <param name="Rect">The part of it on screen; missing when nothing of it is.</param>
+/// <param name="Visible">Whether any of it is on screen.</param>
+/// <param name="Events">The events it handles.</param>
+/// <param name="Focusable">Whether it can take focus.</param>
+/// <param name="Focused">Whether it has focus.</param>
+/// <param name="FocusKey">The key that focuses it.</param>
+/// <param name="ScrollContainer">The selector of the nearest element that scrolls it.</param>
+internal sealed record DiagnosticsElement(
+    string Selector,
+    string Id,
+    string? Tag,
+    string? Text,
+    DiagnosticsRect? Rect,
+    bool Visible,
+    IReadOnlyList<string> Events,
+    bool Focusable,
+    bool Focused,
+    string? FocusKey = null,
+    string? ScrollContainer = null);
+
+/// <summary>Parameters of <c>events</c>. <see cref="Since"/> is inclusive, see <see cref="ErrorsParams"/>.</summary>
+internal sealed record EventsParams(long? Since = null);
+
+/// <summary>
+/// One input event the app received.
+/// </summary>
+/// <param name="Seq">Its sequence number.</param>
+/// <param name="Time">When it was dispatched, in UTC.</param>
+/// <param name="Source"><c>terminal</c>, <c>browser</c> or <c>agent</c>.</param>
+/// <param name="Kind"><c>key</c>, <c>text</c> (keys that arrived together) or <c>mouse</c>.</param>
+/// <param name="Frame">The frame on screen when it was dispatched.</param>
+/// <param name="Key">For <c>key</c>: the key with its modifiers, such as <c>Ctrl+C</c>.</param>
+/// <param name="Text">For <c>text</c>: the characters.</param>
+/// <param name="Mouse">For <c>mouse</c>: the action.</param>
+/// <param name="FocusKey">The key of the element that had focus.</param>
+internal sealed record EventResult(
+    long Seq,
+    DateTimeOffset Time,
+    string Source,
+    string Kind,
+    long Frame,
+    string? Key = null,
+    string? Text = null,
+    DiagnosticsMouseInput? Mouse = null,
+    string? FocusKey = null);
+
+internal sealed record EventsResult(IReadOnlyList<EventResult> Events, long Next);
 
 /// <summary>
 /// The <c>data</c> of an <see cref="DiagnosticsErrorCodes.AmbiguousSelector"/> error.

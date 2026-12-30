@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
+using RazorConsole.Core.Layout;
 using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Diagnostics;
@@ -18,6 +19,8 @@ internal sealed class DiagnosticsTreeIndex
     private const int MaxMatchTextLength = 200;
 
     private readonly Dictionary<string, DiagnosticsRect> _rects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LayoutRect> _visibleBounds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _scrollContainers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _focusKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<VNode, DiagnosticsTreeEntry> _entries = new(ReferenceEqualityComparer.Instance);
 
@@ -32,6 +35,15 @@ internal sealed class DiagnosticsTreeIndex
             if (layout is { Left: { } left, Top: { } top, Width: { } width, Height: { } height })
             {
                 _rects.TryAdd(layout.VNodeId, new DiagnosticsRect(left, top, width, height, layout.ZIndex));
+                if (layout.VisibleBounds is { } visible)
+                {
+                    _visibleBounds.TryAdd(layout.VNodeId, visible);
+                }
+            }
+
+            if (layout.Scroll is not null)
+            {
+                _scrollContainers.Add(layout.VNodeId);
             }
         }
 
@@ -65,6 +77,24 @@ internal sealed class DiagnosticsTreeIndex
 
     public DiagnosticsRect? RectOf(VNode node)
         => node.Kind == VNodeKind.Element && _rects.TryGetValue(node.ID, out var rect) ? rect : null;
+
+    /// <summary>The part of the node that scrolling leaves on screen, or <see langword="null"/> when nothing is.</summary>
+    public DiagnosticsRect? VisibleRectOf(VNode node)
+    {
+        if (RectOf(node) is not { } rect)
+        {
+            return null;
+        }
+
+        if (_visibleBounds.TryGetValue(node.ID, out var visible))
+        {
+            rect = new DiagnosticsRect(visible.X, visible.Y, visible.Width, visible.Height, rect.ZIndex);
+        }
+
+        return rect.Width > 0 && rect.Height > 0 ? rect : null;
+    }
+
+    public bool IsScrollContainer(VNode node) => node.Kind == VNodeKind.Element && _scrollContainers.Contains(node.ID);
 
     public string? FocusKeyOf(VNode node)
         => node.Kind == VNodeKind.Element && _focusKeys.TryGetValue(node.ID, out var key) ? key : null;

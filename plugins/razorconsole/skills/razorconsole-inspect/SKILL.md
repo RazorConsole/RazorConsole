@@ -28,9 +28,9 @@ Drive the real app, look at the real screen, and report what you observed, not w
 
 1. `start_session` with exactly one of `project` (builds first), `dll` or `exe`. Use the returned name as `session`.
 2. `wait_for` the first state you expect, for example `text`.
-3. Look: `screenshot` (add `region` to keep it small), `find_elements`, or `get_tree` with a small `depth` (2 or 3) or a `selector`.
+3. Look: `screenshot` (add `region` to keep it small), `get_elements` (what a user can act on, with a selector for each), `find_elements`, or `get_tree` with a small `depth` (2 or 3) or a `selector`.
 4. Act with `send_keys`, `type_text`, `click` and similar tools. Prefer a `selector` over screen coordinates.
-5. `wait_for` the result, or `assert` it. A failed `assert` returns `passed: false` with the screen; it is not an error.
+5. `wait_for` the result, or `assert` it. A failed `assert` returns `passed: false` with the screen; it is not an error. If input seems to do nothing, `get_events` shows whether the app received it and what had focus.
 6. `stop_session` when done.
 
 Always pass `session` on every call: the current session is shared with the developer.

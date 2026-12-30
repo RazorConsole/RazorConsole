@@ -96,6 +96,14 @@ public sealed class AppLayerTests : IAsyncDisposable
             var stats = await operations.ExecuteAsync(new StatsRequest(), options, Token);
             Succeeded(stats);
             stats.Data!.Value.GetProperty("pipeline").GetString().ShouldBe("WidgetLayout");
+            stats.Data!.Value.GetProperty("presented").GetInt64().ShouldBeGreaterThan(0);
+            stats.Data!.Value.GetProperty("layouts").GetInt64().ShouldBeGreaterThan(0);
+
+            var elements = await operations.ExecuteAsync(new ElementsRequest(VisibleOnly: true), options, Token);
+            Succeeded(elements);
+            elements.Text.ShouldNotBeNull().ShouldContain("* hook:save");
+
+            Succeeded(await operations.ExecuteAsync(new EventsRequest(null, false), options, Token));
 
             var focus = await operations.ExecuteAsync(new FocusRequest(FocusAction.List, null), options, Token);
             Succeeded(focus);

@@ -247,6 +247,11 @@ internal sealed record ErrorsRequest(long? Since, bool Follow) : CliRequest;
 
 internal sealed record LogsRequest(long? Since, string? Level, string? Category, bool Follow) : CliRequest;
 
+/// <param name="VisibleOnly">Leave out the elements that are not on screen.</param>
+internal sealed record ElementsRequest(bool VisibleOnly) : CliRequest;
+
+internal sealed record EventsRequest(long? Since, bool Follow) : CliRequest;
+
 internal sealed record StatsRequest : CliRequest;
 
 internal sealed record DoctorRequest(bool Fix) : CliRequest;

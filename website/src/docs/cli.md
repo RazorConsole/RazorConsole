@@ -71,7 +71,7 @@ The tool works at two levels, and says which one a command needs:
 | Layer | What it gives | Works with |
 | --- | --- | --- |
 | Terminal | `start`, `stop`, `restart`, `resize`, `keys`, `type`, `paste`, `raw`, `mouse`, `screen`, `frames`, `diff`, `output`, `wait --text`, `--regex`, `--gone`, `--idle`, `--exit` | Any program that runs in a terminal |
-| App | `tree`, `find`, `inspect`, `inspect-at`, `focus`, `route`, `errors`, `logs`, `stats`, `click --element`, `keys --element`, `wait --element`, `--focus`, `--route`, and the matching `assert` conditions | A RazorConsole app with its diagnostics endpoint on |
+| App | `tree`, `find`, `elements`, `inspect`, `inspect-at`, `focus`, `route`, `errors`, `logs`, `events`, `stats`, `click --element`, `keys --element`, `wait --element`, `--focus`, `--route`, and the matching `assert` conditions | A RazorConsole app with its diagnostics endpoint on |
 
 If the app layer is not there, an app command fails with exit 4 and `app_layer_unavailable`; the terminal commands keep working. The `reason` in the error data says why:
 
@@ -134,8 +134,10 @@ The first command that needs one starts a background **session host**: the same 
 | `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg\|png` (`svg` and `png` are images of the screen; `-o file` writes one to a file, and `png` needs it), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
 | `record start`, `record stop`, `record save`, `record render` | Record a PTY session as an asciinema file ([asciicast v3](https://docs.asciinema.org/manual/asciicast/v3/)), a GIF or an MP4; see [Recordings](#recordings). |
 | `tree`, `find`, `inspect`, `inspect-at` | Read the component tree, find elements, inspect one, or see what is at a screen cell. |
+| `elements` | List the elements a user can act on (they handle events or can take focus), each with a selector that matches only it, its text, the rectangle on screen and its events. `*` marks the focused one. `--visible` leaves out the ones that are scrolled out or not laid out. |
 | `focus`, `route` | Show or change focus and the current route. `focus --set\|--next\|--prev` and `route --go` change the app's state directly; to press the key, use `keys Tab`. |
-| `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the latest frame and the uptime. `--follow` streams new entries. |
+| `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the frames written to the terminal, how many layouts ran, the latest frame and the uptime. `--follow` streams new entries. |
+| `events` | The keys, text and mouse events the app received (the last 500), with the focused element, the frame on screen, and the source: `terminal`, `browser` or `agent`. Input that a PTY session sends goes through the terminal, so it is `terminal` too; `agent` is input sent to an attached app. Mouse moves are not recorded. The log holds what was typed, passwords included. `--follow` streams new entries. |
 | `wait`, `assert` | Wait for a condition up to `--timeout` (default 10s), or check it now and exit 1 if it does not hold. `assert --not` inverts it. |
 | `doctor`, `host` | Check the setup; manage the background host. |
 | `mcp` | Serve these commands to an AI agent as an [MCP server](#mcp-server) over stdio. |
@@ -287,7 +289,7 @@ A selector is always called `selector`, on `send_keys` (focus that element first
 | Screen | `screenshot` (`text`, `ansi`, `svg` as markup, `png` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
 | Recording | `record_start`, `record_stop`, `save_recording` (`last`): write an asciinema `.cast` file and return its `path`, or with `format` `gif` or `mp4` also draw it. `render_recording` draws an existing `.cast`. The drawing tools take `output`, `speed`, `idleLimit`, `fps` and `fontSize` |
 | Wait and assert | `wait_for`, `assert` (one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route`) |
-| App layer | `get_tree`, `find_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_stats` |
+| App layer | `get_tree`, `find_elements`, `get_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_events`, `get_stats` |
 | Environment | `doctor` |
 
 `use`, `host status` and `host stop` have no tool: `use` would change the developer's current session, and stopping the host would end their sessions. `errors --follow` and `logs --follow` are replaced by cursors (below).
@@ -326,8 +328,8 @@ A result that can grow is cut, never silently: it gets a `truncated` array of `{
 | `diff_frames` | Later changed lines are dropped. |
 | `get_output` | At most `maxBytes` (default 64 KiB, at most 1 MiB). When more may follow, call again with `since` set to `next`. |
 | `get_tree`, `razorconsole://session/{name}/tree` | Without `depth` the tree shows 3 levels and is cut to about 20,000 characters: the deepest levels go first, and the nodes that lost children show `childCount`. An explicit `depth` may return up to 100,000 characters. Start with a small `depth` or a `selector`, and use `find_elements` to locate things. |
-| `find_elements` | At most 100 matches. |
-| `get_logs`, `get_errors` | At most `limit` entries (default 100, at most 1000), oldest first. Pass `next` as `since` for the next page. A log `message` is cut at 2,000 characters, an `exception` or error `details` at 4,000, with `…[+N chars]`. |
+| `find_elements`, `get_elements` | At most 100 elements. |
+| `get_logs`, `get_errors`, `get_events` | At most `limit` entries (default 100, at most 1000), oldest first. Pass `next` as `since` for the next page. A log `message` is cut at 2,000 characters, an `exception` or error `details` at 4,000, with `…[+N chars]`. |
 
 ## What `errors` can and cannot show
 

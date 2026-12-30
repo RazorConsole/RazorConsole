@@ -168,7 +168,7 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
                 var events = TerminalInputEvents.Decode(_decoder, data, endOfInput: false);
                 if (events.Count > 0)
                 {
-                    await _input.Submit(events).Completion.ConfigureAwait(false);
+                    await _input.Submit(events, InputSource.Browser).Completion.ConfigureAwait(false);
                 }
             }
         }

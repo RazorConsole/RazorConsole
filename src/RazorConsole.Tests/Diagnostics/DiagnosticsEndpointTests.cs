@@ -433,6 +433,11 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         input.Frame.ShouldBe(state.LatestFrame!.Sequence);
         dispatcher.Events.ShouldContain(e => e.Args is MouseEventArgs);
 
+        // The event log says where input came from.
+        Result(await InputAsync(client, new InputParams(Data: "\r", Source: "browser"), ct), DiagnosticsJsonContext.Default.InputResult);
+        var log = Result(await CallAsync(client, DiagnosticsAppMethods.Events, ct), DiagnosticsJsonContext.Default.EventsResult);
+        log.Events.Select(e => (e.Source, e.Key, e.FocusKey)).ShouldBe([("agent", "Enter", "save"), ("browser", "Enter", "save")]);
+
         // Mouse input is refused while the app does not handle mouse events.
         var mouse = Error(await InputAsync(client, new InputParams(Mouse: new DiagnosticsMouseInput("click", 1, 1)), ct));
         mouse.Code.ShouldBe(DiagnosticsErrorCodes.InputUnavailable);
@@ -443,6 +448,7 @@ public sealed class DiagnosticsEndpointTests : IAsyncDisposable
         {
             new InputParams(),
             new InputParams(Data: "x", TimeoutMs: 0),
+            new InputParams(Data: "x", Source: "elsewhere"),
             new InputParams(Data: new string('x', DiagnosticsEndpointService.MaxInputDataLength + 1)),
             new InputParams(Mouse: new DiagnosticsMouseInput("drag", 1, 1)),
             new InputParams(Mouse: new DiagnosticsMouseInput("click", 1, 1, Count: 4)),

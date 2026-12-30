@@ -39,12 +39,17 @@ internal sealed class InputRouter
     }
 
     /// <summary>
+    /// Told about every event right before it is dispatched, or <see langword="null"/>. Set by diagnostics.
+    /// </summary>
+    public IInputObserver? Observer { get; set; }
+
+    /// <summary>
     /// Queues <paramref name="events"/> behind the input already waiting. Submitted before <see cref="RunAsync"/>
     /// starts, it waits for it; after the router stopped, it fails with <see cref="InputUnavailableException"/>.
     /// </summary>
-    public InputSubmission Submit(IReadOnlyList<TerminalInputEvent> events)
+    public InputSubmission Submit(IReadOnlyList<TerminalInputEvent> events, InputSource source = InputSource.Agent)
     {
-        var submission = new InputSubmission(events);
+        var submission = new InputSubmission(events, source);
         if (Volatile.Read(ref _state) == 2 || !_queue.Writer.TryWrite((null, submission)))
         {
             submission.Fail(new InputUnavailableException(InputUnavailableReason.Stopped));
@@ -133,7 +138,7 @@ internal sealed class InputRouter
     {
         try
         {
-            await DispatchAsync(inputEvent, token).ConfigureAwait(false);
+            await DispatchAsync(inputEvent, InputSource.Terminal, token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -165,7 +170,7 @@ internal sealed class InputRouter
         {
             foreach (var inputEvent in submission.Events)
             {
-                await DispatchAsync(inputEvent, token).ConfigureAwait(false);
+                await DispatchAsync(inputEvent, submission.Source, token).ConfigureAwait(false);
             }
 
             submission.Complete();
@@ -181,8 +186,14 @@ internal sealed class InputRouter
         }
     }
 
-    private Task DispatchAsync(TerminalInputEvent inputEvent, CancellationToken token)
-        => inputEvent switch
+    private Task DispatchAsync(TerminalInputEvent inputEvent, InputSource source, CancellationToken token)
+    {
+        if (inputEvent is not MouseInputEvent || _mouse is not null)
+        {
+            Observer?.OnInput(inputEvent, source);
+        }
+
+        return inputEvent switch
         {
             KeyInputEvent key => _keyboard.HandleKeyAsync(key.Key, token),
             KeyBatchInputEvent batch => _keyboard.HandleKeyBatchAsync(batch.Keys, token),
@@ -191,4 +202,5 @@ internal sealed class InputRouter
                 : _mouse.HandleAsync(mouse.Mouse, token),
             _ => throw new ArgumentOutOfRangeException(nameof(inputEvent), inputEvent, "Unknown input event."),
         };
+    }
 }

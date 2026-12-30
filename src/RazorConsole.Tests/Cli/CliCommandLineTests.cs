@@ -390,6 +390,9 @@ public sealed class CliCommandLineTests
         Parse("logs").Request.ShouldBe(new LogsRequest(null, null, null, false));
         Parse("logs", "--since", "9", "--level", "warning", "--category", "App", "--follow").Request
             .ShouldBe(new LogsRequest(9, "Warning", "App", true));
+        Parse("elements").Request.ShouldBe(new ElementsRequest(false));
+        Parse("elements", "--visible").Request.ShouldBe(new ElementsRequest(true));
+        Parse("events", "--since", "5", "--follow").Request.ShouldBe(new EventsRequest(5, true));
         Parse("stats").Request.ShouldBe(new StatsRequest());
     }
 
