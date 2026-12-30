@@ -208,10 +208,11 @@ internal sealed class DiagnosticsAppQueries(
 
         return new ElementsResult(elements, index.Frame);
 
-        // A hook or key used twice would match both elements, so such an element is named by its position.
+        // A hook or key used twice would match both elements, and the built-in inputs make up a new key in every run, so
+        // such an element is named by its position.
         string SelectorOf(DiagnosticsTreeEntry entry)
             => HookOf(entry.Node) is { Length: > 0 } hook && hooks[hook] == 1 ? "hook:" + hook
-                : entry.Node.Key is { Length: > 0 } key && keys[key] == 1 ? "key:" + key
+                : entry.Node.Key is { Length: > 0 } key && keys[key] == 1 && !Guid.TryParse(key, out _) ? "key:" + key
                 : "path:" + entry.Path;
 
         static string? HookOf(VNode node)

@@ -325,6 +325,16 @@ public sealed class DiagnosticsAppQueriesTests
     }
 
     [Fact]
+    public void Elements_NameAGeneratedKeyByItsPosition()
+    {
+        var root = VNode.CreateElement("div");
+        root.AddChild(Button(Guid.NewGuid().ToString("N"), "Generated"));
+        Publish(root);
+
+        _queries.Elements(new ElementsParams()).Elements.ShouldHaveSingleItem().Selector.ShouldBe("path:/0");
+    }
+
+    [Fact]
     public void Events_ReportSourceKeyTextAndMouse_WithoutMoves()
     {
         _state.FocusedKey = () => "save";
