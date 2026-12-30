@@ -20,7 +20,7 @@ sequenceDiagram
     participant User
     participant React as React Component
     participant XTerm as xterm.js Terminal
-    participant Interop as xterm-interop.js
+    participant Interop as wasmTerminal.ts
     participant MainJS as main.js
     participant Bridge as JSImport/JSExport
     participant Program as Program.cs
@@ -78,8 +78,8 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant React as XTermPreview.tsx
-    participant Interop as xterm-interop.js
+    participant React as TerminalView / WebTerminal
+    participant Interop as wasmTerminal.ts
     participant MainJS as main.js
     participant WASM as .NET WASM
     participant Renderer as RazorConsoleRenderer
@@ -89,12 +89,10 @@ sequenceDiagram
     participant XTerm as xterm.js
 
     React->>React: Create xterm.js terminal
-    React->>Interop: registerTerminalInstance(elementId, term)
-    Interop->>Interop: Store terminal instance
-
-    React->>MainJS: await registerComponent(elementID)
-    MainJS->>MainJS: Ensure runtime initialized
-    MainJS->>WASM: exports.Registry.RegisterComponent(elementID)
+    React->>Interop: transport.connect(sink, size)
+    Interop->>MainJS: createRuntimeAndGetExports()
+    Interop->>Interop: Store the sink for this instance
+    Interop->>WASM: Registry.RegisterComponent(instanceId, componentId, cols, rows)
 
     WASM->>Renderer: new RazorConsoleRenderer<T>(elementID)
     Renderer->>Services: Create ServiceCollection
@@ -114,9 +112,8 @@ sequenceDiagram
     Renderer->>Renderer: Render to ANSI
     Renderer->>Interop: WriteToTerminal(elementId, ansi)
 
-    React->>Interop: attachKeyListener(elementId, helper)
-    Interop->>XTerm: terminal.onKey(...)
-    Interop->>Interop: Store key handler
+    Interop->>React: TerminalConnection (input, resize, close)
+    React->>XTerm: terminal.onData(...) / onResize(...)
 
     Note right of Renderer: Each component gets:<br/>- Own renderer instance<br/>- Own service provider<br/>- Own keyboard event manager<br/>- Own focus manager
 ```
@@ -142,46 +139,30 @@ flowchart LR
 
 ### 1. Terminal Creation and Registration
 
-The process begins when `XTermPreview.tsx` creates a new terminal instance:
+The terminal is the shared `@razorconsole/workbench` package in `website/workbench`. It knows nothing about WASM: a `WebTerminal` (or its React wrapper, `TerminalView`) opens xterm.js in a host element and connects it to an app through a `TerminalTransport`:
 
 ```typescript
-// XTermPreview.tsx - Terminal initialization
-const term = new Terminal({
-    fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
-    fontSize: 14,
-    theme: isDark ? TERMINAL_THEME.dark : TERMINAL_THEME.light,
-    // ... other options
-});
-
-term.open(terminalRef.current);
-registerTerminalInstance(elementId, term);
-await registerComponent(elementId);
-```
-
-This calls into the JavaScript interop layer:
-
-```javascript
-// xterm-interop.js - Terminal registration
-export function registerTerminalInstance(elementId, terminal) {
-    terminalInstances.set(elementId, terminal);
+// website/workbench/src/transport.ts
+export interface TerminalTransport {
+  connect(sink: TerminalSink, size: TerminalSize): Promise<TerminalConnection>
 }
 ```
+
+The app writes ANSI to the `sink`; the returned connection takes `input`, `resize` and `close`. With `sizing: "container"` (the website) the columns and rows follow the host element and the app is told. With `sizing: "remote"` the transport sets the size, and the font shrinks or grows so the whole screen stays visible.
+
+xterm.js uses its Unicode 11 widths, because its default gives emoji one cell where RazorConsole's layout gives them two.
 
 ### 2. Component Registration in WASM
 
-The `registerComponent` call flows through `main.js` to the .NET WASM runtime:
+On the website, `XTermPreview.tsx` passes the transport from `website/src/lib/wasmTerminal.ts`:
 
-```javascript
-// main.js - Component registration bridge
-export async function registerComponent(elementID) {
-    if (exportsPromise === null) {
-        // createRuntimeAndGetExports() sets up the .NET WASM runtime and returns 
-        // exported functions/objects that can be called from JavaScript
-        exportsPromise = createRuntimeAndGetExports();
-    }
-    const exports = await exportsPromise;
-    return exports.Registry.RegisterComponent(elementID);
-}
+```typescript
+// wasmTerminal.ts
+const { Registry } = await getWasmExports()
+
+// Before registering: the first frame can be written while the component is being registered.
+sinks.set(instanceId, sink)
+await Registry.RegisterComponent(instanceId, componentId, cols, rows)
 ```
 
 This triggers the .NET side component registration:
@@ -230,14 +211,16 @@ private async Task InitializeAsync()
 
 ### 4. Input Registration
 
-After component registration, `attachKeyListener` subscribes to the terminal's `onData` (keys, pastes and SGR mouse reports, as VT input) and `onResize`, and forwards them in order:
+After the transport connected, `WebTerminal` subscribes to the terminal's `onData` (keys, pastes and SGR mouse reports, as VT input) and `onResize`, and forwards them in order:
 
 ```typescript
-// xtermConsole.ts
-const subscription = attachTerminalInput(
+// website/workbench/src/WebTerminal.ts
+const input = attachTerminalInput(
   terminal,
-  data => helper.invokeMethodAsync("HandleTerminalInput", elementId, data),
-  (cols, rows) => helper.invokeMethodAsync("HandleResize", elementId, cols, rows),
+  data => connection.input(data),
+  async (cols, rows) => {
+    if (ownsSize) await connection.resize({ cols, rows })
+  }
 )
 ```
 
@@ -309,30 +292,19 @@ public partial class XTermInterop
 }
 ```
 
-The JavaScript side receives and displays the ANSI output:
+`main.js` passes it to the page, which writes it to the sink of that instance's terminal:
 
 ```javascript
-// main.js - Module imports setup
+// main.js
 setModuleImports('main.js', {
-    writeToTerminal: (componentName, data) => forwardToTerminal(componentName, data),
-    // ... other imports
+    writeToTerminal: (componentName, data) => getTerminalApi().write(componentName, data)
 });
-
-export async function writeToTerminal(componentName, data) {
-    forwardToTerminal(componentName, data);
-}
 ```
 
-Final rendering in the terminal:
-
-```javascript
-// xterm-interop.js - Terminal output
-export function writeToTerminal(elementId, text) {
-    if (typeof text !== 'string' || text.length === 0) {
-        return;
-    }
-    const terminal = getExistingTerminal(elementId);
-    terminal.write(text);  // Display ANSI text in xterm.js
+```typescript
+// wasmTerminal.ts
+window.razorConsoleTerminal = {
+  write: (instanceId, text) => sinks.get(instanceId)?.write(text),
 }
 ```
 

@@ -54,7 +54,7 @@ runs:
         VITE_BASE: /
         VITE_ROUTER_BASENAME: /
       run: |
-        npm run test:terminal-input
+        npm run test:workbench
         npm run test:seo
         npm run build
         npm run test:seo:static

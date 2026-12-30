@@ -1,16 +1,7 @@
-import { useEffect, useRef, useState } from "react"
-import type { Terminal } from "xterm"
-import type { FitAddon } from "@xterm/addon-fit"
-import {
-  attachKeyListener,
-  registerTerminalInstance,
-  registerComponent,
-  handleTerminalInput,
-  disposeTerminal,
-  getTerminalInstance,
-  handleResize,
-} from "@/lib/xtermConsole"
-import "xterm/css/xterm.css"
+import { useEffect, useMemo, useState } from "react"
+import { TerminalView, terminalThemes } from "@razorconsole/workbench"
+import type { TerminalStatus } from "@razorconsole/workbench"
+import { createWasmTransport } from "@/lib/wasmTerminal"
 import { useResolvedTheme } from "@/hooks/useTheme"
 
 interface XTermPreviewProps {
@@ -21,53 +12,6 @@ interface XTermPreviewProps {
   style?: React.CSSProperties
 }
 
-const TERMINAL_THEME = {
-  light: {
-    background: "#fafafa",
-    foreground: "#383a42",
-    cursor: "#383a42",
-    selectionBackground: "rgba(0, 0, 0, 0.15)",
-    black: "#383a42",
-    red: "#cd3131",
-    green: "#0dbc79",
-    yellow: "#e5e510",
-    blue: "#2472c8",
-    magenta: "#bc3fbc",
-    cyan: "#11a8cd",
-    white: "#e5e5e5",
-    brightBlack: "#666666",
-    brightRed: "#cd3131",
-    brightGreen: "#14ce96",
-    brightYellow: "#f5f543",
-    brightBlue: "#3b8eea",
-    brightMagenta: "#d670d6",
-    brightCyan: "#29b8db",
-    brightWhite: "#a8a8a8",
-  },
-  dark: {
-    background: "#1e1e1e",
-    foreground: "#cccccc",
-    cursor: "#ffffff",
-    selectionBackground: "rgba(255, 255, 255, 0.15)",
-    black: "#000000",
-    red: "#cd3131",
-    green: "#0dbc79",
-    yellow: "#e5e510",
-    blue: "#2472c8",
-    magenta: "#bc3fbc",
-    cyan: "#11a8cd",
-    white: "#e5e5e5",
-    brightBlack: "#666666",
-    brightRed: "#cd3131",
-    brightGreen: "#14ce96",
-    brightYellow: "#f5f543",
-    brightBlue: "#3b8eea",
-    brightMagenta: "#d670d6",
-    brightCyan: "#29b8db",
-    brightWhite: "#a8a8a8",
-  },
-}
-
 export default function XTermPreview({
   elementId,
   componentId = elementId,
@@ -75,153 +19,27 @@ export default function XTermPreview({
   className = "",
   style,
 }: XTermPreviewProps) {
-  const terminalRef = useRef<HTMLDivElement>(null)
-  const xtermRef = useRef<Terminal | null>(null)
-  const fitAddonRef = useRef<FitAddon | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const theme = useResolvedTheme()
-  const [isDark, setIsDark] = useState(true)
+  const [status, setStatus] = useState<TerminalStatus>({ state: "connecting" })
   const [isMounted, setIsMounted] = useState(false)
+  const theme = terminalThemes[useResolvedTheme() === "dark" ? "dark" : "light"]
+  const transport = useMemo(
+    () => createWasmTransport(elementId, componentId),
+    [elementId, componentId]
+  )
 
   useEffect(() => {
     setIsMounted(true)
   }, [])
-
-  useEffect(() => {
-    if (!isMounted) return
-    setIsDark(theme === "dark")
-  }, [theme, isMounted])
-
-  useEffect(() => {
-    if (xtermRef.current) {
-      xtermRef.current.options.theme = isDark ? TERMINAL_THEME.dark : TERMINAL_THEME.light
-    }
-  }, [isDark])
-
-  useEffect(() => {
-    if (!isMounted) return
-
-    let cancelled = false
-    let disposed = false
-    let disposeTimer: ReturnType<typeof setTimeout> | null = null
-    let resizeObserver: ResizeObserver | null = null
-    let termInstance: Terminal | null = null
-
-    async function startPreview() {
-      if (terminalRef.current === null) return
-
-      setError(null)
-      setIsLoading(true)
-
-      try {
-        const { Terminal } = await import("xterm")
-        const { FitAddon } = await import("@xterm/addon-fit")
-
-        if (cancelled) return
-
-        const term = new Terminal({
-          fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
-          fontSize: 14,
-          lineHeight: 1,
-          cursorBlink: true,
-          scrollback: 1000,
-          cursorInactiveStyle: "none",
-          theme: isDark ? TERMINAL_THEME.dark : TERMINAL_THEME.light,
-          allowProposedApi: true,
-          minimumContrastRatio: 1,
-          allowTransparency: true,
-          convertEol: true,
-        })
-
-        const fitAddon = new FitAddon()
-        term.loadAddon(fitAddon)
-
-        termInstance = term
-        xtermRef.current = term
-        fitAddonRef.current = fitAddon
-
-        term.open(terminalRef.current)
-
-        // Fit the terminal first to get accurate dimensions
-        fitAddon.fit()
-
-        resizeObserver = new ResizeObserver(() => {
-          if (!disposed) {
-            try {
-              fitAddon.fit()
-              // onResize is serialized with terminal input by attachKeyListener.
-            } catch (e) {
-              console.warn("Failed to fit terminal:", e)
-            }
-          }
-        })
-
-        if (terminalRef.current) {
-          resizeObserver.observe(terminalRef.current)
-        }
-
-        registerTerminalInstance(elementId, term)
-        // Pass the initial terminal dimensions to register the component with the correct size
-        await registerComponent(elementId, componentId, term.cols, term.rows)
-
-        if (disposed) return
-
-        attachKeyListener(elementId, {
-          invokeMethodAsync: async (methodName: string, ...args: unknown[]) => {
-            if (methodName === "HandleTerminalInput") {
-              await handleTerminalInput(...(args as [string, string]))
-            } else if (methodName === "HandleResize") {
-              await handleResize(...(args as [string, number, number]))
-            }
-            return null
-          },
-        })
-
-        if (!cancelled) {
-          setIsLoading(false)
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to initialize preview")
-          setIsLoading(false)
-        }
-      }
-    }
-
-    const disposeSafely = () => {
-      if (disposed) return
-      disposed = true
-      if (resizeObserver) resizeObserver.disconnect()
-      if (termInstance && getTerminalInstance(elementId) === termInstance) {
-        disposeTerminal(elementId)
-      } else {
-        termInstance?.dispose()
-      }
-      if (xtermRef.current === termInstance) {
-        xtermRef.current = null
-        fitAddonRef.current = null
-      }
-    }
-
-    startPreview()
-
-    return () => {
-      cancelled = true
-      if (disposeTimer !== null) clearTimeout(disposeTimer)
-      disposeTimer = window.setTimeout(disposeSafely, 0)
-    }
-  }, [componentId, elementId, isDark, isMounted])
 
   // Render empty placeholder if not mounted (SSG)
   if (!isMounted) {
     return <div className={className} style={{ minHeight: "300px", ...style }} />
   }
 
-  if (error) {
+  if (status.state === "failed") {
     return (
       <div className="rounded bg-red-50 p-4 text-red-600 dark:bg-red-900/20 dark:text-red-400">
-        Error: {error}
+        Error: {status.message}
       </div>
     )
   }
@@ -230,7 +48,7 @@ export default function XTermPreview({
     <div
       className={`relative overflow-hidden ${embedded ? "" : "rounded-xl border border-slate-200 dark:border-slate-800"} ${className}`}
       style={{
-        backgroundColor: isDark ? TERMINAL_THEME.dark.background : TERMINAL_THEME.light.background,
+        backgroundColor: theme.background,
         ...style,
       }}
     >
@@ -248,18 +66,18 @@ export default function XTermPreview({
         </div>
       )}
 
-      {isLoading && (
+      {status.state === "connecting" && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/50 text-white">
           Loading preview...
         </div>
       )}
-      <div
-        ref={terminalRef}
+      <TerminalView
         id={elementId}
+        transport={transport}
+        theme={theme}
+        onStatus={setStatus}
         style={{
-          backgroundColor: isDark
-            ? TERMINAL_THEME.dark.background
-            : TERMINAL_THEME.light.background,
+          backgroundColor: theme.background,
           height: embedded ? "100%" : "calc(100% - 48px)",
           width: "calc(100% - 24px)",
           margin: "auto",

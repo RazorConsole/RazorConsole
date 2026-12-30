@@ -1,0 +1,175 @@
+import type { FitAddon } from "@xterm/addon-fit"
+import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
+import { MIN_FONT_SIZE, fitFontSize } from "./fontSize"
+import { attachTerminalInput } from "./terminalInput"
+import type { TerminalConnection, TerminalSize, TerminalTransport } from "./transport"
+
+/**
+ * Who sets the terminal's size.
+ * `container`: the page; columns and rows follow the host element, and the app is told.
+ * `remote`: the transport; the font size follows the host element, so the whole screen stays visible.
+ */
+export type TerminalSizing = "container" | "remote"
+
+export type WebTerminalOptions = {
+  transport: TerminalTransport
+  theme: ITheme
+  sizing?: TerminalSizing
+}
+
+const TERMINAL_OPTIONS: ITerminalOptions = {
+  fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
+  fontSize: 14,
+  lineHeight: 1,
+  cursorBlink: true,
+  scrollback: 1000,
+  cursorInactiveStyle: "none",
+  allowProposedApi: true,
+  minimumContrastRatio: 1,
+  allowTransparency: true,
+  convertEol: true,
+}
+
+/** An xterm.js terminal in a host element, connected to an app through a transport. */
+export class WebTerminal {
+  private readonly host: HTMLElement
+  private readonly options: WebTerminalOptions
+  private readonly cleanups: (() => void)[] = []
+  private theme: ITheme
+  private terminal: Terminal | null = null
+  private fitAddon: FitAddon | null = null
+  private disposed = false
+
+  constructor(host: HTMLElement, options: WebTerminalOptions) {
+    this.host = host
+    this.options = options
+    this.theme = options.theme
+  }
+
+  /** Opens the terminal and connects it. Resolves early, without connecting, when disposed meanwhile. */
+  async start(): Promise<void> {
+    // Loaded here, because xterm.js needs a browser and pages are also rendered on the server.
+    const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([
+      import("@xterm/xterm"),
+      import("@xterm/addon-fit"),
+      import("@xterm/addon-unicode11"),
+    ])
+    if (this.disposed) return
+
+    const terminal = new Terminal({ ...TERMINAL_OPTIONS, theme: this.theme })
+    this.terminal = terminal
+    this.fitAddon = new FitAddon()
+    terminal.loadAddon(this.fitAddon)
+    // Emoji take two cells, as in RazorConsole's layout; by default xterm.js gives them one.
+    terminal.loadAddon(new Unicode11Addon())
+    terminal.unicode.activeVersion = "11"
+    terminal.open(this.host)
+    this.fit()
+
+    const observer = new ResizeObserver(() => this.fit())
+    observer.observe(this.host)
+    this.cleanups.push(() => observer.disconnect())
+
+    const connectedSize = { cols: terminal.cols, rows: terminal.rows }
+    const connection = await this.options.transport.connect(
+      {
+        write: data => {
+          if (!this.disposed) terminal.write(data)
+        },
+        resize: size => this.setRemoteSize(size),
+      },
+      connectedSize
+    )
+    if (this.disposed) {
+      await connection.close()
+      return
+    }
+
+    this.attach(terminal, connection, connectedSize)
+  }
+
+  setTheme(theme: ITheme): void {
+    this.theme = theme
+    if (this.terminal) this.terminal.options.theme = theme
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    for (const cleanup of this.cleanups.splice(0)) cleanup()
+    this.terminal?.dispose()
+    this.terminal = null
+    this.fitAddon = null
+  }
+
+  private attach(terminal: Terminal, connection: TerminalConnection, connectedSize: TerminalSize): void {
+    const ownsSize = this.options.sizing !== "remote"
+    // xterm owns browser clipboard handling; its paste output arrives through onData.
+    const input = attachTerminalInput(
+      terminal,
+      data => connection.input(data),
+      async (cols, rows) => {
+        if (ownsSize) await connection.resize({ cols, rows })
+      }
+    )
+    this.cleanups.push(() => {
+      input.dispose()
+      Promise.resolve(connection.close()).catch(console.error)
+    })
+
+    // The page may have resized the terminal while the app was starting.
+    if (ownsSize && (terminal.cols !== connectedSize.cols || terminal.rows !== connectedSize.rows)) {
+      connection.resize({ cols: terminal.cols, rows: terminal.rows }).catch(console.error)
+    }
+  }
+
+  private setRemoteSize({ cols, rows }: TerminalSize): void {
+    if (this.disposed || !this.terminal || this.options.sizing !== "remote") return
+    this.terminal.resize(cols, rows)
+    this.fitFont()
+  }
+
+  private fit(): void {
+    if (this.disposed) return
+    try {
+      if (this.options.sizing === "remote") {
+        this.fitFont()
+      } else {
+        this.fitAddon?.fit()
+      }
+    } catch (error) {
+      console.warn("Failed to fit terminal:", error)
+    }
+  }
+
+  private fitFont(): void {
+    const terminal = this.terminal
+    const screen = terminal?.element?.querySelector(".xterm-screen")
+    if (!terminal || !screen) return
+
+    const current = terminal.options.fontSize ?? MIN_FONT_SIZE
+    const available = contentSize(this.host)
+    let size = fitFontSize(current, screen.getBoundingClientRect(), available)
+    if (size === current) return
+    terminal.options.fontSize = size
+
+    // Cells are rounded to device pixels, so a scaled screen can still be slightly too large.
+    const isTooLarge = () => {
+      const box = screen.getBoundingClientRect()
+      return box.width > available.width || box.height > available.height
+    }
+    while (size > MIN_FONT_SIZE && isTooLarge()) {
+      size -= 0.5
+      terminal.options.fontSize = size
+    }
+  }
+}
+
+/** The room inside an element's padding. */
+function contentSize(element: HTMLElement): { width: number; height: number } {
+  const style = getComputedStyle(element)
+  return {
+    width: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+    height: element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+  }
+}

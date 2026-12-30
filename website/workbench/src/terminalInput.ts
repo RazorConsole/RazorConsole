@@ -1,4 +1,4 @@
-import type { IDisposable } from "xterm"
+import type { IDisposable } from "@xterm/xterm"
 
 type InputTerminal = {
   onData: (listener: (data: string) => void) => IDisposable

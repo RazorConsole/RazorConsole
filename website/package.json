@@ -3,8 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "workspaces": [
+    "workbench"
+  ],
   "scripts": {
-    "test:terminal-input": "tsx --test scripts/terminalInput.test.ts",
+    "test:workbench": "npm test --workspace @razorconsole/workbench",
     "test:seo": "tsx --tsconfig tsconfig.app.json --test scripts/seo.test.ts scripts/seo-render.test.tsx scripts/static-pages.test.ts",
     "test:seo:static": "tsx --test scripts/seo-static.test.ts",
     "check:seo:deployed": "tsx scripts/check-deployed-seo.ts",
@@ -24,8 +27,8 @@
   },
   "dependencies": {
     "@react-router/node": "^7.13.1",
+    "@razorconsole/workbench": "*",
     "@tailwindcss/vite": "^4.1.16",
-    "@xterm/addon-fit": "^0.10.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "github-slugger": "^2.0.0",
@@ -38,7 +41,6 @@
     "remark-gfm": "^4.0.1",
     "shiki": "^3.15.0",
     "tailwind-merge": "^3.3.1",
-    "xterm": "^5.3.0",
     "zustand": "^5.0.8",
     "isbot": "^5"
   },

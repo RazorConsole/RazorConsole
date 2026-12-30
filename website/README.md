@@ -89,7 +89,7 @@ website/
 │   │   └── showcase.ts     # List of community projects
 │   ├── docs/               # Manual documentation source (.md files)
 │   ├── hooks/              # Custom React hooks (useDotNet, useTheme, useGitHubStars)
-│   ├── lib/                # Utility libraries (XTerm initialization, path utils)
+│   ├── lib/                # Utility libraries (WASM transport for terminal previews, path utils)
 │   ├── pages/              # Route components and Loaders
 │   │   ├── components/     # Nested routes for /components (Overview, Detail)
 │   │   ├── Advanced.tsx    # Page for complex topics
@@ -101,6 +101,7 @@ website/
 │   ├── root.tsx            # Root Layout: Meta tags, Global Scripts, Theme initialization
 │   ├── routes.ts           # Unified route definitions for React Router v7
 │   └── index.css           # Global styles and Tailwind directives
+├── workbench/              # @razorconsole/workbench: the xterm.js terminal shared with other hosts, and its tests
 ├── public/                 # Static files 
 ├── react-router.config.ts  # SSG Configuration (Routes to pre-render)
 └── vite.config.ts          # Build tool config (Path aliases, plugins)

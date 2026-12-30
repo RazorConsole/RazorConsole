@@ -30,6 +30,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Shared with the tests of the website's terminal; see WebTerminalFixtureTests. -->
+    <None Include="..\..\website\workbench\tests\fixtures\ansi-frames.json" Link="Fixtures\ansi-frames.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="Rendering\Translation\Translators\" />
   </ItemGroup>
 
