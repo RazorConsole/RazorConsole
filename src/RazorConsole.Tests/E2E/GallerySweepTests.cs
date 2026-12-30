@@ -23,7 +23,7 @@ public sealed class GallerySweepTests
     // Main pane's title row at 120x40: right of the 25-column sidebar and its divider.
     private const string TitleRegion = "28,2,92,1";
 
-    private static string GalleryPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Gallery.dll");
+    private static string GalleryPath => TestApps.PathOf("RazorConsole.Gallery");
 
     [Fact]
     public async Task EveryPage_RendersItsTitle_AndHandlesKeyboardInput_WithoutErrors()

@@ -133,7 +133,7 @@ public sealed class DotnetLocatorTests : IDisposable
         // The app prints UTF-8 to a pipe, as dotnet build does; decoding it with the ANSI code page gives mojibake.
         var startInfo = new ProcessStartInfo(PtyTerminal.ResolveDotnetHost())
         {
-            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll"), "args", "Привет ● héllo — 你好" },
+            ArgumentList = { TestApps.PathOf("RazorConsole.Tests.PtyApp"), "args", "Привет ● héllo — 你好" },
         };
 
         var (exitCode, tail) = await PtySession.RunCapturedAsync(startInfo, TimeSpan.FromMinutes(1), "args", TestContext.Current.CancellationToken);
