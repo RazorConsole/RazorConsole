@@ -1,5 +1,6 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
+import type { CellRect } from "./diagnostics"
 import { MIN_FONT_SIZE, fitFontSize } from "./fontSize"
 import { attachTerminalInput } from "./terminalInput"
 import type { TerminalConnection, TerminalSize, TerminalTransport } from "./transport"
@@ -38,6 +39,7 @@ export class WebTerminal {
   private theme: ITheme
   private terminal: Terminal | null = null
   private fitAddon: FitAddon | null = null
+  private highlighted: HTMLElement | null = null
   private disposed = false
 
   constructor(host: HTMLElement, options: WebTerminalOptions) {
@@ -91,6 +93,25 @@ export class WebTerminal {
   setTheme(theme: ITheme): void {
     this.theme = theme
     if (this.terminal) this.terminal.options.theme = theme
+  }
+
+  /** Marks a part of the screen, in cells. Null removes the mark. */
+  highlight(rect: CellRect | null): void {
+    this.highlighted?.remove()
+    this.highlighted = null
+    const terminal = this.terminal
+    const screen = terminal?.element?.querySelector(".xterm-screen")
+    if (!terminal || !screen || !rect) return
+
+    // In percent of the screen, so the mark stays right when the font size changes.
+    const mark = document.createElement("div")
+    mark.className = "rcw-highlight"
+    mark.style.left = `${(rect.left / terminal.cols) * 100}%`
+    mark.style.top = `${(rect.top / terminal.rows) * 100}%`
+    mark.style.width = `${(rect.width / terminal.cols) * 100}%`
+    mark.style.height = `${(rect.height / terminal.rows) * 100}%`
+    screen.append(mark)
+    this.highlighted = mark
   }
 
   dispose(): void {

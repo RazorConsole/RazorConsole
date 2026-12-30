@@ -1,4 +1,5 @@
-import type { TerminalSink, TerminalTransport } from "@razorconsole/workbench"
+import { readResponse } from "@razorconsole/workbench"
+import type { DiagnosticsSource, TerminalSink, TerminalTransport } from "@razorconsole/workbench"
 import type { WasmExports } from "razor-console"
 
 declare global {
@@ -41,6 +42,25 @@ export function createWasmTransport(instanceId: string, componentId: string): Te
           await Registry.UnregisterComponent(instanceId)
         },
       }
+    },
+  }
+}
+
+/** Reads the diagnostics of a component that a transport with the same instance ID runs. */
+export function createWasmDiagnostics(instanceId: string): DiagnosticsSource {
+  function required(answer: string | null): string {
+    if (answer === null) throw new Error("The preview is not running.")
+    return answer
+  }
+
+  return {
+    async query(method, params) {
+      const { Registry } = await getWasmExports()
+      return readResponse(required(await Registry.QueryDiagnostics(instanceId, method, JSON.stringify(params))))
+    },
+    async screenshot() {
+      const { Registry } = await getWasmExports()
+      return required(await Registry.Screenshot(instanceId))
     },
   }
 }

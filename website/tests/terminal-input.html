@@ -13,6 +13,9 @@
 each character should appear once. Wheel reports must not become text.</p>
 <div id="TextButton" class="host"></div>
 <div id="TextInput" class="host"></div>
+<h2>Workbench panels</h2>
+<p>The panels read the TextInput terminal above. Pointing at an element marks it on the terminal.</p>
+<div id="Panels" style="height: 320px; border: 1px solid #ccc"></div>
 <h2>Size owned by the app</h2>
 <p>120×30 cells: the font shrinks until the whole frame, corners included, is visible.</p>
 <div id="Remote" class="host"></div>
@@ -21,7 +24,10 @@ each character should appear once. Wheel reports must not become text.</p>
 <script type="module">
   import "@xterm/xterm/css/xterm.css"
   import { WebTerminal, terminalThemes } from "@razorconsole/workbench"
-  import { createWasmTransport } from "/src/lib/wasmTerminal.ts"
+  import { createElement } from "react"
+  import { createRoot } from "react-dom/client"
+  import WorkbenchPanels from "@razorconsole/workbench/panels"
+  import { createWasmDiagnostics, createWasmTransport } from "/src/lib/wasmTerminal.ts"
 
   const events = document.getElementById("events")
   const terminals = []
@@ -50,6 +56,12 @@ each character should appear once. Wheel reports must not become text.</p>
   for (const id of ["TextButton", "TextInput"]) {
     await open(id, logged(id, createWasmTransport(id, id)))
   }
+
+  const inspected = terminals[1]
+  createRoot(document.getElementById("Panels")).render(createElement(WorkbenchPanels, {
+    source: createWasmDiagnostics("TextInput"),
+    onHighlight: rect => inspected.highlight(rect),
+  }))
 
   await open("Remote", {
     async connect(sink) {

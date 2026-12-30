@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -66,12 +65,11 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
 
     private readonly DiagnosticsState? _state;
     private readonly ConsoleAppOptions _options;
-    private readonly DiagnosticsAppQueries? _queries;
+    private readonly DiagnosticsQueryHandler? _queries;
     private readonly DiagnosticsInputQueue? _input;
     private readonly FocusManager _focusManager;
     private readonly NavigationManager _navigationManager;
     private readonly ConsoleRenderer? _renderer;
-    private readonly DiagnosticsSnapshotObserver? _observer;
     private readonly ILogger<DiagnosticsEndpointService> _logger;
     private readonly DiagnosticsEndpointSettings _settings;
     private readonly CancellationTokenSource _stopping = new();
@@ -100,8 +98,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         _focusManager = focusManager;
         _navigationManager = navigationManager;
         _renderer = renderer;
-        _observer = observer;
-        _queries = state is null ? null : new DiagnosticsAppQueries(state, focusManager, navigationManager);
+        _queries = state is null ? null : new DiagnosticsQueryHandler(state, new DiagnosticsAppQueries(state, focusManager, navigationManager), observer, logger);
         _logger = logger;
         _settings = settings ?? new DiagnosticsEndpointSettings();
 
@@ -378,7 +375,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 DiagnosticsAppMethods.FocusSet or DiagnosticsAppMethods.FocusNext or DiagnosticsAppMethods.FocusPrevious
                     or DiagnosticsAppMethods.Navigate when _renderer is not null
                     => await ChangeAsync(message, id, cancellationToken).ConfigureAwait(false),
-                _ => await DispatchAsync(message, id, cancellationToken).ConfigureAwait(false),
+                _ => await _queries!.HandleAsync(message, id).ConfigureAwait(false),
             };
             await WriteResponseAsync(connection, id, result, cancellationToken).ConfigureAwait(false);
         }
@@ -420,91 +417,6 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         return (DiagnosticsMessage.Success(id, result, DiagnosticsJsonContext.Default.HelloResult), true);
     }
 
-    // A frame is published when the renderer delivers its snapshot to observers. The focus manager tracks the renderer
-    // itself, in the work item of each render, so it has already seen every frame published here: its focus keys are
-    // never behind the frame an answer reads.
-    private async Task<DiagnosticsMessage> DispatchAsync(DiagnosticsMessage message, long id, CancellationToken cancellationToken)
-    {
-        DiagnosticsFrame? frame = null;
-        if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-                or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus or DiagnosticsAppMethods.Elements
-            && _state!.LatestFrame is null)
-        {
-            // An empty tree here would read as "the app renders nothing"; the client waits and asks again.
-            return DiagnosticsMessage.Failure(id, NotRenderedYet().ToError());
-        }
-
-        if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-            or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus or DiagnosticsAppMethods.Elements)
-        {
-            frame = await GetCurrentFrameAsync().ConfigureAwait(false);
-        }
-        else if (message.Method == DiagnosticsAppMethods.Screen && _observer is not null)
-        {
-            await _observer.EnsureCurrentAsync().ConfigureAwait(false);
-        }
-
-        return Dispatch(message, id, frame);
-    }
-
-    internal static DiagnosticsProtocolException NotRenderedYet()
-        => new(
-            DiagnosticsErrorCodes.AppLayerUnavailable,
-            "The app has not rendered its first frame yet.",
-            errorData: JsonSerializer.SerializeToElement(
-                new DiagnosticsUnavailableData(DiagnosticsUnavailableReasons.NotRenderedYet),
-                DiagnosticsJsonContext.Default.DiagnosticsUnavailableData));
-
-    private async Task<DiagnosticsFrame?> GetCurrentFrameAsync()
-    {
-        // After a resize the latest frame still has the old layout and canvas.
-        if (_observer is not null)
-        {
-            await _observer.EnsureCurrentAsync().ConfigureAwait(false);
-        }
-
-        return _state!.LatestFrame;
-    }
-
-    private DiagnosticsMessage Dispatch(DiagnosticsMessage message, long id, DiagnosticsFrame? frame)
-    {
-        var queries = _queries!;
-        var context = DiagnosticsJsonContext.Default;
-        try
-        {
-            return message.Method switch
-            {
-                DiagnosticsAppMethods.Tree => Success(id, queries.Tree(message.GetParams(context.TreeParams) ?? new TreeParams(), frame), context.TreeResult),
-                DiagnosticsAppMethods.Find => Success(id, queries.Find(Required(message, context.FindParams), frame), context.FindResult),
-                DiagnosticsAppMethods.Inspect => Success(id, queries.Inspect(Required(message, context.InspectParams), frame), context.InspectResult),
-                DiagnosticsAppMethods.InspectAt => Success(id, queries.InspectAt(Required(message, context.InspectAtParams)), context.InspectAtResult),
-                DiagnosticsAppMethods.Focus => Success(id, queries.Focus(), context.FocusResult),
-                DiagnosticsAppMethods.Route => Success(id, queries.Route(), context.RouteResult),
-                DiagnosticsAppMethods.Errors => Success(id, queries.Errors(message.GetParams(context.ErrorsParams) ?? new ErrorsParams()), context.ErrorsResult),
-                DiagnosticsAppMethods.Logs => Success(id, queries.Logs(message.GetParams(context.LogsParams) ?? new LogsParams()), context.LogsResult),
-                DiagnosticsAppMethods.Stats => Success(id, queries.Stats(), context.StatsResult),
-                DiagnosticsAppMethods.Elements => Success(id, queries.Elements(message.GetParams(context.ElementsParams) ?? new ElementsParams(), frame), context.ElementsResult),
-                DiagnosticsAppMethods.Events => Success(id, queries.Events(message.GetParams(context.EventsParams) ?? new EventsParams()), context.EventsResult),
-                DiagnosticsAppMethods.Screen => Success(id, queries.Screen(message.GetParams(context.ScreenParams) ?? new ScreenParams()), context.ScreenResult),
-                DiagnosticsProtocol.HelloMethod => Failure(id, DiagnosticsErrorCodes.InvalidRequest, "hello was already sent."),
-                _ => Failure(id, DiagnosticsErrorCodes.MethodNotFound, $"Unknown method '{message.Method}'."),
-            };
-        }
-        catch (DiagnosticsProtocolException ex)
-        {
-            return DiagnosticsMessage.Failure(id, ex.ToError());
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return Failure(id, DiagnosticsErrorCodes.InvalidParams, "The selector's regular expression took too long.");
-        }
-        catch (Exception ex)
-        {
-            LogRequestFailed(_logger, message.Method, ex);
-            return Failure(id, DiagnosticsErrorCodes.Internal, ex.Message);
-        }
-    }
-
     // Changes focus or the route in-process and answers after the change ran, or with a timeout error. Focus changes
     // call FocusManager directly: it dispatches the focus events to the latest render itself, and may wait for a newer
     // render, which would deadlock if this ran on the dispatcher. Navigation runs on the dispatcher like any event.
@@ -521,10 +433,10 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 {
                     if (_state!.LatestFrame is null)
                     {
-                        throw NotRenderedYet();
+                        throw DiagnosticsQueryHandler.NotRenderedYet();
                     }
 
-                    await GetCurrentFrameAsync().ConfigureAwait(false);
+                    await _queries!.GetCurrentFrameAsync().ConfigureAwait(false);
                 }
 
                 switch (message.Method)
@@ -577,7 +489,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private DiagnosticsMessage FocusChange(long id, bool changed)
         => Success(
             id,
-            new FocusChangeResult(changed, _queries!.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
+            new FocusChangeResult(changed, _queries!.Queries.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
             DiagnosticsJsonContext.Default.FocusChangeResult);
 
     // Answers once the input's handlers have started, or with a timeout error.

@@ -4,11 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./panels": "./src/panels/WorkbenchPanels.tsx"
   },
   "sideEffects": [
     "**/*.css",
-    "./src/TerminalView.tsx"
+    "./src/TerminalView.tsx",
+    "./src/panels/WorkbenchPanels.tsx"
   ],
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts"

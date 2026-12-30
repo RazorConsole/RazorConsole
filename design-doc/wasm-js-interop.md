@@ -152,6 +152,12 @@ The app writes ANSI to the `sink`; the returned connection takes `input`, `resiz
 
 xterm.js uses its Unicode 11 widths, because its default gives emoji one cell where RazorConsole's layout gives them two.
 
+#### Diagnostics
+
+The workbench panels (`@razorconsole/workbench/panels`) read an app through a `DiagnosticsSource`: `query(method, params)` takes the read-only methods of the diagnostics protocol, and `screenshot()` returns the screen as SVG. They poll, and only the open panel does.
+
+The browser never opens a diagnostics endpoint. Instead, the website's `RazorConsoleRenderer` puts the parts of one together itself (`DiagnosticsState`, `DiagnosticsSnapshotObserver`, `DiagnosticsFrameObserver` and `DiagnosticsQueryHandler`, which the endpoint uses too), and `Registry.QueryDiagnostics` and `Registry.Screenshot` answer the page directly with the protocol's JSON. `DiagnosticsActivation` still keeps diagnostics off for every other app in the browser.
+
 ### 2. Component Registration in WASM
 
 On the website, `XTermPreview.tsx` passes the transport from `website/src/lib/wasmTerminal.ts`:

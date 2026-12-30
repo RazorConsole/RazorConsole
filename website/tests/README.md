@@ -10,7 +10,7 @@ Mouse coordinates are terminal cells, not browser pixels.
 ## Automated checks
 
 From `website`, run `npm ci` and `npm run test:workbench` for input ordering,
-single delivery, disposal, recovery after a failed dispatch, font fitting, and a comparison of xterm.js with
+single delivery, disposal, recovery after a failed dispatch, font fitting, the log cursor of the panels, and a comparison of xterm.js with
 the .NET terminal emulator over the same ANSI frames.
 
 The frames are in `workbench/tests/fixtures/ansi-frames.json`. `WebTerminalFixtureTests` in `src/RazorConsole.Tests`
@@ -32,7 +32,8 @@ npm run dev:terminal-input
 Open `http://127.0.0.1:5174/tests/terminal-input.html`. This uses actual xterm,
 WASM and existing TextButton/TextInput Razor components, without the documentation
 router. The third terminal
-has a fixed 120×30 size: all four corners must be visible. Click the button and verify one increment; type/paste and verify one copy;
+has a fixed 120×30 size: all four corners must be visible. The workbench panels below the second terminal show its
+elements, tree and events. Click the button and verify one increment; type/paste and verify one copy;
 scroll over the input and verify SGR reports in the log but no report text in the
 input. The log is intentionally local and contains test input; do not enter secrets.
 

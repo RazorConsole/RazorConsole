@@ -2,6 +2,7 @@ import type { ITheme } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { useEffect, useRef } from "react"
 import type { CSSProperties } from "react"
+import type { CellRect } from "./diagnostics"
 import type { TerminalTransport } from "./transport"
 import { WebTerminal } from "./WebTerminal"
 import type { TerminalSizing } from "./WebTerminal"
@@ -16,6 +17,8 @@ export interface TerminalViewProps {
   transport: TerminalTransport
   theme: ITheme
   sizing?: TerminalSizing
+  /** A part of the screen to mark, in cells. */
+  highlight?: CellRect | null
   /** Must be stable between renders. */
   onStatus?: (status: TerminalStatus) => void
   id?: string
@@ -27,6 +30,7 @@ export function TerminalView({
   transport,
   theme,
   sizing = "container",
+  highlight = null,
   onStatus,
   id,
   className,
@@ -68,6 +72,10 @@ export function TerminalView({
       setTimeout(() => terminal.dispose(), 0)
     }
   }, [transport, sizing, onStatus])
+
+  useEffect(() => {
+    terminalRef.current?.highlight(highlight)
+  }, [highlight])
 
   return <div ref={hostRef} id={id} className={className} style={style} />
 }

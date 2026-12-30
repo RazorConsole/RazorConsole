@@ -140,6 +140,20 @@ public partial class Registry
         }
     }
 
+    /// <summary>Answers one diagnostics method with the protocol's JSON response, or null when the instance is gone.</summary>
+    [JSExport]
+    public static async Task<string?> QueryDiagnostics(string elementID, string method, string? parameters)
+        => _renderers.TryGetValue(elementID, out var renderer)
+            ? await renderer.QueryDiagnosticsAsync(method, parameters).ConfigureAwait(false)
+            : null;
+
+    /// <summary>Draws the instance's screen as an SVG document, or null when the instance is gone.</summary>
+    [JSExport]
+    public static async Task<string?> Screenshot(string elementID)
+        => _renderers.TryGetValue(elementID, out var renderer)
+            ? await renderer.ScreenshotAsync().ConfigureAwait(false)
+            : null;
+
     [JSExport]
     public static async Task UnregisterComponent(string elementID)
     {
