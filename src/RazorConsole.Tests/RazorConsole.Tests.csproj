@@ -6,6 +6,8 @@
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The CLI's ASP.NET Core reference brings its analyzers here; tests build render trees by hand, with computed sequence numbers. -->
+    <NoWarn>$(NoWarn);ASP0006</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

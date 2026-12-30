@@ -30,5 +30,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "workbench/src"]
+  "include": ["src", "workbench/src", "devui/src"]
 }

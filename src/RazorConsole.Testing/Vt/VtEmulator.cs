@@ -106,6 +106,11 @@ internal sealed class VtEmulator
     public bool FocusReporting { get; private set; }
 
     /// <summary>
+    /// Gets whether no escape sequence is half read, so output from here on makes sense on its own.
+    /// </summary>
+    public bool AtSequenceBoundary => _state == ParserState.Ground && _pendingHighSurrogate == '\0';
+
+    /// <summary>
     /// Gets whether the application is inside a synchronized update (DEC private mode 2026).
     /// </summary>
     public bool SynchronizedOutput { get; private set; }

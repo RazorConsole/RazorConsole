@@ -543,7 +543,8 @@ internal sealed partial class Doctor(HostConnector connector, DoctorProbes probe
             null,
             StartRequest.DefaultTerminalType,
             NoWait: true,
-            (long)SmokeTimeout.TotalMilliseconds);
+            (long)SmokeTimeout.TotalMilliseconds,
+            NoUi: true);
         var info = await client.RequestAsync(HostMethods.Start, parameters, json.StartParams, json.SessionInfo, HostRequestTimeout, cancellationToken).ConfigureAwait(false);
         try
         {

@@ -42,6 +42,7 @@ internal enum StartTargetKind
 /// <param name="NoWait">Whether to return without waiting for the first frame.</param>
 /// <param name="Framework">For a project, the target framework to build and run with, or <see langword="null"/> to pick one.</param>
 /// <param name="Configuration">For a project, the build configuration to build and run with, or <see langword="null"/> for Debug.</param>
+/// <param name="NoUi">Whether to leave the dev UI off if it does not run yet.</param>
 internal sealed record StartRequest(
     string? Name,
     StartTargetKind TargetKind,
@@ -54,7 +55,8 @@ internal sealed record StartRequest(
     string TerminalType,
     bool NoWait,
     string? Framework = null,
-    string? Configuration = null) : CliRequest
+    string? Configuration = null,
+    bool NoUi = false) : CliRequest
 {
     public const int DefaultWidth = 120;
     public const int DefaultHeight = 40;
@@ -74,7 +76,7 @@ internal sealed record ListRequest : CliRequest;
 
 internal sealed record UseRequest(string Name) : CliRequest;
 
-internal sealed record AttachRequest(int ProcessId, string? Name) : CliRequest;
+internal sealed record AttachRequest(int ProcessId, string? Name, bool NoUi = false) : CliRequest;
 
 internal sealed record DetachRequest(string? Name) : CliRequest;
 

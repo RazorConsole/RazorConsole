@@ -4,10 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "workspaces": [
-    "workbench"
+    "workbench",
+    "devui"
   ],
   "scripts": {
     "test:workbench": "npm test --workspace @razorconsole/workbench",
+    "test:devui": "npm test --workspace @razorconsole/devui",
+    "build:devui": "npm run build --workspace @razorconsole/devui",
     "test:seo": "tsx --tsconfig tsconfig.app.json --test scripts/seo.test.ts scripts/seo-render.test.tsx scripts/static-pages.test.ts",
     "test:seo:static": "tsx --test scripts/seo-static.test.ts",
     "check:seo:deployed": "tsx scripts/check-deployed-seo.ts",

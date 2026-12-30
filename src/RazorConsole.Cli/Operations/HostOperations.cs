@@ -93,6 +93,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         return $"{info.Name} (pid {info.Pid.ToString(CultureInfo.InvariantCulture)}, {info.Width.ToString(CultureInfo.InvariantCulture)}x{info.Height.ToString(CultureInfo.InvariantCulture)}, {state}{framework}{configuration}{app}) {info.Command}";
     }
 
+    private static string UiText(string? url) => url is null ? string.Empty : $"{Environment.NewLine}dev UI: {url}";
+
     private static DiagnosticsProtocolException NoSession(string? name)
         => new(
             DiagnosticsErrorCodes.SessionNotFound,
@@ -115,7 +117,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             request.NoWait,
             Milliseconds(options.Timeout),
             request.Framework,
-            request.Configuration);
+            request.Configuration,
+            request.NoUi);
 
         var deadline = Deadline(options.Timeout) + (request.TargetKind == StartTargetKind.Project ? BuildAllowance : TimeSpan.Zero);
         var client = await connector.ConnectOrStartAsync(cancellationToken).ConfigureAwait(false);
@@ -123,7 +126,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         {
             var info = await client.RequestAsync(HostMethods.Start, parameters, HostJsonContext.Default.StartParams, HostJsonContext.Default.SessionInfo, deadline, cancellationToken).ConfigureAwait(false);
             Files.WriteCurrent(info.Name);
-            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "started " + Describe(info));
+            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "started " + Describe(info) + UiText(info.Ui));
         }
     }
 
@@ -180,7 +183,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         }
 
         var data = Json(list, HostJsonContext.Default.ListResult);
-        return CliResult.Success(null, data, list.Sessions.Count == 0 ? "no sessions" : text.ToString());
+        return CliResult.Success(null, data, (list.Sessions.Count == 0 ? "no sessions" : text.ToString()) + UiText(list.Ui));
     }
 
     private async Task<ListResult> ListSessionsAsync(CliGlobalOptions options, CancellationToken cancellationToken)
@@ -232,9 +235,9 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 HostJsonContext.Default.HostStatusResult,
                 Deadline(options.Timeout),
                 cancellationToken).ConfigureAwait(false);
-            var view = new HostStatusView(true, status.Pid, status.Version, status.Protocol, status.Sessions, status.Clients, status.StartedAt, status.IdleTimeoutMs);
+            var view = new HostStatusView(true, status.Pid, status.Version, status.Protocol, status.Sessions, status.Clients, status.StartedAt, status.IdleTimeoutMs, status.Ui);
             var text = $"the session host is running (pid {status.Pid.ToString(CultureInfo.InvariantCulture)}, version {status.Version}, {status.Sessions.ToString(CultureInfo.InvariantCulture)} session(s))";
-            return CliResult.Success(null, Json(view, HostJsonContext.Default.HostStatusView), text);
+            return CliResult.Success(null, Json(view, HostJsonContext.Default.HostStatusView), text + UiText(status.Ui));
         }
     }
 
@@ -531,10 +534,10 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         var client = await connector.ConnectOrStartAsync(cancellationToken).ConfigureAwait(false);
         await using (client.ConfigureAwait(false))
         {
-            var parameters = new AttachParams(request.ProcessId, request.Name, Milliseconds(options.Timeout));
+            var parameters = new AttachParams(request.ProcessId, request.Name, Milliseconds(options.Timeout), request.NoUi);
             var info = await client.RequestAsync(HostMethods.Attach, parameters, HostJsonContext.Default.AttachParams, HostJsonContext.Default.SessionInfo, Deadline(options.Timeout), cancellationToken).ConfigureAwait(false);
             Files.WriteCurrent(info.Name);
-            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "attached " + Describe(info));
+            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "attached " + Describe(info) + UiText(info.Ui));
         }
     }
 

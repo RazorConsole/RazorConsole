@@ -61,9 +61,10 @@ internal sealed partial class CliCommandLine
             Description = "With --project, the build configuration to build and run, such as Release. Defaults to Debug.",
             HelpName = "name",
         };
+        var noUi = NoUiOption();
         var start = new Command("start", "Start an app in a new PTY session. Pass the app's arguments after --.")
         {
-            startName, exe, dll, project, framework, configuration, width, height, environment, cwd, term, noWait,
+            startName, exe, dll, project, framework, configuration, width, height, environment, cwd, term, noWait, noUi,
         };
         Add(_root, start, context =>
         {
@@ -122,7 +123,8 @@ internal sealed partial class CliCommandLine
                 context.Get(term)!,
                 context.Get(noWait),
                 context.Get(framework),
-                context.Get(configuration));
+                context.Get(configuration),
+                context.Get(noUi));
         });
 
         var stopName = SessionNameArgument("The session to stop. Defaults to the current session.");
@@ -147,8 +149,9 @@ internal sealed partial class CliCommandLine
 
         var processId = IntArgument("pid", 1, int.MaxValue, "The process ID of a running app with diagnostics enabled.");
         var attachName = SessionNameArgument("The session name. Defaults to a1, a2, …");
-        Add(_root, new Command("attach", "Attach to a running app through its diagnostics endpoint (app layer only).") { processId, attachName }, context =>
-            new AttachRequest(context.Get(processId), context.Get(attachName)));
+        var attachNoUi = NoUiOption();
+        Add(_root, new Command("attach", "Attach to a running app through its diagnostics endpoint (app layer only).") { processId, attachName, attachNoUi }, context =>
+            new AttachRequest(context.Get(processId), context.Get(attachName), context.Get(attachNoUi)));
 
         var detachName = SessionNameArgument("The attached session to drop. Defaults to the current session.");
         Add(_root, new Command("detach", "Drop an attached session. The app keeps running.") { detachName }, context =>
@@ -156,6 +159,9 @@ internal sealed partial class CliCommandLine
 
         return start;
     }
+
+    private static Option<bool> NoUiOption()
+        => new("--no-ui") { Description = "Do not start the dev UI, the browser page that shows the sessions." };
 
     private void AddInputVerbs()
     {

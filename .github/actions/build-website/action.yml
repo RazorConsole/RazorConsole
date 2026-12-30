@@ -55,6 +55,7 @@ runs:
         VITE_ROUTER_BASENAME: /
       run: |
         npm run test:workbench
+        npm run test:devui
         npm run test:seo
         npm run build
         npm run test:seo:static

@@ -114,6 +114,22 @@ The first command that needs one starts a background **session host**: the same 
 
 `list` shows the sessions, `use <name>` changes the current one, `restart` stops a session and starts it again with the same options, and `resize <cols> <rows>` resizes its terminal.
 
+### Dev UI
+
+The session host also serves a page that shows its sessions live. `start` and `attach` print its address, opened at that session; `list`, `host status` and the `ui` field of their `--json` output have it too:
+
+```text
+$ razorconsole start demo --project ./MyApp
+started demo (pid 26444, 120x40, running, net10.0, Debug, app layer connected) dotnet run --no-build --project ./MyApp …
+dev UI: http://127.0.0.1:52011/?t=6f0c…#demo
+```
+
+The page shows the terminal of the selected session as it changes, and next to it the app's elements, component tree, input events, logs and errors, frame counts and a screenshot. Click and type in the terminal to use the app; you, the command line and an agent then drive the same session. The page never changes the terminal's size: `resize` does, and the page follows. Restart and Stop do what the commands do. When an app has exited, the page shows its exit code, its last errors and the end of its output.
+
+The terminal of an [attached](#attaching-to-a-running-app) app belongs to another program, so its session has the panels but no live terminal.
+
+Anyone who can open the page can type into your apps. It is therefore served on the loopback interface only, on a random port, and each session host makes a new random token, which is part of the address. Requests without the token, or that come through another host name or from another site's page, are refused. A page cannot start programs or stop the host. Treat the address like a password, and pass `--no-ui` to `start` or `attach` to keep that command from starting the server, for example in CI. A new session host has a new address; `razorconsole host status` prints it.
+
 ### Attaching to a running app
 
 `razorconsole attach <pid>` connects to a RazorConsole app that was started some other way (a debugger, `dotnet run` in another terminal) through its diagnostics endpoint. An attached session has the app layer only:
@@ -139,7 +155,7 @@ The first command that needs one starts a background **session host**: the same 
 | `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the frames written to the terminal, how many layouts ran, the latest frame and the uptime. `--follow` streams new entries. |
 | `events` | The keys, text and mouse events the app received (the last 500), with the focused element, the frame on screen, and the source: `terminal`, `browser` or `agent`. Input that a PTY session sends goes through the terminal, so it is `terminal` too; `agent` is input sent to an attached app. Mouse moves are not recorded. The log holds what was typed, passwords included. `--follow` streams new entries. |
 | `wait`, `assert` | Wait for a condition up to `--timeout` (default 10s), or check it now and exit 1 if it does not hold. `assert --not` inverts it. |
-| `doctor`, `host` | Check the setup; manage the background host. |
+| `doctor`, `host` | Check the setup; manage the background host. `host status` prints the address of the [dev UI](#dev-ui). |
 | `mcp` | Serve these commands to an AI agent as an [MCP server](#mcp-server) over stdio. |
 
 `wait` and `assert` take one condition: `--text`, `--regex` (a .NET regex matched against each line), `--gone`, `--idle <duration>`, `--exit`, `--element <selector>`, `--focus <key>` or `--route <uri>`. A route is given as the path (`textinput` or `/textinput`) or as the full URI that `route` prints (`app:///textinput`); all three name the same route. A value with a scheme is compared with the full URI, any other value with the base-relative path, and a query string and fragment must match too.

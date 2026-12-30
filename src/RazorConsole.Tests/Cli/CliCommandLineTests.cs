@@ -186,6 +186,8 @@ public sealed class CliCommandLineTests
         Parse("use", "s3").Request.ShouldBe(new UseRequest("s3"));
         Parse("attach", "4242").Request.ShouldBe(new AttachRequest(4242, null));
         Parse("attach", "4242", "app").Request.ShouldBe(new AttachRequest(4242, "app"));
+        Parse("attach", "4242", "--no-ui").Request.ShouldBe(new AttachRequest(4242, null, NoUi: true));
+        Parse("start", "--exe", "app", "--no-ui").Request.ShouldBeOfType<StartRequest>().NoUi.ShouldBeTrue();
         Parse("detach").Request.ShouldBe(new DetachRequest(null));
         Parse("detach", "app").Request.ShouldBe(new DetachRequest("app"));
     }

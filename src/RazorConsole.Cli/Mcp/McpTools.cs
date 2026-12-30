@@ -203,7 +203,7 @@ internal static class McpTools
         Define(
             "list_sessions",
             "List sessions",
-            "Lists the sessions of the session host, including ones the developer started in a terminal. Empty when no host runs.",
+            "Lists the sessions of the session host, including ones the developer started in a terminal. Empty when no host runs. `ui` is the address of a page on this machine where the user can watch and use the sessions; it contains an access token.",
             McpToolKind.ReadOnly,
             static schema => { },
             static _ => new ListRequest(),

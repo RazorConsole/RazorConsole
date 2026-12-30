@@ -84,6 +84,19 @@ internal sealed class PtySession : HostSession
 
     public PtyTerminal Terminal => _terminal;
 
+    /// <summary>
+    /// The raw output of the running process; a restart starts a new one.
+    /// </summary>
+    public OutputRing RawOutput => _output;
+
+    /// <summary>
+    /// The screen now, with the position in <paramref name="output"/> that it shows.
+    /// </summary>
+    /// <param name="output">The output the position refers to.</param>
+    /// <param name="snapshot">The screen, its modes and the position.</param>
+    /// <returns>Whether the output after the position starts with a whole escape sequence.</returns>
+    public bool ReadSnapshot(OutputRing output, out PtyTerminalSnapshot snapshot) => _terminal.ReadSnapshot(() => output.End, out snapshot);
+
     public override SessionInfo Info => new(
         Name,
         SessionKind,

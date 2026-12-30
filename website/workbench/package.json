@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./panels": "./src/panels/WorkbenchPanels.tsx"
+    "./diagnostics": "./src/diagnostics.ts",
+    "./panels": "./src/panels/WorkbenchPanels.tsx",
+    "./polling": "./src/panels/usePolling.ts"
   },
   "sideEffects": [
     "**/*.css",

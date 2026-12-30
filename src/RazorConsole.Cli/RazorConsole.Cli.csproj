@@ -22,6 +22,8 @@
     <PackageReference Include="System.CommandLine" />
     <!-- The MCP server of the mcp verb: low-level handlers only, which are trim and AOT safe. -->
     <PackageReference Include="ModelContextProtocol.Core" />
+    <!-- Kestrel for the dev UI. Every .NET SDK includes this framework, and a dotnet tool needs the SDK. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="RazorConsole.Tests" />
   </ItemGroup>
   <!-- System.Text.Json 10.0.16 or later (CVE-2026-136570): Microsoft.Extensions.AI brings 10.0.13 on net8.0 and net9.0. -->
@@ -75,4 +77,14 @@
     <None Include="Imaging\Fonts\NerdFontsSymbols-LICENSE.txt" Pack="true" PackagePath="licenses/" />
   </ItemGroup>
 
+  <!--
+    The dev UI's page, built with 'npm run build:devui' in website/. A build without Node works and serves no page;
+    CI and releases pass RequireDevUi so that no package leaves without it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(RepoRoot)/website/devui/dist/**/*" LogicalName="RazorConsole.Cli.DevUi/$([MSBuild]::ValueOrDefault('%(RecursiveDir)', '').Replace('\', '/'))%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+  <Target Name="CheckDevUi" BeforeTargets="CoreCompile" Condition="'$(RequireDevUi)' == 'true' and !Exists('$(RepoRoot)/website/devui/dist/index.html')">
+    <Error Text="The dev UI is not built. Run 'npm ci' and 'npm run build:devui' in website/." />
+  </Target>
 </Project>

@@ -58,8 +58,10 @@ export class WebTerminal {
     ])
     if (this.disposed) return
 
-    const terminal = new Terminal({ ...TERMINAL_OPTIONS, theme: this.theme })
+    const mirror = this.options.sizing === "remote"
+    const terminal = new Terminal({ ...TERMINAL_OPTIONS, convertEol: !mirror, theme: this.theme })
     this.terminal = terminal
+    if (mirror) ignoreQueries(terminal)
     this.fitAddon = new FitAddon()
     terminal.loadAddon(this.fitAddon)
     // Emoji take two cells, as in RazorConsole's layout; by default xterm.js gives them one.
@@ -184,6 +186,23 @@ export class WebTerminal {
       terminal.options.fontSize = size
     }
   }
+}
+
+/**
+ * A transport that owns the size has a terminal of its own at the other end, which already answered the app's questions
+ * about the terminal. A second answer from here would reach the app as if it had been typed.
+ */
+export function ignoreQueries({ parser }: Pick<Terminal, "parser">): void {
+  const ignore = () => true
+  // Device attributes, status and cursor position reports, and mode requests.
+  for (const prefix of [undefined, ">", "=", "?"]) parser.registerCsiHandler({ prefix, final: "c" }, ignore)
+  for (const prefix of [undefined, "?"]) {
+    parser.registerCsiHandler({ prefix, final: "n" }, ignore)
+    parser.registerCsiHandler({ prefix, intermediates: "$", final: "p" }, ignore)
+  }
+  parser.registerDcsHandler({ intermediates: "$", final: "q" }, ignore)
+  // Colors: these also set them, so only the questions are ignored.
+  for (const code of [4, 10, 11, 12]) parser.registerOscHandler(code, data => data.includes("?"))
 }
 
 /** The room inside an element's padding. */

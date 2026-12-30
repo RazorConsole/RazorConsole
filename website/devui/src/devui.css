@@ -1,0 +1,234 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8fafc, #0f1115);
+  --surface: light-dark(#ffffff, #181818);
+  --fg: light-dark(#1e293b, #e2e8f0);
+  --muted: light-dark(#64748b, #94a3b8);
+  --border: light-dark(#e2e8f0, #334155);
+  --hover: light-dark(#e2e8f0, #262626);
+  --accent: light-dark(#1d4ed8, #93c5fd);
+  --error: light-dark(#b91c1c, #fca5a5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+}
+
+code,
+pre {
+  font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 13px;
+}
+
+.devui {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.devui aside {
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.devui h1 {
+  margin: 0;
+  padding: 14px;
+  font-size: 15px;
+}
+
+.devui nav button {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.devui nav button:hover,
+.devui nav button[aria-current="true"] {
+  background: var(--hover);
+}
+
+.devui button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.devui-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.devui-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.devui-dot {
+  width: 8px;
+  height: 8px;
+  border: 2px solid #16a34a;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.devui-dot[data-state="exited"] {
+  border-color: var(--muted);
+  background: none;
+}
+
+.devui main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.devui-empty,
+.devui-banner {
+  margin: 0;
+  padding: 14px;
+}
+
+.devui-banner {
+  flex: none;
+  max-height: 40vh;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  color: var(--error);
+  white-space: pre-wrap;
+}
+
+.devui-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.devui-session > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.devui-session h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.devui-session > header .devui-muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devui-session > header button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.devui-session > header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.devui-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  min-height: 0;
+}
+
+.devui-screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #1e1e1e;
+}
+
+.devui-screen .devui-empty {
+  color: #e2e8f0;
+}
+
+.devui-terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.devui-panels {
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+.devui-exit {
+  overflow: auto;
+  padding: 14px;
+  background: var(--surface);
+}
+
+.devui-exit h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.devui-exit pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .devui {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .devui aside {
+    max-height: 30vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .devui-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .devui-panels {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}

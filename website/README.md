@@ -101,6 +101,7 @@ website/
 │   ├── root.tsx            # Root Layout: Meta tags, Global Scripts, Theme initialization
 │   ├── routes.ts           # Unified route definitions for React Router v7
 │   └── index.css           # Global styles and Tailwind directives
+├── devui/                  # @razorconsole/devui: the dev UI page that RazorConsole.Cli embeds (`npm run build:devui`)
 ├── workbench/              # @razorconsole/workbench: the xterm.js terminal shared with other hosts, and its tests
 ├── public/                 # Static files 
 ├── react-router.config.ts  # SSG Configuration (Routes to pre-render)

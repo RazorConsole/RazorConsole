@@ -26,6 +26,7 @@ internal sealed class OutputRing
     private readonly byte[] _buffer;
     private readonly Encoder _encoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetEncoder();
     private long _total;
+    private TaskCompletionSource? _appended;
 
     public OutputRing(int capacity = DefaultCapacity)
     {
@@ -56,6 +57,7 @@ internal sealed class OutputRing
             return;
         }
 
+        TaskCompletionSource? appended;
         lock (_gate)
         {
             // The encoder keeps a high surrogate that ends one chunk until the next chunk brings its pair.
@@ -74,6 +76,42 @@ internal sealed class OutputRing
                     ArrayPool<byte>.Shared.Return(rented);
                 }
             }
+
+            appended = _appended;
+            _appended = null;
+        }
+
+        appended?.TrySetResult();
+    }
+
+    /// <summary>
+    /// Waits until there is output after <paramref name="position"/>, for at most <paramref name="timeout"/>.
+    /// </summary>
+    /// <param name="position">The offset the caller has read up to.</param>
+    /// <param name="timeout">How long to wait at most.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <returns>A task that completes in either case.</returns>
+    public async Task WaitAsync(long position, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task appended;
+        lock (_gate)
+        {
+            if (_total > position)
+            {
+                return;
+            }
+
+            // Continuations run elsewhere: Append is called under the terminal's lock.
+            _appended ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            appended = _appended.Task;
+        }
+
+        try
+        {
+            await appended.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
         }
     }
 

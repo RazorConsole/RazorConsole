@@ -39,6 +39,9 @@ jobs:
       - name: Restore
         run: dotnet restore RazorConsole.slnx
 
+      - name: Build the CLI's dev UI
+        uses: $/.github/actions/build-dev-ui
+
       - name: Build
         run: dotnet build RazorConsole.slnx --configuration Release --no-restore
 
@@ -156,6 +159,9 @@ jobs:
             version="dev-${GITHUB_SHA:0:7}"
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the CLI's dev UI
+        uses: $/.github/actions/build-dev-ui
 
       - name: Publish and package Native AOT apps
         shell: pwsh

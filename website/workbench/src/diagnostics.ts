@@ -88,17 +88,20 @@ export interface DiagnosticsSource {
 /** The app's answer to a request it could not serve. */
 export class DiagnosticsError extends Error {
   readonly code: string
+  /** Details that depend on the code, such as the last output of a process that exited. */
+  readonly data: unknown
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, data?: unknown) {
     super(message)
     this.name = "DiagnosticsError"
     this.code = code
+    this.data = data
   }
 }
 
 /** Takes the result out of a protocol response. */
 export function readResponse<T>(json: string): T {
-  const response = JSON.parse(json) as { result?: T; error?: { code: string; message: string } }
-  if (response.error) throw new DiagnosticsError(response.error.code, response.error.message)
+  const response = JSON.parse(json) as { result?: T; error?: { code: string; message: string; data?: unknown } }
+  if (response.error) throw new DiagnosticsError(response.error.code, response.error.message, response.error.data)
   return response.result as T
 }
