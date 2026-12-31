@@ -49,7 +49,8 @@ public sealed class DevEndToEndTests
 
         await terminal.TypeAsync("q", Token);
         (await terminal.WaitForExitAsync(Patience, Token)).ShouldBe(0);
-        terminal.CurrentFrame.CursorVisible.ShouldBeTrue();
-        terminal.CurrentFrame.ScreenText.ShouldContain("stopped app");
+
+        // The last output can arrive after the process has ended.
+        (await terminal.WaitForTextAsync("stopped app", Patience, Token)).CursorVisible.ShouldBeTrue();
     }
 }
