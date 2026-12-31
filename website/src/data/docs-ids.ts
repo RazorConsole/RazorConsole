@@ -108,11 +108,6 @@ export const docTopicIds = [
 
 export const releaseNoteIds = [
     {
-        id: "v1.0.0",
-        title: "v1.0.0",
-        filePath: "release-notes/v1.0.0.md",
-    },
-    {
         id: "v0.7.0",
         title: "v0.7.0",
         filePath: "release-notes/v0.7.0.md",
