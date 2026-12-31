@@ -373,6 +373,12 @@ public sealed class FocusManager : IRenderTracker
                 return;
             }
 
+            // Retained snapshots share unchanged subtrees between renders, so a subtree without targets is walked once.
+            if (node.Slot is not null && !HasFocusTargets(node))
+            {
+                return;
+            }
+
             if (IsFocusable(node))
             {
                 targets.Add(node);
@@ -383,6 +389,24 @@ public sealed class FocusManager : IRenderTracker
                 Collect(child);
             }
         }
+    }
+
+    private static bool HasFocusTargets(VNode node)
+    {
+        if (node.HasFocusTargets is { } known)
+        {
+            return known;
+        }
+
+        var found = IsFocusable(node);
+        var children = node.Children;
+        for (var i = 0; !found && i < children.Count; i++)
+        {
+            found = HasFocusTargets(children[i]);
+        }
+
+        node.HasFocusTargets = found;
+        return found;
     }
 
     private static int FocusOrder(VNode node)

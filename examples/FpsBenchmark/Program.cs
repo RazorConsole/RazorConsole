@@ -16,6 +16,7 @@ var rows = IntArg("--rows", 20);
 var panels = IntArg("--panels", StringArg("--mode") == "input" ? 5 : 20);
 var keys = IntArg("--keys", 200);
 var items = IntArg("--items", 1000);
+var dirty = IntArg("--dirty", int.MaxValue);
 var seconds = IntArg("--seconds", 0);
 var runs = Math.Max(1, IntArg("--runs", 1));
 var churn = args.Contains("--churn");
@@ -85,7 +86,7 @@ if (width is { } fixedWidth && height is { } fixedHeight)
     AnsiConsole.Console.Profile.Height = fixedHeight;
 }
 
-var counter = new FrameCounter { Rows = rows, Panels = panels, Items = items, Text = text, Churn = churn, Mode = mode };
+var counter = new FrameCounter { Rows = rows, Panels = panels, Dirty = dirty, Items = items, Text = text, Churn = churn, Mode = mode };
 
 AnsiConsole.Console = new CountingConsole(AnsiConsole.Console, counter);
 

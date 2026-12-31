@@ -56,7 +56,7 @@ else if (string.Equals(Mode, "tree", StringComparison.OrdinalIgnoreCase))
         var panel = p;
         <Box Border="BoxBorder.Rounded" Padding="new (0, 1)">
             <Rows>
-                <Markup Content="@($"Panel {panel:D2} tick {Tick}")" Foreground="@Color.Aqua" />
+                <Markup Content="@($"Panel {panel:D2} tick {(panel < Dirty ? Tick : 0)}")" Foreground="@Color.Aqua" />
                 @for (var i = 0; i < Rows; i++)
                 {
                     var row = i;
@@ -143,6 +143,10 @@ else
     /// <summary>Gets or sets the number of panels in <c>tree</c>.</summary>
     [Parameter]
     public int Panels { get; set; } = 20;
+
+    /// <summary>How many panels of the tree scenario change each frame.</summary>
+    [Parameter]
+    public int Dirty { get; set; } = int.MaxValue;
 
     /// <summary>Gets or sets the frame number; the only thing that changes between frames.</summary>
     [Parameter]

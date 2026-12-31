@@ -13,6 +13,7 @@ dotnet run -c Release --project examples/FpsBenchmark -- --rows 20
   - `list` renders `--items N` (default 1000) rows in a scrolling `Box`, scrolled one row every frame; it shows the cost of measuring a tall scroll content.
   - `table` renders a `SpectreTable` of `--rows N` rows (default 20) with a long-text column; only the title changes per frame.
   - `input` types `--keys N` (default 200) characters into a `TextInput` on a page of `--panels N` (default 5) static panels, in a headless terminal, and times each key until the frame that shows it. It reports the latency (p50, p95, max) instead of FPS, plus the bytes allocated per key. It runs by itself (no `--seconds`); `--runs N` repeats it.
+- `--dirty N` limits the `tree` change to the first N panels (default: all of them), so the cost of a small change in a big tree shows up.
 - `--text ascii|cjk|emoji` picks the text of the long cells (`tree`, `list`, `table`, and an extra paragraph in `markdown`). `cjk` and `emoji` take the slow, non-ASCII cell-width path.
 - `--churn` makes the long text change every frame, so a text-measurement cache never hits (its worst case).
 - `--rows N` sets the number of animated rows in `flat`, or the rows per panel in `tree` (default 20).

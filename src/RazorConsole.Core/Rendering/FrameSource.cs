@@ -96,7 +96,17 @@ internal sealed class VdomFrameSource : FrameSource
 
     public override TerminalCanvas Paint()
     {
-        var layout = EnsureLayout(forPaint: true)!;
+        lock (_sync)
+        {
+            lock (_layouter.WidgetLock)
+            {
+                return Paint(EnsureLayout(forPaint: true)!);
+            }
+        }
+    }
+
+    private static TerminalCanvas Paint(FrameLayout layout)
+    {
         var canvas = new TerminalCanvas(layout.Size.Width, layout.Size.Height);
         var context = new PaintContext(canvas) { DeferAbsolute = true };
         layout.Root.Paint(context);
@@ -108,7 +118,8 @@ internal sealed class VdomFrameSource : FrameSource
     {
         lock (_sync)
         {
-            if (_layout is not null && _layout.Key == _layouter.CurrentKey())
+            // To paint, the widgets must still show this layout; a later one may have updated them (Paint holds their lock).
+            if (_layout is not null && _layout.Key == _layouter.CurrentKey() && !(forPaint && _layouter.IsStale(_layout)))
             {
                 return _layout;
             }
@@ -121,7 +132,7 @@ internal sealed class VdomFrameSource : FrameSource
                 return _layout;
             }
 
-            _layout = _layouter.Layout(Root!, RenderSequence);
+            _layout = _layouter.Layout(Root!, RenderSequence, _layout);
             return _layout;
         }
     }

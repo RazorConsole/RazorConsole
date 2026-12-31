@@ -46,6 +46,20 @@ public sealed class WidgetTranslationContext
         _syntaxHighlightingService = syntaxHighlightingService;
     }
 
+    // Set by the frame layouter, whose layouts alone may share widgets.
+    internal bool ReuseWidgets { get; set; }
+
+    // A custom translator may read state outside the node, so with any of them every node is translated again.
+    internal bool CanReuseWidgets => ReuseWidgets && _translators.Length == 0;
+
+    // Counts nodes whose translation depends on more than the node: animations, tracked while translating, and content
+    // read from a registry. A subtree with one is translated on every layout.
+    private int _uncacheable;
+
+    /// <summary>Creates a context that translates the same way into widgets of its own.</summary>
+    internal WidgetTranslationContext CreateApart()
+        => new(_translators, _syntaxHighlightingService, _scrollStateRegistry);
+
     /// <summary>
     /// Gets the animated renderables found in the current translation.
     /// </summary>
@@ -65,6 +79,7 @@ public sealed class WidgetTranslationContext
     public void TrackAnimation(IAnimatedConsoleRenderable renderable)
     {
         ArgumentNullException.ThrowIfNull(renderable);
+        _uncacheable++;
         _animatedRenderables.Add(renderable);
     }
 
@@ -76,7 +91,32 @@ public sealed class WidgetTranslationContext
     public Widget Translate(VNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        return _translators.Length == 0 ? TranslateBuiltIn(node) : TranslateWith(0, node);
+        if (_translators.Length > 0)
+        {
+            return TranslateWith(0, node);
+        }
+
+        return ReuseWidgets && node.Slot is { } slot ? TranslateRetained(node, slot) : TranslateBuiltIn(node);
+    }
+
+    private Widget TranslateRetained(VNode node, WidgetSlot slot)
+    {
+        if (ReferenceEquals(slot.Source, node) && slot.Widget is { } cached)
+        {
+            return cached;
+        }
+
+        var uncacheable = _uncacheable;
+        var widget = TranslateBuiltIn(node);
+        if (slot.Widget is { } previous && previous.TryUpdate(widget))
+        {
+            widget = previous;
+        }
+
+        slot.Widget = widget;
+
+        slot.Source = uncacheable == _uncacheable ? node : null;
+        return widget;
     }
 
     private Widget TranslateWith(int index, VNode node)
@@ -420,6 +460,12 @@ public sealed class WidgetTranslationContext
         IRenderable? renderable;
         try
         {
+            if (node.Attributes.ContainsKey("data-canvas"))
+            {
+                // The pixels come from CanvasDataRegistry, and an app can change them in place.
+                _uncacheable++;
+            }
+
             renderable = CreateLeafRenderable(node, className);
         }
         catch (Exception)
@@ -484,6 +530,7 @@ public sealed class WidgetTranslationContext
         var autoDismiss = VNodeAttributeReader.TryGetBoolAttribute(node, "data-auto-dismiss", out var parsed) && parsed;
 
         var animated = new AnimatedSpinnerRenderable(spinner, message, style, autoDismiss);
+        _uncacheable++;
         _animatedRenderables.Add(animated);
         return animated;
     }
@@ -909,7 +956,7 @@ public sealed class WidgetTranslationContext
         => string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, string.Empty, StringComparison.Ordinal);
 
-    private static FigletText CreateFigletRenderable(VNode node)
+    private FigletText CreateFigletRenderable(VNode node)
     {
         var content = GetAttribute(node, "data-content") ?? string.Empty;
         var style = TryParseStyle(GetAttribute(node, "data-style")) ?? new Style(Color.Default);
@@ -923,6 +970,12 @@ public sealed class WidgetTranslationContext
                 Justification = justify,
                 Color = style.Foreground,
             };
+        }
+
+        if (!string.IsNullOrWhiteSpace(fontKey))
+        {
+            // The font can still be registered later.
+            _uncacheable++;
         }
 
         return new FigletText(content)

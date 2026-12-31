@@ -2,7 +2,6 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using RazorConsole.Core.Vdom;
 
 namespace RazorConsole.Core.Rendering;
 
@@ -13,7 +12,6 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
 {
     private readonly ILiveDisplayCanvas _canvas;
     private readonly Lock _sync = new();
-    private readonly VdomDiffService _diffService;
     private readonly ConsoleRenderer _renderer;
     private bool _disposed;
     private int _scrollRepaintPending;
@@ -27,8 +25,7 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
     internal ConsoleLiveDisplayContext(
         ILiveDisplayCanvas canvas,
         ConsoleRenderer renderer,
-        TerminalMonitor terminalMonitor,
-        VdomDiffService? diffService = null)
+        TerminalMonitor terminalMonitor)
     {
         _canvas = canvas ?? throw new ArgumentNullException(nameof(canvas));
         _animationTicker = new AnimationTicker(_canvas.Refresh);
@@ -42,7 +39,6 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
 
         _canvas.Refreshed += OnFrameRefreshed;
         _snapshotSubscription = renderer.Subscribe(this);
-        _diffService = diffService ?? new VdomDiffService();
     }
 
     /// <summary>
@@ -65,11 +61,14 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
                 return false;
             }
 
-            // An unchanged tree keeps the current output; any change repaints the whole frame.
+            // An unchanged tree keeps the current output; any change repaints the whole frame. Whether the tree changed
+            // comes from the renderer, which learns it from Blazor's edits, so the trees are not compared here.
             var updated = always
-                || _current?.Root is not { } previousRoot
+                || _current is not { Root: { } previousRoot } previous
                 || view.Root is not { } currentRoot
-                || _diffService.HasChanges(previousRoot, currentRoot);
+                || (view.TreeVersion > 0 && previous.TreeVersion > 0
+                    ? view.TreeVersion != previous.TreeVersion
+                    : !ReferenceEquals(previousRoot, currentRoot));
             if (updated)
             {
                 _canvas.UpdateTarget(view.Source);
@@ -250,8 +249,8 @@ internal sealed class ConsoleLiveDisplayContext : IDisposable, IAsyncDisposable,
         return true;
     }
 
-    internal static ConsoleLiveDisplayContext CreateForTesting(ILiveDisplayCanvas canvas, VdomDiffService? diffService)
-        => new(canvas, CreateTestRenderer(), new TerminalMonitor(), diffService);
+    internal static ConsoleLiveDisplayContext CreateForTesting(ILiveDisplayCanvas canvas)
+        => new(canvas, CreateTestRenderer(), new TerminalMonitor());
 
     private static ConsoleRenderer CreateTestRenderer()
     {
