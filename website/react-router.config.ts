@@ -33,6 +33,7 @@ export default {
       "routing",
       "async-work",
       "complete-app",
+      "razorconsole-dev",
     ]
 
     const tutorialPaths = tutorialSlugs.map((slug) => `/docs/tutorial/${slug}`)

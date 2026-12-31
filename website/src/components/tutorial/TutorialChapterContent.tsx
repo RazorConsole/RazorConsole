@@ -13,6 +13,8 @@ export function TutorialChapterContent({ chapter }: { chapter: TutorialChapter }
   const instanceId = `tutorial-${chapter.slug}-${reactId}-${generation}`
   const [introduction, lesson = ""] = chapter.content.split(PREVIEW_MARKER)
 
+  if (!chapter.componentId) return <MarkdownRenderer content={chapter.content} />
+
   return (
     <div>
       <MarkdownRenderer content={introduction} />

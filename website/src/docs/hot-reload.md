@@ -17,7 +17,7 @@ razorconsole dev --open
 2. Change a Razor component and save the file.
 3. The running app updates.
 
-Compiler errors, updates and the errors the app caught are in a log next to the app instead of on its screen. See [Hot reload in dev](/blog/cli/#hot-reload-in-dev) for what happens with a change that cannot be applied.
+Compiler errors, updates and the errors the app caught are in a log next to the app instead of on its screen. See [Hot reload in dev](/blog/cli/#hot-reload-in-dev) for what happens with a change that cannot be applied, and [Chapter 10 of the tutorial](/docs/tutorial/razorconsole-dev/) for a walkthrough with a video.
 
 #### With dotnet watch
 

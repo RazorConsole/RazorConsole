@@ -7,6 +7,7 @@ import scrollingWithOverflow from "../../../tutorial/chapters/06-scrolling-with-
 import routing from "../../../tutorial/chapters/07-routing.md?raw"
 import asyncWork from "../../../tutorial/chapters/08-async-work.md?raw"
 import completeApp from "../../../tutorial/chapters/09-complete-app.md?raw"
+import razorconsoleDev from "../../../tutorial/chapters/10-razorconsole-dev.md?raw"
 
 export interface TutorialChapter {
   number: number
@@ -15,8 +16,9 @@ export interface TutorialChapter {
   title: string
   description: string
   content: string
-  componentId: string
-  previewInstructions: string
+  /** The component shown where the content has the preview marker; a chapter without the marker needs none. */
+  componentId?: string
+  previewInstructions?: string
   previewHeight?: string
 }
 
@@ -117,6 +119,14 @@ export const tutorialChapters: TutorialChapter[] = [
     componentId: "TutorialCompleteApp",
     previewInstructions: "Add a task, click a task row to toggle it, and try the focused actions.",
     previewHeight: "h-[480px]",
+  },
+  {
+    number: 10,
+    slug: "razorconsole-dev",
+    shortTitle: "razorconsole dev",
+    title: "Chapter 10: Develop with razorconsole dev",
+    description: "Build a todo app while it runs, with hot reload and the browser workbench.",
+    content: razorconsoleDev,
   },
 ]
 

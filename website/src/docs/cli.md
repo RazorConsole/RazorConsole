@@ -73,6 +73,8 @@ cd MyApp
 razorconsole dev --open
 ```
 
+New to it? [Chapter 10 of the tutorial](/docs/tutorial/razorconsole-dev/) builds a small app with it, step by step and with a video.
+
 The terminal shows the dev console instead of the app: whether the app runs, the address of its page in the [workbench](#workbench), and a log of builds, compiler errors, changed files, updates, restarts, and the errors the app caught. The app itself is on that page (`--open` opens it) or, after `v`, in this terminal; every other command and an agent can use its session, which has the project's name in lower case unless you pass `-s`.
 
 | Key | |

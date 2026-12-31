@@ -89,7 +89,7 @@ await Host.CreateDefaultBuilder(args)
 
 Then `dotnet run`. Press <kbd>Tab</kbd> to move focus, <kbd>Enter</kbd> or a mouse click to press the button, and <kbd>Ctrl</kbd>+<kbd>C</kbd> to exit.
 
-The [interactive tutorial](https://razorconsole.com/docs/tutorial/) builds on this step by step, with a live browser preview of every chapter.
+The [interactive tutorial](https://razorconsole.com/docs/tutorial/) builds on this step by step, with a live browser preview of every chapter. To write an app while it runs, with hot reload and a workbench in the browser, follow [Develop with `razorconsole dev`](https://razorconsole.com/docs/tutorial/razorconsole-dev/); it has a video.
 
 ## Packages
 

@@ -42,7 +42,7 @@ cd MyApp
 razorconsole dev --open
 ```
 
-`dev` builds and runs the project in a session, updates the running app when you save a file (hot reload), and logs compiler errors, crashes and the errors the app caught. Press `v` to use the app in the same terminal (`Ctrl+]` returns), or open it in the workbench below. The app keeps its state, except after a change that needs a restart; `dev` then restarts it by itself. An app that does not support hot reload restarts on each change.
+`dev` builds and runs the project in a session, updates the running app when you save a file (hot reload), and logs compiler errors, crashes and the errors the app caught. Press `v` to use the app in the same terminal (`Ctrl+]` returns), or open it in the workbench below. The app keeps its state, except after a change that needs a restart; `dev` then restarts it by itself. An app that does not support hot reload restarts on each change. [Chapter 10 of the tutorial](https://razorconsole.com/docs/tutorial/razorconsole-dev/) builds a small app this way, with a video.
 
 ## Workbench: sessions in the browser
 
