@@ -1,10 +1,10 @@
 .rcw {
   --rcw-bg: #ffffff;
-  --rcw-fg: #1e293b;
+  --rcw-fg: #0f172a;
   --rcw-muted: #64748b;
   --rcw-border: #e2e8f0;
   --rcw-hover: #f1f5f9;
-  --rcw-accent: #1d4ed8;
+  --rcw-accent: #7c3aed;
   --rcw-error: #b91c1c;
   display: flex;
   flex-direction: column;
@@ -13,36 +13,45 @@
   background: var(--rcw-bg);
   color: var(--rcw-fg);
   font:
-    13px/1.45 system-ui,
+    13px/1.45 ui-sans-serif,
+    system-ui,
     sans-serif;
 }
 
 .rcw[data-theme="dark"] {
-  --rcw-bg: #181818;
-  --rcw-fg: #e2e8f0;
+  --rcw-bg: #0b1120;
+  --rcw-fg: #f1f5f9;
   --rcw-muted: #94a3b8;
-  --rcw-border: #334155;
-  --rcw-hover: #262626;
-  --rcw-accent: #93c5fd;
+  --rcw-border: #1e293b;
+  --rcw-hover: #1e293b;
+  --rcw-accent: #a78bfa;
   --rcw-error: #fca5a5;
 }
 
 .rcw-tabs {
   display: flex;
   flex: none;
+  gap: 4px;
   overflow-x: auto;
+  padding: 0 8px;
   border-bottom: 1px solid var(--rcw-border);
 }
 
 .rcw-tabs button {
   flex: none;
-  padding: 8px 10px;
+  padding: 9px 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
   color: var(--rcw-muted);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
+  transition: color 0.15s;
+}
+
+.rcw-tabs button:hover {
+  color: var(--rcw-accent);
 }
 
 .rcw-tabs button[aria-selected="true"] {
@@ -74,8 +83,10 @@
   padding: 0;
   color: inherit;
   font:
-    12px/1.45 "Cascadia Code",
-    "Fira Code",
+    12px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    "Cascadia Code",
     Consolas,
     monospace;
 }
@@ -92,7 +103,7 @@
 }
 
 .rcw-list li {
-  padding: 6px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--rcw-border);
 }
 
@@ -141,15 +152,16 @@
 
 .rcw-badge {
   padding: 0 6px;
-  border: 1px solid var(--rcw-accent);
   border-radius: 999px;
+  background: color-mix(in srgb, var(--rcw-accent) 12%, transparent);
   color: var(--rcw-accent);
   font-size: 11px;
+  font-weight: 500;
 }
 
 .rcw-badge-muted,
 .rcw-source-terminal {
-  border-color: var(--rcw-border);
+  background: var(--rcw-hover);
   color: var(--rcw-muted);
 }
 
@@ -210,7 +222,7 @@
   position: absolute;
   z-index: 10;
   box-sizing: border-box;
-  border: 1px solid #3b82f6;
-  background: rgb(59 130 246 / 25%);
+  border: 1px solid #8b5cf6;
+  background: rgb(139 92 246 / 25%);
   pointer-events: none;
 }

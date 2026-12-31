@@ -19,7 +19,7 @@ export type WebTerminalOptions = {
 }
 
 const TERMINAL_OPTIONS: ITerminalOptions = {
-  fontFamily: "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
+  fontFamily: "'Cascadia Code', 'Fira Code', Consolas, Menlo, 'Courier New', monospace",
   fontSize: 14,
   lineHeight: 1,
   cursorBlink: true,

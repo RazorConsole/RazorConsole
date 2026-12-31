@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { usePolling } from "@razorconsole/workbench/polling"
+import { Header } from "./Header"
 import { SessionView } from "./SessionView"
 import type { HostClient, RunningApp, Session } from "./host"
+import { useTheme } from "./useTheme"
 
 const POLL_MS = 1000
 const APPS_POLL_MS = 2000
@@ -11,18 +13,20 @@ const ATTACH_TIMEOUT_MS = 5000
 export function App({ host }: { host: HostClient }) {
   const list = usePolling(useCallback(async () => (await host.request("session.list", {})).sessions, [host]), POLL_MS)
   const [selected, select] = useSelection()
+  const { theme, scheme, cycle } = useTheme()
   const sessions = list.data ?? []
   const session = sessions.find(({ name }) => name === selected) ?? sessions[0]
 
   useEffect(() => {
-    document.title = session ? `${session.name} · RazorConsole dev UI` : "RazorConsole dev UI"
+    document.title = session ? `${session.name} · RazorConsole Workbench` : "RazorConsole Workbench"
   }, [session])
 
   return (
     <div className="devui">
+      <Header theme={theme} onCycleTheme={cycle} />
       <aside>
-        <h1>RazorConsole</h1>
-        <nav aria-label="Sessions">
+        <nav aria-labelledby="sessions">
+          <h2 id="sessions">Sessions</h2>
           {sessions.map(item => (
             <button
               key={item.name}
@@ -47,12 +51,14 @@ export function App({ host }: { host: HostClient }) {
           </p>
         )}
         {session ? (
-          <SessionView key={session.name} host={host} session={session} />
+          <SessionView key={session.name} host={host} session={session} scheme={scheme} />
         ) : (
           list.data && !list.error && (
-            <p className="devui-empty">
-              No sessions. Start one with <code>razorconsole start --project ./MyApp</code>.
-            </p>
+            <div className="devui-empty devui-start">
+              <h2>No sessions yet</h2>
+              <p>Run an app and it shows up here:</p>
+              <code>razorconsole dev --project ./MyApp</code>
+            </div>
           )
         )}
       </main>
@@ -107,8 +113,14 @@ function RunningApps({ host, onAttached }: { host: HostClient; onAttached: (sess
 }
 
 function describe(session: Session): string {
-  if (session.exited) return session.exitCode === undefined ? "exited" : `exited ${session.exitCode}`
-  return session.kind === "attach" ? `pid ${session.pid}` : `${session.width}×${session.height}`
+  const state = session.exited
+    ? session.exitCode === undefined
+      ? "exited"
+      : `exited ${session.exitCode}`
+    : session.kind === "attach"
+      ? `pid ${session.pid}`
+      : `${session.width}×${session.height}`
+  return [state, session.framework].filter(Boolean).join(" · ")
 }
 
 /** The selected session is the address's fragment, so the address that `start` prints opens its session. */
