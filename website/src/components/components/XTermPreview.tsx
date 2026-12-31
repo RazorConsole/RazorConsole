@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react"
+import { createPortal } from "react-dom"
 import { TerminalView, terminalThemes } from "@razorconsole/workbench"
 import type { CellRect, TerminalStatus } from "@razorconsole/workbench"
 import { createWasmDiagnostics, createWasmTransport } from "@/lib/wasmTerminal"
@@ -14,13 +15,15 @@ export type PreviewView = "preview" | "workbench"
 interface XTermPreviewProps {
   elementId: string
   componentId?: string
-  /** Only the terminal: no title bar, and so no workbench. */
+  /** Only the terminal: no title bar. The parent shows a `ViewSwitch` if it offers the workbench. */
   embedded?: boolean
   className?: string
   style?: React.CSSProperties
   /** The view to show, when the parent keeps it (for example in the URL). */
   view?: PreviewView
   onViewChange?: (view: PreviewView) => void
+  /** Where to put the workbench panels, when they do not belong next to the terminal. */
+  panelsHost?: HTMLElement | null
 }
 
 export default function XTermPreview({
@@ -31,6 +34,7 @@ export default function XTermPreview({
   style,
   view,
   onViewChange,
+  panelsHost,
 }: XTermPreviewProps) {
   const [status, setStatus] = useState<TerminalStatus>({ state: "connecting" })
   const [isMounted, setIsMounted] = useState(false)
@@ -43,7 +47,8 @@ export default function XTermPreview({
     [elementId, componentId]
   )
   const diagnostics = useMemo(() => createWasmDiagnostics(elementId), [elementId])
-  const showWorkbench = !embedded && (view ?? ownView) === "workbench"
+  const showWorkbench = (view ?? ownView) === "workbench"
+  const panelsBeside = showWorkbench && !panelsHost
 
   useEffect(() => {
     setIsMounted(true)
@@ -68,6 +73,25 @@ export default function XTermPreview({
     )
   }
 
+  const panels = showWorkbench && status.state === "connected" && (
+    <div
+      className={cn(
+        "flex h-96 min-w-0 flex-col border-t border-slate-200 dark:border-slate-800",
+        panelsBeside && "@3xl:h-[30rem] @3xl:w-[45%] @3xl:border-t-0 @3xl:border-l"
+      )}
+      style={{ backgroundColor: theme.background }}
+    >
+      <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading workbench...</p>}>
+        <WorkbenchPanels
+          source={diagnostics}
+          onHighlight={setHighlight}
+          theme={colorScheme}
+          className="flex-1"
+        />
+      </Suspense>
+    </div>
+  )
+
   // The terminal keeps its place in the tree in both views, so switching never restarts the app.
   return (
     <div className="@container">
@@ -75,12 +99,12 @@ export default function XTermPreview({
         className={cn(
           "flex flex-col overflow-hidden",
           !embedded && "rounded-xl border border-slate-200 dark:border-slate-800",
-          showWorkbench && "@3xl:flex-row"
+          panelsBeside && "@3xl:flex-row"
         )}
         style={{ backgroundColor: theme.background }}
       >
         <div
-          className={cn("relative min-w-0 overflow-hidden", className, showWorkbench && "@3xl:h-[30rem]! @3xl:flex-1")}
+          className={cn("relative min-w-0 overflow-hidden", className, panelsBeside && "@3xl:h-[30rem]! @3xl:flex-1")}
           style={style}
         >
           {!embedded && (
@@ -120,18 +144,7 @@ export default function XTermPreview({
           />
         </div>
 
-        {showWorkbench && status.state === "connected" && (
-          <div className="flex h-96 min-w-0 flex-col border-t border-slate-200 @3xl:h-[30rem] @3xl:w-[45%] @3xl:border-t-0 @3xl:border-l dark:border-slate-800">
-            <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading workbench...</p>}>
-              <WorkbenchPanels
-                source={diagnostics}
-                onHighlight={setHighlight}
-                theme={colorScheme}
-                className="flex-1"
-              />
-            </Suspense>
-          </div>
-        )}
+        {panelsHost ? createPortal(panels, panelsHost) : panels}
       </div>
     </div>
   )
@@ -142,7 +155,7 @@ const views: { id: PreviewView; label: string }[] = [
   { id: "workbench", label: "Workbench" },
 ]
 
-function ViewSwitch({ view, onChange }: { view: PreviewView; onChange: (view: PreviewView) => void }) {
+export function ViewSwitch({ view, onChange }: { view: PreviewView; onChange: (view: PreviewView) => void }) {
   return (
     <div role="group" aria-label="View" className="flex rounded-md bg-slate-200 p-0.5 text-xs font-medium dark:bg-[#1e1e1e]">
       {views.map(({ id, label }) => (
