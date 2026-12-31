@@ -1,6 +1,7 @@
-import { useId, useRef, useState } from "react"
+import { useId, useMemo, useRef, useState } from "react"
 import type { KeyboardEvent, ReactNode } from "react"
 import type { CellRect, DiagnosticsSource } from "../diagnostics"
+import { explainMissingMethods } from "../diagnostics"
 import { ElementsPanel } from "./ElementsPanel"
 import { EventsPanel } from "./EventsPanel"
 import { LogsPanel } from "./LogsPanel"
@@ -31,14 +32,22 @@ type PanelId = (typeof panels)[number]["id"]
 
 /** What the app knows about itself, one panel at a time. Only the open panel asks the app. */
 export default function WorkbenchPanels({ source, onHighlight, theme = "light", className = "" }: WorkbenchPanelsProps) {
-  const [open, setOpen] = useState<PanelId>("elements")
+  const [chosen, setChosen] = useState<PanelId | null>(null)
+  // The source without elements, not a flag, so that another app starts on its own first panel.
+  const [withoutElements, setWithoutElements] = useState<DiagnosticsSource | null>(null)
+  const app = useMemo(
+    () => explainMissingMethods(source, method => method === "elements" && setWithoutElements(source)),
+    [source]
+  )
+  // Until the user picks a panel, an app that is too old for Elements shows its tree.
+  const open = chosen ?? (withoutElements === source ? "tree" : "elements")
   const tabsRef = useRef<HTMLDivElement>(null)
   const prefix = useId()
   const highlight = onHighlight ?? (() => {})
 
   function select(id: PanelId) {
     highlight(null)
-    setOpen(id)
+    setChosen(id)
   }
 
   // Tabs are one stop in the page's tab order; the arrow keys move between them.
@@ -53,12 +62,12 @@ export default function WorkbenchPanels({ source, onHighlight, theme = "light", 
   }
 
   const content: Record<PanelId, () => ReactNode> = {
-    elements: () => <ElementsPanel source={source} onHighlight={highlight} />,
-    tree: () => <TreePanel source={source} onHighlight={highlight} />,
-    events: () => <EventsPanel source={source} />,
-    logs: () => <LogsPanel source={source} />,
-    stats: () => <StatsPanel source={source} />,
-    screenshot: () => <ScreenshotPanel source={source} />,
+    elements: () => <ElementsPanel source={app} onHighlight={highlight} />,
+    tree: () => <TreePanel source={app} onHighlight={highlight} />,
+    events: () => <EventsPanel source={app} />,
+    logs: () => <LogsPanel source={app} />,
+    stats: () => <StatsPanel source={app} />,
+    screenshot: () => <ScreenshotPanel source={app} />,
   }
 
   return (

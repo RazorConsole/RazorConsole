@@ -99,6 +99,31 @@ export class DiagnosticsError extends Error {
   }
 }
 
+/**
+ * A source for an app that may be older than the panels: a method that its RazorConsole.Core does not have fails with
+ * a message that says what to do. `onMissing` hears which method it was.
+ */
+export function explainMissingMethods(
+  source: DiagnosticsSource,
+  onMissing: (method: keyof DiagnosticsMethods) => void
+): DiagnosticsSource {
+  return {
+    async query(method, params) {
+      try {
+        return await source.query(method, params)
+      } catch (error) {
+        if (!(error instanceof DiagnosticsError) || error.code !== "method_not_found") throw error
+        onMissing(method)
+        throw new DiagnosticsError(
+          error.code,
+          "This app's version of RazorConsole.Core does not support this panel. Update the package to use it."
+        )
+      }
+    },
+    screenshot: () => source.screenshot(),
+  }
+}
+
 /** Takes the result out of a protocol response. */
 export function readResponse<T>(json: string): T {
   const response = JSON.parse(json) as { result?: T; error?: { code: string; message: string; data?: unknown } }

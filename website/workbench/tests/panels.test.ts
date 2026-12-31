@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { DiagnosticsError, readResponse } from "../src/diagnostics"
+import { DiagnosticsError, explainMissingMethods, readResponse } from "../src/diagnostics"
+import type { DiagnosticsSource } from "../src/diagnostics"
 import { describe } from "../src/panels/format"
 import { createReader } from "../src/panels/usePolling"
 
@@ -28,6 +29,24 @@ test("a response's error is thrown with its code", () => {
     () => readResponse('{"id":1,"error":{"code":"element_not_found","message":"No node matches."}}'),
     (error: unknown) => error instanceof DiagnosticsError && error.code === "element_not_found"
   )
+})
+
+test("a method that an older app does not have says to update the package", async () => {
+  const answer = (code: string): DiagnosticsSource => ({
+    query: () => Promise.reject(new DiagnosticsError(code, "Unknown method 'elements'.")),
+    screenshot: () => Promise.resolve("<svg/>"),
+  })
+  const missing: string[] = []
+
+  const old = explainMissingMethods(answer("method_not_found"), method => missing.push(method))
+  await assert.rejects(old.query("elements", {}), /Update the package/)
+  assert.deepEqual(missing, ["elements"])
+  assert.equal(await old.screenshot(), "<svg/>")
+
+  // Other errors are the app's own and stay as they are.
+  const other = explainMissingMethods(answer("invalid_params"), method => missing.push(method))
+  await assert.rejects(other.query("elements", {}), /Unknown method/)
+  assert.deepEqual(missing, ["elements"])
 })
 
 test("input events are described in one line", () => {
