@@ -22,6 +22,8 @@ dotnet tool install --global RazorConsole.Cli --prerelease
 razorconsole doctor
 ```
 
+Hot reload in `razorconsole dev` needs version 1.0.0 of the tool and of `RazorConsole.Core`. Until it is released, `--prerelease` installs a preview of it, here and in step 1.
+
 `doctor` checks that a session can start on your machine. If a check fails, see the [Command-Line Tool guide](/blog/cli/#doctor).
 
 You do not need the earlier chapters. [Chapter 1](/docs/tutorial/hello-world) explains how a component becomes a terminal screen, if you want to start there.

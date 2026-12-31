@@ -96,12 +96,12 @@ The terminal shows the dev console instead of the app: whether the app runs, the
 
 ### Hot reload in dev
 
-`dev` runs a project under `dotnet watch`, which changes the code of the running app. The counter keeps its count and the page you are on stays open; the log says `applied in 219ms`.
+`dev` runs a project under `dotnet watch`, which changes the code of the running app. The app needs `RazorConsole.Core` 1.0.0 or newer, or a current preview of it. The counter keeps its count and the page you are on stays open; the log says `applied in 219ms`.
 
 - **A change that cannot be applied**, such as a new base class, restarts the app. `dev` does that by itself; the app's state is lost, and the session's name, its page and a running recording stay.
 - **A change that does not compile** leaves the app running with the previous code. The log has the errors, and the next change that compiles is applied.
 - **The app does not use the console.** Its screen, keys, mouse and size go through its diagnostics endpoint, so what it prints with `Console.Write` appears in the log and not on its screen. For the same reason copying to the clipboard from the app does nothing, and `frames` and `diff` fail with `terminal_layer_unavailable`.
-- **Without hot reload, the app restarts on each change instead**: a Release build, an app with a version of RazorConsole that does not support it, and one whose endpoint is [turned off](#when-the-endpoint-exists). The first is known at once; for the others the log says why, after 15 seconds at most. The app then has a real pseudoterminal, and a build that fails leaves it alone, except on Windows, where the files of a running program are locked and it stops before each build.
+- **Without hot reload, the app restarts on each change instead**: a Release build, an app on `RazorConsole.Core` 0.7.0 or older, and one whose endpoint is [turned off](#when-the-endpoint-exists). The first is known at once; for the others the log says why, after 15 seconds at most. The app then has a real pseudoterminal, and a build that fails leaves it alone, except on Windows, where the files of a running program are locked and it stops before each build.
 - `--no-watch` ignores changes: the app has a real pseudoterminal, and `r` builds and restarts it.
 
 ## Two layers
@@ -180,7 +180,7 @@ The left side lists the sessions. The middle shows the terminal of the selected 
 - The button at the top right switches between the system's theme, light and dark.
 - All projects share one session host, so the page lists the sessions of all of them. Set `RAZORCONSOLE_CLI_HOME` to another directory to keep one apart.
 
-The page also lists the other running apps that have diagnostics enabled, such as one started with `dotnet run` or from an IDE. Click one to [attach](#attaching-to-a-running-app) to it: the page then shows its screen live as well, and takes clicks and keys for it, while the app keeps running in its own terminal. The screen is what RazorConsole draws; what the app writes to the console itself is not in it. An app that uses a version of RazorConsole older than 0.7 cannot report its screen, so its session has the panels only. A panel that the app's version does not support yet, such as Elements or Events, says so, and the page then starts on Tree.
+The page also lists the other running apps that have diagnostics enabled, such as one started with `dotnet run` or from an IDE. Click one to [attach](#attaching-to-a-running-app) to it: the page then shows its screen live as well, and takes clicks and keys for it, while the app keeps running in its own terminal. The screen is what RazorConsole draws; what the app writes to the console itself is not in it. An app on `RazorConsole.Core` 0.7.0 or older cannot report its screen, so its session has the panels only. A panel that the app's version does not support yet, such as Elements or Events, says so, and the page then starts on Tree.
 
 Anyone who can open the page can type into your apps. It is therefore served on the loopback interface only, on a random port, and each session host makes a new random token, which is part of the address. Requests without the token, or that come through another host name or from another site's page, are refused. A page can attach to running apps, but it cannot start programs or stop the host. Treat the address like a password, and pass `--no-ui` to `start` or `attach` to keep that command from starting the server, for example in CI. A new session host has a new address; `razorconsole host status` prints it.
 

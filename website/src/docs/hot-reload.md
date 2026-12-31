@@ -13,6 +13,8 @@ cd MyApp
 razorconsole dev --open
 ```
 
+This needs version 1.0.0 or newer of the tool and of `RazorConsole.Core`, or a current preview of it. An app on an older version restarts on each change instead.
+
 1. Press `v` to use the app in this terminal (`Ctrl+]` returns), or use it in the browser page that `--open` opens.
 2. Change a Razor component and save the file.
 3. The running app updates.
