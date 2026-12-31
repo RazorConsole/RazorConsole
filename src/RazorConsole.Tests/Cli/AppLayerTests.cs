@@ -93,10 +93,17 @@ public sealed class AppLayerTests : IAsyncDisposable
             at.Data!.Value.GetProperty("cell").GetProperty("text").GetString().ShouldNotBeNull();
             at.Data!.Value.GetProperty("stack").GetArrayLength().ShouldBeGreaterThan(0);
 
+            // The tree is there before its frame has been written to the terminal.
             var stats = await operations.ExecuteAsync(new StatsRequest(), options, Token);
-            Succeeded(stats);
+            await WaitUntilAsync(
+                async () =>
+                {
+                    stats = await operations.ExecuteAsync(new StatsRequest(), options, Token);
+                    Succeeded(stats);
+                    return stats.Data!.Value.GetProperty("presented").GetInt64() > 0;
+                },
+                "the first presented frame");
             stats.Data!.Value.GetProperty("pipeline").GetString().ShouldBe("WidgetLayout");
-            stats.Data!.Value.GetProperty("presented").GetInt64().ShouldBeGreaterThan(0);
             stats.Data!.Value.GetProperty("layouts").GetInt64().ShouldBeGreaterThan(0);
 
             var elements = await operations.ExecuteAsync(new ElementsRequest(VisibleOnly: true), options, Token);
