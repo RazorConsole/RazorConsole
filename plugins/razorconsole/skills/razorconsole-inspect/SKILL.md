@@ -39,7 +39,7 @@ Always pass `session` on every call: the current session is shared with the deve
 
 `wait_for` and `assert` take one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route` (`assert` also takes `not`). Durations are strings with a unit (`500ms`, `10s`, `2m`) or a number of seconds; they are never milliseconds. The default is 10s, at most 5m for `wait_for` and `assert`, 10m for the other tools.
 
-The result of `start_session` has a `ui` address: a page on this machine where the user can watch the session live and use it too. Give it to the user when they want to see the app. It contains an access token, so do not put it in files, commits, issues or pull requests.
+The result of `start_session` has a `ui` address: the workbench, a page on this machine where the user can watch the session live and use it too, next to its elements, tree, input events, logs and frame counts. Give it to the user when they want to see the app. It contains an access token, so do not put it in files, commits, issues or pull requests.
 
 To show someone what happened (a bug report, a pull request), record it: `record_start`, act, then `record_stop` with `format: "gif"` (`"mp4"` needs ffmpeg); `save_recording` does the same for the last seconds. The result's `path` is the animation.
 
@@ -70,7 +70,16 @@ Clicking needs `EnableMouseEvents` on in the app; without it, press keys instead
 
 Same loop, one command per step: `razorconsole start <name> --project <dir>`, `wait --text`, `tree --depth 2`, `click --element hook:save`, `assert --text`, `screen`, `stop`. Pass `-s <name>` on every command, add `--json` for parseable output, and branch on the exit code. The exit code table is in `cli.md`.
 
-`razorconsole dev` is for the user, not for you: it needs an interactive terminal. When the user runs it, the app is already in a session (`razorconsole list` shows its name), and it is rebuilt and restarted after each file you save. Use that session instead of starting another one, and look again after a change.
+## When the user runs `razorconsole dev`
+
+`razorconsole dev` is for the user, not for you: it needs an interactive terminal. It runs the user's app in a session with hot reload. Recommend it when the user wants to see changes live (`razorconsole dev --open` in the project's directory).
+
+- Use that session instead of starting another one. `list_sessions` (`razorconsole list`) shows it with the kind `watch`; its name is the project's name in lower case unless the user passed `-s`.
+- Save the file; do not build or restart. The running app is updated within a second or so and **keeps its state**: a counter still has its count, and the app stays on its page. Then `wait_for` what the change should show.
+- If nothing changes, read the session's raw output (`get_output`, `razorconsole output`): it has what `dotnet watch` printed, compiler errors included. A change that cannot be applied restarts the app by itself, and the state is lost.
+- State set up only at startup (`Program.cs`, services, `OnInitialized`) does not run again for an update. Use `restart_session` to see such a change, and tell the user, because it resets their app.
+- The app has no terminal of its own: `get_frames` and `diff_frames` fail with `terminal_layer_unavailable`, and what it writes with `Console.Write` is in the raw output, not on the screen. Recording works.
+- Never stop or detach the user's session. Stopping it ends their `dev`.
 
 ## Tests instead of a live session
 

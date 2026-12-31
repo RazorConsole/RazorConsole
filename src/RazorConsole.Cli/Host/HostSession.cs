@@ -104,8 +104,14 @@ internal abstract class HostSession : IAsyncDisposable
     public virtual PtySession RequirePty(string verb)
         => throw new DiagnosticsProtocolException(
             DiagnosticsErrorCodes.TerminalLayerUnavailable,
-            $"'{Name}' is attached to a running app and has no terminal; {verb} needs a session started with 'start'.",
+            $"'{Name}' has no terminal of its own; {verb} needs a session started with 'start'.",
             errorData: JsonSerializer.SerializeToElement(new LayerUnavailableData(DiagnosticsUnavailableReasons.Attached), HostJsonContext.Default.LayerUnavailableData));
+
+    /// <summary>
+    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
+    /// </summary>
+    public virtual Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+        => RequirePty("record").RecordAsync(parameters, cancellationToken);
 
     /// <summary>
     /// Clicks a cell, or the middle of an element. The element is looked up in the app layer first.

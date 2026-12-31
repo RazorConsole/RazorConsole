@@ -1,6 +1,6 @@
 {
   "name": "razorconsole",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Skills and an MCP server for building, running and verifying RazorConsole terminal apps.",
   "author": { "name": "RazorConsole" },
   "homepage": "https://razorconsole.com/",

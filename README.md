@@ -97,7 +97,7 @@ The [interactive tutorial](https://razorconsole.com/docs/tutorial/) builds on th
 | --- | --- |
 | [`RazorConsole.Core`](https://www.nuget.org/packages/RazorConsole.Core) | The renderer, layout engine and built-in components. |
 | [`RazorConsole.Testing`](https://www.nuget.org/packages/RazorConsole.Testing) | `HeadlessTerminal` for in-process component tests and `PtyTerminal` for end-to-end tests in a real pseudoterminal. |
-| [`RazorConsole.Cli`](https://www.nuget.org/packages/RazorConsole.Cli) | The `razorconsole` tool: start an app in a pseudoterminal, send keys and clicks, wait for the screen, read the component tree and take screenshots. It also runs as an MCP server (`razorconsole mcp`). |
+| [`RazorConsole.Cli`](https://www.nuget.org/packages/RazorConsole.Cli) | The `razorconsole` tool: start an app in a pseudoterminal, send keys and clicks, wait for the screen, read the component tree and take screenshots. `razorconsole dev` runs your app with hot reload and shows it in a browser workbench. It also runs as an MCP server (`razorconsole mcp`). |
 
 ## Built-in components
 
@@ -116,7 +116,7 @@ Plain HTML elements such as `<div>`, `<p>`, `<ul>` and `<table>` render too. Bro
 | --- | --- |
 | Layout | [Widget layout](https://razorconsole.com/docs/widget-layout/) · [Scrolling](https://razorconsole.com/docs/scrolling/) · [Z-index and overlays](https://razorconsole.com/docs/zindex/) |
 | Input | [Keyboard events](https://razorconsole.com/docs/keyboard-events/) · [Focus management](https://razorconsole.com/docs/focus-management/) |
-| App structure | [Routing](https://razorconsole.com/docs/cli-routing/) · [Alternate screen buffer](https://razorconsole.com/docs/alternate-screen-buffer/) · [Hot reload](https://razorconsole.com/docs/hot-reload/) |
+| App structure | [Routing](https://razorconsole.com/docs/cli-routing/) · [Alternate screen buffer](https://razorconsole.com/docs/alternate-screen-buffer/) · [Hot reload](https://razorconsole.com/docs/hot-reload/) · [`razorconsole dev`](https://razorconsole.com/docs/cli/#developing-an-app) |
 | Extending | [Custom translators](https://razorconsole.com/docs/custom-translators/) · [Terminal backends](https://razorconsole.com/docs/terminal-backends/) · [VDOM debugging](https://razorconsole.com/docs/vdom-debugging/) |
 | Shipping | [Testing](https://razorconsole.com/docs/testing/) · [Command-line tool](https://razorconsole.com/docs/cli/) · [Native AOT](https://razorconsole.com/docs/native-aot/) |
 | AI agents | [Develop with an AI agent](https://razorconsole.com/docs/develop-with-an-agent/) · [Agent plugin](plugins/razorconsole/README.md) · [llms.txt](https://razorconsole.com/llms.txt) |

@@ -14,7 +14,10 @@ namespace RazorConsole.Cli.Host;
 /// It follows the app only while someone looks: each <see cref="Look"/> keeps it going for <see cref="Linger"/>. It uses
 /// one connection of its own, because the app holds an answer back until there is a new frame. All viewers share it.
 /// </remarks>
-internal sealed class AppDisplay(Func<DiagnosticsDiscoveryInfo?> locate) : IMirrorSource, IAsyncDisposable
+/// <param name="locate">Finds the app, which may be another process each time.</param>
+/// <param name="recorder">Records the terminal. A recording can start in the past, so with one it always follows the
+/// app.</param>
+internal sealed class AppDisplay(Func<DiagnosticsDiscoveryInfo?> locate, SessionRecorder? recorder = null) : IMirrorSource, IAsyncDisposable
 {
     private const int WaitMilliseconds = 500;
     private const string AlternateScreen = "\u001b[?1049h";
@@ -97,6 +100,11 @@ internal sealed class AppDisplay(Func<DiagnosticsDiscoveryInfo?> locate) : IMirr
 
     private bool IsWatched()
     {
+        if (recorder is not null)
+        {
+            return true;
+        }
+
         lock (_sync)
         {
             return Environment.TickCount64 - _lookedAt < Linger.TotalMilliseconds;
@@ -155,12 +163,16 @@ internal sealed class AppDisplay(Func<DiagnosticsDiscoveryInfo?> locate) : IMirr
             {
                 _emulator = new VtEmulator(display.Width, display.Height);
                 _output = new OutputRing();
-                _emulator.Feed(AlternateScreen + (display.MouseEvents ? MouseReporting : string.Empty) + output);
+                output = AlternateScreen + (display.MouseEvents ? MouseReporting : string.Empty) + output;
+                _emulator.Feed(output);
+                recorder?.Restart(display.Width, display.Height);
+                recorder?.Output(output);
                 return;
             }
 
             _emulator.Feed(output);
             _output.Append(output);
+            recorder?.Output(output);
         }
     }
 }

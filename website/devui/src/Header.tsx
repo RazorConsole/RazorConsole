@@ -9,7 +9,7 @@ export function Header({ theme, onCycleTheme }: { theme: Theme; onCycleTheme: ()
       <span className="devui-logo" aria-hidden="true" />
       <h1>RazorConsole</h1>
       <span className="devui-product">Workbench</span>
-      <a href="https://razorconsole.com/blog/cli/#dev-ui" target="_blank" rel="noreferrer">
+      <a href="https://razorconsole.com/blog/cli/#workbench" target="_blank" rel="noreferrer">
         Docs
       </a>
       <button type="button" className="devui-button devui-ghost" aria-label={`Theme: ${labels[theme]}`} title="Change the theme" onClick={onCycleTheme}>

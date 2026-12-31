@@ -610,7 +610,7 @@ internal sealed class SessionHost
             case HostMethods.Record:
             {
                 var parameters = Required(message, json.RecordParams);
-                return Success(id, await Find(parameters.Session).RequirePty("record").RecordAsync(parameters, cancellationToken).ConfigureAwait(false), json.RecordResult);
+                return Success(id, await Find(parameters.Session).RecordAsync(parameters, cancellationToken).ConfigureAwait(false), json.RecordResult);
             }
 
             case HostMethods.Keys:
@@ -816,7 +816,7 @@ internal sealed class SessionHost
         {
             DiagnosticsPaths.EnsureUserOnlyDirectory(_files.SessionsDirectory);
             session = parameters.HotReload
-                ? WatchSession.Start(name, parameters, _files.LedgerFile(name), _files.StateDirectory)
+                ? WatchSession.Start(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time)
                 : await PtySession.StartAsync(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time, cancellationToken).ConfigureAwait(false);
             return session.Info with { Ui = (await ui.ConfigureAwait(false))?.UrlOf(name) };
         }

@@ -115,7 +115,9 @@ internal sealed record SessionInfo(
 /// <param name="Server">The endpoint's server name, such as <c>RazorConsole.Core/1.2.0</c>.</param>
 /// <param name="Pipeline">The app's rendering pipeline, when known.</param>
 /// <param name="Reason">Why not connected: <c>not_connected_yet</c>, <c>disabled</c> or <c>incompatible_protocol</c>.</param>
-internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Server = null, string? Pipeline = null, string? Reason = null);
+/// <param name="RemoteTerminal"><see langword="true"/> when the app's screen, input and size all go through the endpoint,
+/// as hot reload needs it.</param>
+internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Server = null, string? Pipeline = null, string? Reason = null, bool? RemoteTerminal = null);
 
 /// <summary>
 /// Parameters of <see cref="HostMethods.Start"/>. Paths are full paths, because the host runs elsewhere.

@@ -50,7 +50,7 @@ dotnet build RazorConsole.slnx
 dotnet test RazorConsole.slnx
 ```
 
-The .NET build needs no Node.js. Without it, the page of the CLI's [dev UI](https://razorconsole.com/blog/cli/#dev-ui) says that it is not part of the build. To include it, build it before `src/RazorConsole.Cli`:
+The .NET build needs no Node.js. Without it, the page of the CLI's [dev UI](https://razorconsole.com/blog/cli/#workbench) says that it is not part of the build. To include it, build it before `src/RazorConsole.Cli`:
 
 ```bash
 cd website

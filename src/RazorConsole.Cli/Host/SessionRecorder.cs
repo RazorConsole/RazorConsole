@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.Channels;
+using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Testing;
 using RazorConsole.Testing.Vt;
 
@@ -41,6 +42,7 @@ internal sealed class SessionRecorder : IDisposable
     public static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(2);
     public const int RingBytes = 16 * 1024 * 1024;
     public const int MaxRecordingBytes = 64 * 1024 * 1024;
+    private const long DefaultRecordingMilliseconds = 30_000;
 
     private readonly TimeProvider _time;
     private readonly long _start;
@@ -143,6 +145,68 @@ internal sealed class SessionRecorder : IDisposable
             Volatile.Write(ref _recordingFlag, 0);
             return BuildCast(recording.Start, recording.Events, recording.Truncated);
         });
+
+    /// <summary>
+    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
+    /// </summary>
+    /// <param name="session">The session's name, for a file without a path.</param>
+    /// <param name="stateDirectory">Where files without a path go.</param>
+    /// <param name="parameters">What to do and where to write.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What was done and, for a file, where it is.</returns>
+    public async Task<RecordResult> RecordAsync(string session, string stateDirectory, RecordParams parameters, CancellationToken cancellationToken)
+    {
+        switch (parameters.Action)
+        {
+            case "start":
+                return await StartAsync().ConfigureAwait(false)
+                    ? new RecordResult("start", null, 0, 0, 0, Recording: true, Truncated: false)
+                    : throw InvalidParams("A recording is already running; stop it first.");
+
+            case "stop":
+            {
+                var document = await StopAsync().ConfigureAwait(false) ?? throw InvalidParams("No recording is running; start one first.");
+                return await WriteRecordingAsync("stop", document, parameters.Path ?? DefaultPath(), cancellationToken).ConfigureAwait(false);
+            }
+
+            case "save":
+            {
+                var last = TimeSpan.FromMilliseconds(parameters.LastMs ?? DefaultRecordingMilliseconds);
+                if (last <= TimeSpan.Zero || last > SessionRecorder.RingAge)
+                {
+                    throw InvalidParams("last must be greater than 0 and at most 10 minutes.");
+                }
+
+                var document = await SaveLastAsync(last).ConfigureAwait(false);
+                return await WriteRecordingAsync("save", document, parameters.Path ?? DefaultPath(), cancellationToken).ConfigureAwait(false);
+            }
+
+            default:
+                throw InvalidParams("action must be start, stop or save.");
+        }
+
+        string DefaultPath() => Path.Combine(stateDirectory, "recordings", $"{session}-{_time.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}.cast");
+    }
+
+    private async Task<RecordResult> WriteRecordingAsync(string action, CastDocument document, string file, CancellationToken cancellationToken)
+    {
+        if (!Path.IsPathRooted(file))
+        {
+            throw InvalidParams("The recording path must be absolute.");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, document.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw InvalidParams($"Cannot write the recording to '{file}': {ex.Message}");
+        }
+
+        return new RecordResult(action, file, document.Duration.TotalSeconds, document.Events, new FileInfo(file).Length, IsRecording, document.Truncated);
+    }
 
     public void Dispose()
     {
@@ -316,6 +380,9 @@ internal sealed class SessionRecorder : IDisposable
 
         text.Append(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)).Append('\n');
     }
+
+    private static DiagnosticsProtocolException InvalidParams(string message)
+        => new(DiagnosticsErrorCodes.InvalidParams, message);
 
     private abstract record Item;
 

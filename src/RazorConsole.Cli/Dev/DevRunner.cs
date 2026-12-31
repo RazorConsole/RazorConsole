@@ -14,17 +14,23 @@ namespace RazorConsole.Cli.Dev;
 /// </summary>
 /// <remarks>
 /// A change builds first and replaces the app only when the build succeeded, so a typing error does not take the running
-/// app away. Windows locks the files of a running program, so there the app ends before the build.
+/// app away. Windows locks the files of a running program, so there the app ends before the build. With hot reload,
+/// <c>dotnet watch</c> builds, starts and updates the app, and this only reports it.
 /// </remarks>
 internal sealed partial class DevRunner
 {
     private const int MaxEvents = 500;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>
+    /// How long after its build an app may take to register its endpoint, which hot reload needs.
+    /// </summary>
+    internal static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(15);
+
+
     private readonly IDevHost _host;
-    private readonly Func<CancellationToken, Task<DevBuild>>? _build;
     private readonly bool _haltBeforeBuild;
-    private readonly WatchOutput? _watch;
+    private readonly DevHotReload? _hotReload;
     private readonly TimeProvider _time;
     private readonly Channel<IReadOnlyList<string>> _requests = Channel.CreateUnbounded<IReadOnlyList<string>>();
     private readonly CancellationTokenSource _quit = new();
@@ -40,6 +46,9 @@ internal sealed partial class DevRunner
     private long _nextError;
     private long _nextOutput;
     private int? _appPid;
+    private Func<CancellationToken, Task<DevBuild>>? _build;
+    private WatchOutput? _watch;
+    private long? _builtAt;
     private string? _ended;
 
     /// <param name="host">Runs the session.</param>
@@ -47,16 +56,17 @@ internal sealed partial class DevRunner
     /// <param name="size">The app's terminal size.</param>
     /// <param name="haltBeforeBuild">Whether a running app must end before its files can be replaced.</param>
     /// <param name="time">The clock of the log.</param>
-    /// <param name="watch">Reads the session's output when <c>dotnet watch</c> runs the app in it: that builds, starts
-    /// and updates the app, and this only reports it.</param>
-    public DevRunner(IDevHost host, Func<CancellationToken, Task<DevBuild>>? build, (int Width, int Height) size, bool haltBeforeBuild, TimeProvider time, WatchOutput? watch = null)
+    /// <param name="hotReload">For a session that <c>dotnet watch</c> runs the app in, instead of
+    /// <paramref name="build"/>.</param>
+    public DevRunner(IDevHost host, Func<CancellationToken, Task<DevBuild>>? build, (int Width, int Height) size, bool haltBeforeBuild, TimeProvider time, DevHotReload? hotReload = null)
     {
         _host = host;
         _build = build;
         _size = size;
         _haltBeforeBuild = haltBeforeBuild;
         _time = time;
-        _watch = watch;
+        _hotReload = hotReload;
+        _watch = hotReload?.Output;
     }
 
     /// <summary>
@@ -246,6 +256,7 @@ internal sealed partial class DevRunner
             {
                 // The app comes later, and is reported when it is there.
                 _appPid = null;
+                _builtAt = null;
                 Log("build", DevEventLevel.Info, "dotnet watch builds and starts the app");
                 SetState(DevState.Building);
                 return;
@@ -304,6 +315,12 @@ internal sealed partial class DevRunner
         {
             Session = session;
             await ObserveWatchAsync(_watch, session, cancellationToken).ConfigureAwait(false);
+            if (WhyNoHotReload(session) is { } reason)
+            {
+                await LeaveHotReloadAsync(reason, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+
             Changed?.Invoke();
         }
         else if (session.StartedAt != Session!.StartedAt)
@@ -348,6 +365,27 @@ internal sealed partial class DevRunner
         return true;
     }
 
+    // Only the first process tells: one that connected supports it, and later ones are the same app.
+    private string? WhyNoHotReload(SessionInfo session)
+        => _appPid is not null || session.Exited ? null
+            : session.AppLayer is { Connected: true } ? "its version of RazorConsole does not support hot reload in dev"
+            : _builtAt is { } built && _time.GetElapsedTime(built) >= ConnectLimit ? "it has no diagnostics endpoint, which hot reload needs"
+            : null;
+
+    // The app draws nothing that the session could show, so it gets a terminal, and is built and started again on changes.
+    private async Task LeaveHotReloadAsync(string reason, CancellationToken cancellationToken)
+    {
+        Log("reload", DevEventLevel.Info, $"off: {reason}; the app restarts on each change instead");
+        await _host.LeaveHotReloadAsync(cancellationToken).ConfigureAwait(false);
+        _watch = null;
+        _build = _hotReload!.Build;
+        Session = null;
+        _nextOutput = 0;
+        _hotReload.WatchFiles();
+        SetState(DevState.Building);
+        Restart();
+    }
+
     private async Task ObserveWatchAsync(WatchOutput watch, SessionInfo session, CancellationToken cancellationToken)
     {
         var output = await _host.OutputAsync(_nextOutput, cancellationToken).ConfigureAwait(false);
@@ -365,6 +403,9 @@ internal sealed partial class DevRunner
                 case WatchEventKind.CompilationFailed:
                     Log("reload", DevEventLevel.Error, "does not compile; the app still runs the previous code", text);
                     break;
+                case WatchEventKind.Built:
+                    _builtAt = _time.GetTimestamp();
+                    break;
                 case WatchEventKind.BuildFailed:
                     Log("build", DevEventLevel.Error, "failed; it builds again on the next change", text);
                     SetState(DevState.NotRunning);
@@ -374,6 +415,7 @@ internal sealed partial class DevRunner
                     SetState(DevState.Building);
                     break;
                 case WatchEventKind.AppExited:
+                    _builtAt = null;
                     Log("app", DevEventLevel.Info, $"{char.ToLowerInvariant(text[0])}{text[1..]}; it starts again on the next change or with r");
                     SetState(DevState.NotRunning);
                     break;
@@ -391,7 +433,7 @@ internal sealed partial class DevRunner
             }
         }
 
-        if (session.AppLayer is { Connected: true, Pid: { } pid } && pid != _appPid)
+        if (session.AppLayer is { Connected: true, RemoteTerminal: true, Pid: { } pid } && pid != _appPid)
         {
             Log("app", DevEventLevel.Success, $"{(_appPid is null ? "started" : "restarted")} (pid {pid})");
             _appPid = pid;

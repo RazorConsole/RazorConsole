@@ -15,6 +15,9 @@ internal enum WatchEventKind
     /// <summary>The change does not compile; the text has the errors.</summary>
     CompilationFailed,
 
+    /// <summary>The first build, or one before a restart, succeeded; the app starts now.</summary>
+    Built,
+
     /// <summary>The first build, or one before a restart, failed; the text has its output.</summary>
     BuildFailed,
 
@@ -145,6 +148,7 @@ internal sealed partial class WatchOutput(string projectDirectory)
             {
                 _building = false;
                 _restarting = false;
+                events.Add(new WatchEvent(WatchEventKind.Built, string.Empty));
             }
 
             _build.Clear();

@@ -38,6 +38,7 @@ internal sealed class WatchSession : AttachSession
     private readonly string _token;
     private readonly string _command;
     private readonly OutputRing _output = new();
+    private readonly SessionRecorder _recorder;
     private readonly CancellationTokenSource _disposed = new();
     private readonly object _sync = new();
     private Process _watch;
@@ -48,9 +49,10 @@ internal sealed class WatchSession : AttachSession
     private (int Width, int Height) _size;
     private int _stopped;
 
-    private WatchSession(string name, StartParams spec, string ledgerFile, string stateDirectory, string token)
-        : base(name, Command(spec), () => AppPairing.Locate(stateDirectory, token, fallbackPid: null), graceElapsed: false)
+    private WatchSession(string name, StartParams spec, string ledgerFile, string stateDirectory, string token, SessionRecorder recorder)
+        : base(name, Command(spec), () => AppPairing.Locate(stateDirectory, token, fallbackPid: null), graceElapsed: false, recorder)
     {
+        _recorder = recorder;
         _spec = spec;
         _ledgerFile = ledgerFile;
         _stateDirectory = stateDirectory;
@@ -89,14 +91,27 @@ internal sealed class WatchSession : AttachSession
         }
     }
 
-    public static WatchSession Start(string name, StartParams spec, string ledgerFile, string stateDirectory)
+    public static WatchSession Start(string name, StartParams spec, string ledgerFile, string stateDirectory, TimeProvider time)
     {
         if (spec.TargetKind != StartTargetKind.Project)
         {
             throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, "Hot reload needs a project.");
         }
 
-        var session = new WatchSession(name, spec, ledgerFile, stateDirectory, AppPairing.NewToken());
+        WatchSession session;
+        var recorder = new SessionRecorder(spec.Width, spec.Height, time);
+        try
+        {
+            session = new WatchSession(name, spec, ledgerFile, stateDirectory, AppPairing.NewToken(), recorder);
+        }
+        catch
+        {
+            recorder.Dispose();
+            throw;
+        }
+
+        // Follows the screen from now on, for the recorder.
+        session.OpenMirror();
         session._following = Task.Run(session.FollowAppAsync);
         return session;
     }
@@ -108,6 +123,9 @@ internal sealed class WatchSession : AttachSession
         var (offset, next, data) = _output.Read(since, maxBytes ?? OutputRing.MaxReadBytes);
         return new OutputResult(offset, next, data);
     }
+
+    public override Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+        => _recorder.RecordAsync(Name, _stateDirectory, parameters, cancellationToken);
 
     /// <summary>
     /// Ends <c>dotnet watch</c> and the app, and starts both again.
@@ -160,6 +178,7 @@ internal sealed class WatchSession : AttachSession
         await _following.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await EndWatchAsync().ConfigureAwait(false);
         await base.DisposeAsync().ConfigureAwait(false);
+        _recorder.Dispose();
         HostFiles.TryDelete(_ledgerFile);
     }
 
@@ -213,6 +232,9 @@ internal sealed class WatchSession : AttachSession
         }
 
         startInfo.Environment[DiagnosticsEndpointService.SessionTokenEnvironmentVariableName] = _token;
+
+        // WatchOutput reads its messages.
+        startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
         startInfo.Environment["RAZORCONSOLE_CLI_HOME"] = _stateDirectory;
         startInfo.Environment[RemoteTerminal.EnvironmentVariableName] = string.Create(CultureInfo.InvariantCulture, $"{_size.Width}x{_size.Height}");
         foreach (var (name, value) in _spec.Environment)

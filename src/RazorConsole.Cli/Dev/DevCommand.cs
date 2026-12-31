@@ -35,7 +35,9 @@ internal static class DevCommand
         var framework = isProject
             ? await ProjectFramework.ResolveAsync(request.TargetPath, request.Framework, configuration, cancellationToken).ConfigureAwait(false)
             : null;
-        var hotReload = isProject && !request.NoWatch;
+
+        // An optimized build cannot be updated while it runs.
+        var hotReload = isProject && !request.NoWatch && !string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase);
         var host = new DevHost(connector, new StartParams(
             name,
             request.TargetKind,
@@ -63,17 +65,29 @@ internal static class DevCommand
         }
 
         var size = (Width: request.Width ?? Math.Max(1, Console.WindowWidth), Height: request.Height ?? Math.Max(1, Console.WindowHeight));
-        var runner = new DevRunner(
+        DevWatcher? watcher = null;
+        DevRunner? runner = null;
+        Task<DevBuild> BuildAsync(CancellationToken token) => DevBuild.RunAsync(request.TargetPath, framework!, configuration, token);
+        runner = new DevRunner(
             host,
-            isProject && !hotReload ? token => DevBuild.RunAsync(request.TargetPath, framework, configuration, token) : null,
+            isProject && !hotReload ? BuildAsync : null,
             size,
             haltBeforeBuild: OperatingSystem.IsWindows(),
             TimeProvider.System,
-            hotReload ? new WatchOutput(ProjectFramework.ProjectDirectory(request.TargetPath)) : null);
+            hotReload
+                ? new DevHotReload(
+                    new WatchOutput(ProjectFramework.ProjectDirectory(request.TargetPath)),
+                    BuildAsync,
+                    () => watcher = DevWatcher.ForProject(request.TargetPath, runner!.Update, TimeProvider.System))
+                : null);
 
         // dotnet watch looks after a project's files itself.
-        using var watcher = request.NoWatch || hotReload ? null
-            : DevWatcher.ForFile(request.TargetPath, runner.Update, TimeProvider.System);
+        if (!request.NoWatch && !hotReload)
+        {
+            watcher = isProject
+                ? DevWatcher.ForProject(request.TargetPath, runner.Update, TimeProvider.System)
+                : DevWatcher.ForFile(request.TargetPath, runner.Update, TimeProvider.System);
+        }
 
         // Closing the terminal window must not leave the app running in the session host.
         using var hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, context =>
@@ -124,6 +138,8 @@ internal static class DevCommand
         }
         finally
         {
+            watcher?.Dispose();
+
             // Also after Ctrl+C, which cancelled the token, and after a failure of the dev console.
             if (ended is null && runner.Session is not null && !request.Keep)
             {

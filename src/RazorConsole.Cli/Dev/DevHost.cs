@@ -22,16 +22,24 @@ internal sealed class DevHost(HostConnector connector, StartParams start) : IDev
 
     private readonly string _name = start.Name ?? throw new ArgumentException("The session needs a name.", nameof(start));
 
+    private bool _hotReload = start.HotReload;
+
     public async Task<SessionInfo> StartAsync(int width, int height, CancellationToken cancellationToken)
     {
         var client = await connector.ConnectOrStartAsync(cancellationToken).ConfigureAwait(false);
         await using (client.ConfigureAwait(false))
         {
-            var parameters = start with { Width = width, Height = height };
+            var parameters = start with { Width = width, Height = height, HotReload = _hotReload };
             var info = await client.RequestAsync(HostMethods.Start, parameters, HostJsonContext.Default.StartParams, HostJsonContext.Default.SessionInfo, RequestLimit, cancellationToken).ConfigureAwait(false);
             connector.Files.WriteCurrent(_name);
             return info;
         }
+    }
+
+    public async Task LeaveHotReloadAsync(CancellationToken cancellationToken)
+    {
+        await StopAsync(cancellationToken).ConfigureAwait(false);
+        _hotReload = false;
     }
 
     public Task<SessionInfo> RestartAsync(CancellationToken cancellationToken)

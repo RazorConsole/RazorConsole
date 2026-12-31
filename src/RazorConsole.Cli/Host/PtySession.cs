@@ -26,7 +26,6 @@ internal sealed class PtySession : HostSession, IMirrorSource
     public const string SessionKind = "pty";
 
     private const int TerminalRawOutputCapacity = 64 * 1024;
-    private const long DefaultRecordingMilliseconds = 30_000;
     private const int OutputTailLines = 40;
     private const string DefaultConfiguration = "Debug";
     private static readonly TimeSpan OutputGracePeriod = TimeSpan.FromSeconds(2);
@@ -105,6 +104,9 @@ internal sealed class PtySession : HostSession, IMirrorSource
         Spec.Configuration);
 
     public override PtySession RequirePty(string verb) => this;
+
+    public override Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+        => _recorder.RecordAsync(Name, _stateDirectory, parameters, cancellationToken);
 
     public override JsonElement AdjustAppResult(string method, JsonElement result)
     {
@@ -254,65 +256,6 @@ internal sealed class PtySession : HostSession, IMirrorSource
         }
 
         await WaitForFirstFrameAsync(cancellationToken, timeout).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
-    /// </summary>
-    /// <param name="parameters">What to do and where to write.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>What was done and, for a file, where it is.</returns>
-    public async Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
-    {
-        switch (parameters.Action)
-        {
-            case "start":
-                return await _recorder.StartAsync().ConfigureAwait(false)
-                    ? new RecordResult("start", null, 0, 0, 0, Recording: true, Truncated: false)
-                    : throw InvalidParams("A recording is already running; stop it first.");
-
-            case "stop":
-            {
-                var document = await _recorder.StopAsync().ConfigureAwait(false) ?? throw InvalidParams("No recording is running; start one first.");
-                return await WriteRecordingAsync("stop", document, parameters.Path, cancellationToken).ConfigureAwait(false);
-            }
-
-            case "save":
-            {
-                var last = TimeSpan.FromMilliseconds(parameters.LastMs ?? DefaultRecordingMilliseconds);
-                if (last <= TimeSpan.Zero || last > SessionRecorder.RingAge)
-                {
-                    throw InvalidParams("last must be greater than 0 and at most 10 minutes.");
-                }
-
-                var document = await _recorder.SaveLastAsync(last).ConfigureAwait(false);
-                return await WriteRecordingAsync("save", document, parameters.Path, cancellationToken).ConfigureAwait(false);
-            }
-
-            default:
-                throw InvalidParams("action must be start, stop or save.");
-        }
-    }
-
-    private async Task<RecordResult> WriteRecordingAsync(string action, CastDocument document, string? path, CancellationToken cancellationToken)
-    {
-        if (path is not null && !Path.IsPathRooted(path))
-        {
-            throw InvalidParams("The recording path must be absolute.");
-        }
-
-        var file = path ?? Path.Combine(_stateDirectory, "recordings", $"{Name}-{_time.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}.cast");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllTextAsync(file, document.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            throw InvalidParams($"Cannot write the recording to '{file}': {ex.Message}");
-        }
-
-        return new RecordResult(action, file, document.Duration.TotalSeconds, document.Events, new FileInfo(file).Length, _recorder.IsRecording, document.Truncated);
     }
 
     public Task<ResizeResult> ResizeAsync(int width, int height, CancellationToken cancellationToken)

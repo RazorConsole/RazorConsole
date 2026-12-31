@@ -154,6 +154,58 @@ public sealed class DevRunnerTests
     }
 
     [Fact]
+    public async Task HotReload_ReportsWhatDotnetWatchDoes()
+    {
+        await using var dev = new Dev(hotReload: true);
+        await dev.UntilAsync("dotnet watch builds and starts the app");
+
+        dev.Host.Output += "Build succeeded.\nTime Elapsed 00:00:01\n";
+        dev.Host.Connect(new AppLayerInfo(true, 7, RemoteTerminal: true));
+        await dev.UntilAsync("started (pid 7)");
+        dev.Host.Output += "dotnet watch ⌚ File updated: ./Counter.razor\ndotnet watch 🔥 C# and Razor changes applied in 20ms.\n";
+        await dev.UntilAsync("applied in 20ms");
+
+        dev.Host.Calls.ShouldBe(["start 100x30"]);
+        dev.WatchesFiles.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HotReload_OfAnAppThatCannotDoIt_RestartsOnChangesInstead()
+    {
+        await using var dev = new Dev(hotReload: true);
+        await dev.UntilAsync("dotnet watch builds and starts the app");
+
+        dev.Host.Connect(new AppLayerInfo(true, 7));
+        await dev.UntilAsync("does not support hot reload");
+        await dev.UntilAsync("started (pid 1)");
+        dev.WatchesFiles.ShouldBeTrue();
+
+        dev.Runner.Update(["/src/Counter.razor"]);
+        await dev.UntilAsync("restarted (pid 2)");
+        dev.Host.Calls.ShouldBe(["start 100x30", "leave", "build", "start 100x30", "build", "restart"]);
+        dev.Running.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HotReload_OfAnAppThatNeverConnects_RestartsOnChangesInstead()
+    {
+        var time = new LaterTime();
+        await using var dev = new Dev(hotReload: true, time: time);
+        await dev.UntilAsync("dotnet watch builds and starts the app");
+        dev.Host.Output = "Build succeeded.\nTime Elapsed 00:00:01\n";
+
+        // The build's end is seen first, then that the limit has passed since.
+        while (!dev.Host.Calls.Contains("leave"))
+        {
+            time.Advance(DevRunner.ConnectLimit);
+            await Task.Delay(20, Token);
+        }
+
+        await dev.UntilAsync("it has no diagnostics endpoint");
+        await dev.UntilAsync("started (pid 1)");
+    }
+
+    [Fact]
     public async Task Quit_EndsTheLoop_AndLeavesTheSessionToTheCaller()
     {
         await using var dev = new Dev();
@@ -262,14 +314,31 @@ public sealed class DevRunnerTests
         DevBuild.Errors("something else went wrong\n", root).ShouldBe("something else went wrong");
     }
 
+    // Timers run as usual; only the clock can be moved on.
+    private sealed class LaterTime : TimeProvider
+    {
+        private long _ahead;
+
+        public void Advance(TimeSpan time) => Interlocked.Add(ref _ahead, (long)(time.TotalSeconds * TimestampFrequency));
+
+        public override long GetTimestamp() => base.GetTimestamp() + Interlocked.Read(ref _ahead);
+    }
+
     private sealed class Dev : IAsyncDisposable
     {
         private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        public Dev(Action<Dev>? prepare = null, bool builds = true, bool haltBeforeBuild = false)
+        public Dev(Action<Dev>? prepare = null, bool builds = true, bool haltBeforeBuild = false, bool hotReload = false, TimeProvider? time = null)
         {
             prepare?.Invoke(this);
-            Runner = new DevRunner(Host, builds ? BuildAsync : null, (100, 30), haltBeforeBuild, TimeProvider.System);
+            Host.HotReload = hotReload;
+            Runner = new DevRunner(
+                Host,
+                builds && !hotReload ? BuildAsync : null,
+                (100, 30),
+                haltBeforeBuild,
+                time ?? TimeProvider.System,
+                hotReload ? new DevHotReload(new WatchOutput("/src"), BuildAsync, () => WatchesFiles = true) : null);
             Running = Runner.RunAsync(_stop.Token);
         }
 
@@ -280,6 +349,8 @@ public sealed class DevRunnerTests
         public Task<string?> Running { get; }
 
         public DevBuild Build { get; set; } = new(true);
+
+        public bool WatchesFiles { get; private set; }
 
         public async Task<DevEvent> UntilAsync(string message)
         {
@@ -335,6 +406,11 @@ public sealed class DevRunnerTests
 
         public bool FailNextResize { get; set; }
 
+        /// <summary>
+        /// Whether the session runs <c>dotnet watch</c>, whose app connects later.
+        /// </summary>
+        public bool HotReload { get; set; }
+
         public IReadOnlyList<string> Calls
         {
             get
@@ -361,6 +437,17 @@ public sealed class DevRunnerTests
         }
 
         public void Remove() => _session = null;
+
+        public void Connect(AppLayerInfo app) => _session = _session! with { AppLayer = app };
+
+        public Task LeaveHotReloadAsync(CancellationToken cancellationToken)
+        {
+            Record("leave");
+            HotReload = false;
+            _session = null;
+            Output = string.Empty;
+            return Task.CompletedTask;
+        }
 
         public Task<SessionInfo> StartAsync(int width, int height, CancellationToken cancellationToken)
         {
@@ -421,7 +508,7 @@ public sealed class DevRunnerTests
 
         private Task<SessionInfo> Run(int pid, int width, int height)
         {
-            _session = new SessionInfo("myapp", "pty", pid, width, height, "myapp", DateTimeOffset.UnixEpoch.AddSeconds(pid), Exited: false, AppLayer: new AppLayerInfo(true), Framework: "net10.0", Configuration: "Debug", Ui: "http://127.0.0.1:1/?t=x#myapp");
+            _session = new SessionInfo("myapp", "pty", pid, width, height, "myapp", DateTimeOffset.UnixEpoch.AddSeconds(pid), Exited: false, AppLayer: new AppLayerInfo(Connected: !HotReload), Framework: "net10.0", Configuration: "Debug", Ui: "http://127.0.0.1:1/?t=x#myapp");
             return Task.FromResult(_session);
         }
     }

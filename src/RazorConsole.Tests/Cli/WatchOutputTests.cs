@@ -22,6 +22,8 @@ public sealed class WatchOutputTests
 
         """;
 
+    private static readonly WatchEvent Built = new(WatchEventKind.Built, string.Empty);
+
     [Fact]
     public void Update_IsReported_AndTheBuildIsNot()
     {
@@ -30,6 +32,7 @@ public sealed class WatchOutputTests
             dotnet watch 🔥 C# and Razor changes applied in 273ms.
 
             """).ShouldBe([
+            Built,
             new WatchEvent(WatchEventKind.Changed, "./Counter.razor"),
             new WatchEvent(WatchEventKind.Applied, "273ms"),
         ]);
@@ -44,6 +47,7 @@ public sealed class WatchOutputTests
             dotnet watch ❌ /src/app/Counter.razor(12,37): error CS0103: The name 'b' does not exist
 
             """).ShouldBe([
+            Built,
             new WatchEvent(
                 WatchEventKind.CompilationFailed,
                 "Counter.razor(11,37): error CS0103: The name 'a' does not exist\nCounter.razor(12,37): error CS0103: The name 'b' does not exist"),
@@ -61,7 +65,9 @@ public sealed class WatchOutputTests
             dotnet watch ⌚ [app (net10.0)] Exited
 
             """).ShouldBe([
+            Built,
             new WatchEvent(WatchEventKind.Restarting, string.Empty),
+            Built,
             new WatchEvent(WatchEventKind.AppExited, "Exited"),
         ]);
     }
@@ -86,7 +92,7 @@ public sealed class WatchOutputTests
     [Fact]
     public void AppOutput_IsReported_AlsoWhenALineArrivesInPieces()
     {
-        Read(FirstBuild, "hel", "lo\n").ShouldBe([new WatchEvent(WatchEventKind.AppOutput, "hello")]);
+        Read(FirstBuild, "hel", "lo\n").ShouldBe([Built, new WatchEvent(WatchEventKind.AppOutput, "hello")]);
     }
 
     [Theory]

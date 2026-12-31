@@ -17,6 +17,11 @@ internal interface IDevHost
     Task<SessionInfo> StartAsync(int width, int height, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Ends a session that runs under <c>dotnet watch</c>. The next <see cref="StartAsync"/> gives the app a terminal.
+    /// </summary>
+    Task LeaveHotReloadAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Ends the app and starts it again in the same session, without building it.
     /// </summary>
     Task<SessionInfo> RestartAsync(CancellationToken cancellationToken);

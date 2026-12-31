@@ -43,11 +43,12 @@ internal class AttachSession : HostSession
     /// <param name="command">What the session runs, for <c>list</c>.</param>
     /// <param name="locate">Finds the app, which may be another process each time.</param>
     /// <param name="graceElapsed">Whether an app without an endpoint will never have one.</param>
-    protected AttachSession(string name, string command, Func<DiagnosticsDiscoveryInfo?> locate, bool graceElapsed)
+    /// <param name="recorder">Records the app's screen, or <see langword="null"/> when nothing does.</param>
+    protected AttachSession(string name, string command, Func<DiagnosticsDiscoveryInfo?> locate, bool graceElapsed, SessionRecorder? recorder = null)
         : base(name)
     {
         _command = command;
-        _display = new AppDisplay(locate);
+        _display = new AppDisplay(locate, recorder);
         _app = new AppLayer(locate, () => graceElapsed, () => HasExited ? ProcessExited() : null);
     }
 
