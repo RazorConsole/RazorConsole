@@ -59,6 +59,8 @@ internal sealed class ConsoleRenderer(
 
     public override Dispatcher Dispatcher => _dispatcher;
 
+    private VNode? _wrapper;
+
 #if NET9_0_OR_GREATER
     /// <summary>The console renderer is interactive: components handle events as soon as they render.</summary>
     protected override RendererInfo RendererInfo { get; } = new("Console", isInteractive: true);
@@ -196,7 +198,13 @@ internal sealed class ConsoleRenderer(
     {
         try
         {
-            _treeVersion++;
+            // Blazor already diffed the render trees: a batch without edits or disposals left the tree as it was, so the
+            // tree version, which tells the display whether to repaint, only moves when one of them is there. It moves
+            // before the edits are applied, so that a batch that fails half way still counts as a change.
+            if (batch.DisposedComponentIDs.Count > 0)
+            {
+                _treeVersion++;
+            }
 
             // Process updated components
             var updatedComponents = batch.UpdatedComponents;
@@ -205,6 +213,11 @@ internal sealed class ConsoleRenderer(
             for (var i = 0; i < updatedComponentsCount; i++)
             {
                 var diff = updatedComponentsArray[i];
+                if (diff.Edits.Count > 0)
+                {
+                    _treeVersion++;
+                }
+
                 try
                 {
                     ApplyComponentEdits(batch, diff);
@@ -531,7 +544,7 @@ internal sealed class ConsoleRenderer(
         var treeVersion = _treeVersion;
         _snapshotFailed = false;
         var sequence = Interlocked.Increment(ref _snapshotSequence);
-        var snapshot = CreateSnapshotCore(sequence) with { Sequence = sequence };
+        var snapshot = CreateSnapshotCore(sequence) with { Sequence = sequence, TreeVersion = treeVersion };
         _snapshotTreeVersion = _snapshotFailed ? null : treeVersion;
         _lastSnapshot = snapshot;
         NotifyTrackers(snapshot);
@@ -594,7 +607,7 @@ internal sealed class ConsoleRenderer(
                 return RenderSnapshot.Empty;
             }
 
-            _vnodeIdAccessor?.UpdateSnapshot(rootNode);
+            _vnodeIdAccessor?.UpdateDeferred(rootNode);
             return new RenderSnapshot(rootNode, new VdomFrameSource(rootNode, sequence, _layouter), Array.Empty<IAnimatedConsoleRenderable>());
         }
         catch (Exception ex)
@@ -626,7 +639,7 @@ internal sealed class ConsoleRenderer(
         {
             0 => null,
             1 => collected[0],
-            _ => CreateDivWrapper(collected),
+            _ => RetainDivWrapper(collected),
         };
     }
 
@@ -635,6 +648,7 @@ internal sealed class ConsoleRenderer(
         var result = new List<VNode>();
         foreach (var child in node.Children)
         {
+            child.Parent = node;
             EnumerateRenderableSubtree(child, visitedComponents, result);
         }
 
@@ -646,10 +660,10 @@ internal sealed class ConsoleRenderer(
         switch (node.Kind)
         {
             case VNodeKind.Element:
-                result.Add(CloneElementWithRenderableChildren(node, visitedComponents));
+                result.Add(node.Snapshot ??= WithSlot(node, CloneElementWithRenderableChildren(node, visitedComponents)));
                 break;
             case VNodeKind.Text:
-                result.Add(VNode.CreateText(node.Text));
+                result.Add(node.Snapshot ??= WithSlot(node, CloneText(node)));
                 break;
             case VNodeKind.Component:
                 EnumerateComponentRenderableChildren(node, visitedComponents, result);
@@ -657,6 +671,7 @@ internal sealed class ConsoleRenderer(
             default:
                 foreach (var child in node.Children)
                 {
+                    child.Parent = node;
                     EnumerateRenderableSubtree(child, visitedComponents, result);
                 }
                 break;
@@ -666,7 +681,15 @@ internal sealed class ConsoleRenderer(
     private void EnumerateComponentRenderableChildren(VNode node, HashSet<int> visitedComponents, List<VNode> result)
     {
         var childId = TryGetComponentId(node);
-        if (childId.HasValue && !visitedComponents.Contains(childId.Value) && _componentRoots.TryGetValue(childId.Value, out var componentRoot))
+
+        // The component's own tree hangs off this node, so that its changes reach the root. The link must exist before
+        // the component first renders, or that render leaves the copies above it in place.
+        if (childId.HasValue)
+        {
+            GetOrCreateComponentSlot(childId.Value).Parent = node;
+        }
+
+        if (childId.HasValue && !visitedComponents.Contains(childId.Value) && _componentRoots.TryGetValue(childId.Value, out var componentRoot) && componentRoot.Children.Count > 0)
         {
             visitedComponents.Add(childId.Value);
             var descendants = CollectRenderableChildren(componentRoot, visitedComponents);
@@ -678,8 +701,22 @@ internal sealed class ConsoleRenderer(
 
         foreach (var child in node.Children)
         {
+            child.Parent = node;
             EnumerateRenderableSubtree(child, visitedComponents, result);
         }
+    }
+
+    private static VNode WithSlot(VNode live, VNode copy)
+    {
+        copy.Slot = live.Slot ??= new WidgetSlot();
+        return copy;
+    }
+
+    private static VNode CloneText(VNode text)
+    {
+        var clone = VNode.CreateText(text.Text);
+        clone.ID = text.ID;
+        return clone;
     }
 
     private VNode CloneElementWithRenderableChildren(VNode element, HashSet<int> visitedComponents)
@@ -711,6 +748,7 @@ internal sealed class ConsoleRenderer(
         var nestedChildren = new List<VNode>();
         foreach (var child in element.Children)
         {
+            child.Parent = element;
             EnumerateRenderableSubtree(child, visitedComponents, nestedChildren);
         }
 
@@ -729,11 +767,12 @@ internal sealed class ConsoleRenderer(
             return;
         }
 
-        foreach (var descendant in descendants)
+        for (var i = 0; i < descendants.Count; i++)
         {
+            var descendant = descendants[i];
             if (descendant.Kind == VNodeKind.Element && string.IsNullOrWhiteSpace(descendant.Key))
             {
-                descendant.SetKey(componentKey);
+                descendants[i] = descendant.WithKey(componentKey);
                 return;
             }
         }
@@ -741,6 +780,24 @@ internal sealed class ConsoleRenderer(
 
     /// <summary>Marks the div that groups a component's multiple root nodes; it is not authored markup.</summary>
     internal const string ComponentWrapperAttribute = "data-component-wrapper";
+
+    // The wrapper has no live node: it is reused while its children are, and otherwise keeps its id and widget slot.
+    private VNode RetainDivWrapper(List<VNode> children)
+    {
+        if (_wrapper is { } previous && previous.Children.SequenceEqual(children, ReferenceEqualityComparer.Instance))
+        {
+            return previous;
+        }
+
+        var wrapper = CreateDivWrapper(children);
+        wrapper.Slot = _wrapper?.Slot ?? new WidgetSlot();
+        if (_wrapper is not null)
+        {
+            wrapper.ID = _wrapper.ID;
+        }
+
+        return _wrapper = wrapper;
+    }
 
     private static VNode CreateDivWrapper(List<VNode> children)
     {
@@ -829,6 +886,12 @@ internal sealed class ConsoleRenderer(
 
         /// <summary>Creation order: a snapshot with a higher value reflects a later render.</summary>
         internal long Sequence { get; init; }
+
+        /// <summary>
+        /// The version of the tree this snapshot shows: it changes only when a render changed the tree, so two snapshots
+        /// with the same value look the same. 0 when unknown.
+        /// </summary>
+        internal long TreeVersion { get; init; }
     }
 
     private void NotifyObservers(RenderSnapshot snapshot)

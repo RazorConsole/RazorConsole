@@ -24,6 +24,8 @@ public sealed class FrameCounter
 
     public int Panels { get; init; }
 
+    public int Dirty { get; init; } = int.MaxValue;
+
     public int Items { get; init; } = 1000;
 
     public string Text { get; init; } = "ascii";

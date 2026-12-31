@@ -13,7 +13,7 @@
         <Markup Content="@($"Render FPS (pipeline): {_fps:F1}   avg frame: {(_fps > 0 ? 1000 / _fps : 0):F1} ms   frames: {_frames}")" Foreground="@Color.Green" Decoration="@Decoration.Bold" />
         <Markup Content="@($"Peak FPS: {_peak:F1}   avg since start: {_average:F1}")" Foreground="@Color.Yellow" />
         <Newline />
-        <BenchmarkScenarios Mode="@Counter.Mode" Rows="@Counter.Rows" Panels="@Counter.Panels" Items="@Counter.Items" Text="@Counter.Text" Churn="@Counter.Churn" Tick="@_tick" BarWidth="40" />
+        <BenchmarkScenarios Mode="@Counter.Mode" Rows="@Counter.Rows" Panels="@Counter.Panels" Dirty="@Counter.Dirty" Items="@Counter.Items" Text="@Counter.Text" Churn="@Counter.Churn" Tick="@_tick" BarWidth="40" />
         <Newline />
         <Markup Content="Redraws as fast as possible - Press Ctrl+C to exit" Foreground="@Color.Grey58" />
     </Rows>

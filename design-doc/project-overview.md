@@ -18,7 +18,6 @@ flowchart TB
 
         subgraph VDOM["VDOM"]
             VNode[VNode Tree]
-            Diff[VdomDiffService]
         end
 
         subgraph Layout["Widget layout"]
@@ -53,7 +52,6 @@ flowchart TB
     Engine -->|Measure, arrange, paint| Canvas
 
     Renderer -->|RenderSnapshot| LiveDisplay
-    LiveDisplay -->|Diff VNode trees| Diff
     LiveDisplay -->|Write frame| ANSI
 
     User[User] -->|Keyboard and mouse input| Keyboard

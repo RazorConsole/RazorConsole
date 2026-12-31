@@ -34,6 +34,25 @@ internal enum ScrollChangeSource
 }
 
 /// <summary>
+/// Offsets for a layout that must not change the live scroll state: the ones an earlier layout of the same tree applied,
+/// or the current ones for a container it did not have.
+/// </summary>
+internal sealed class FrozenScroll(ScrollStateRegistry? registry, IReadOnlyDictionary<string, int>? tops)
+{
+    public int Resolve(string scrollId, int contentHeight, int viewportHeight)
+    {
+        var max = new ScrollMetrics(contentHeight, viewportHeight).MaxTop;
+        if (tops is not null && tops.TryGetValue(scrollId, out var top))
+        {
+            return Math.Clamp(top, 0, max);
+        }
+
+        var state = registry?.Get(scrollId) ?? ScrollState.Default;
+        return state.Sticky ? max : Math.Clamp(state.Top, 0, max);
+    }
+}
+
+/// <summary>
 /// Owns scroll state for every scroll container, keyed by scroll id.
 /// </summary>
 /// <remarks>
@@ -48,6 +67,7 @@ internal sealed class ScrollStateRegistry(ILogger<ScrollStateRegistry>? logger =
     private long _version;
     private readonly ConcurrentDictionary<string, ScrollState> _states = new(StringComparer.Ordinal);
     private readonly HashSet<string> _passIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _passTops = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reportedDuplicates = new(StringComparer.Ordinal);
 
     /// <summary>Raised when an offset changes for an engine-side reason. Arguments: scroll id and the new offset.</summary>
@@ -74,6 +94,16 @@ internal sealed class ScrollStateRegistry(ILogger<ScrollStateRegistry>? logger =
         lock (_gate)
         {
             _passIds.Clear();
+            _passTops.Clear();
+        }
+    }
+
+    /// <summary>Returns the offsets applied since <see cref="BeginLayoutPass"/>, or <see langword="null"/> when there are none.</summary>
+    public IReadOnlyDictionary<string, int>? GetPassTops()
+    {
+        lock (_gate)
+        {
+            return _passTops.Count == 0 ? null : new Dictionary<string, int>(_passTops, StringComparer.Ordinal);
         }
     }
 
@@ -150,6 +180,7 @@ internal sealed class ScrollStateRegistry(ILogger<ScrollStateRegistry>? logger =
             var metrics = new ScrollMetrics(Math.Max(0, contentHeight), Math.Max(0, viewportHeight));
             var top = previous.Sticky ? metrics.MaxTop : Math.Clamp(previous.Top, 0, metrics.MaxTop);
             next = previous with { Top = top, Metrics = metrics };
+            _passTops[scrollId] = top;
             _states[scrollId] = next;
         }
 

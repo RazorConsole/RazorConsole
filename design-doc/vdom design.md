@@ -40,9 +40,7 @@ flowchart TD
         Renderable[IRenderable]
     end
     
-    subgraph DiffUpdate["Diff & Update"]
-        DiffService[VdomDiffService]
-        DiffResult[VdomDiffResult]
+    subgraph DisplayUpdate["Display update"]
         LiveDisplay[ConsoleLiveDisplayContext]
     end
     
@@ -67,9 +65,7 @@ flowchart TD
     Translator -->|Try translate| ElementTranslator
     ElementTranslator -->|Create Spectre component| Renderable
     
-    VNode -->|Diff trees| DiffService
-    DiffService -->|Compute mutations| DiffResult
-    DiffResult -->|Apply updates| LiveDisplay
+    VNode -->|Snapshot with tree version| LiveDisplay
     
     note1[VNode tree structure:<br/>- Immutable nodes<br/>- Component roots stored separately<br/>- Events captured in descriptors<br/>- Keys for efficient diffing]
     VNode -.-> note1
@@ -81,13 +77,13 @@ flowchart TD
 ### Goals
 - Render `.razor` components straight into a virtual console tree without taking a dependency on `HtmlRenderer`.
 - Preserve the Blazor event callback pipeline by deriving from `Microsoft.AspNetCore.Components.Renderer`.
-- Feed the existing diff and Spectre translator stacks with richer node metadata (attributes + events) while keeping Razor authoring unchanged.
+- Feed the existing Spectre translator stack with richer node metadata (attributes + events) while keeping Razor authoring unchanged.
 
 ### Target pipeline (after refactor)
 1. `ConsoleRenderer` (new) mounts the root Razor component and produces a `VNode` tree directly from the render batch.
 2. `VNode` snapshot is passed to `SpectreRenderableFactory` to build the Spectre renderable.
 3. A render snapshot (`ConsoleRenderer.RenderSnapshot`) carries the VDOM and the frame source the display paints.
-4. `ConsoleLiveDisplayContext` diffs successive `VNode` snapshots and drives Spectre updates.
+4. `ConsoleLiveDisplayContext` repaints when a snapshot's tree version changes.
 
 > Reference: mirrors the approach in `RazorCliVdom.TerminalRenderer`, adapted to RazorConsole services and Spectre integration.
 

@@ -22,13 +22,23 @@ public sealed class TextWidget : Widget
         Link = link;
     }
 
-    public string Text { get; }
+    public string Text { get; private set; }
 
-    public Style? Style { get; }
+    public Style? Style { get; private set; }
 
-    public string? Link { get; }
+    public string? Link { get; private set; }
 
     private volatile WrappedText? measured;
+
+    private protected override bool TryCopyFrom(Widget next)
+    {
+        var other = (TextWidget)next;
+        Text = other.Text;
+        Style = other.Style;
+        Link = other.Link;
+        measured = null;
+        return true;
+    }
 
     protected override LayoutSize MeasureCore(LayoutContext context, BoxConstraints constraints)
     {

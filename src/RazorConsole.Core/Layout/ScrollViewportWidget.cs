@@ -44,6 +44,15 @@ public sealed class ScrollViewportWidget : Widget
 
     public Widget Child => Children[0];
 
+    /// <summary>Keeps the content of <paramref name="previous"/> when this one holds the same widgets.</summary>
+    internal void KeepContent(ScrollViewportWidget previous)
+    {
+        if (previous.Child is StackWidget old && Child is StackWidget next && old.HasSameContent(next))
+        {
+            ReplaceChild(old);
+        }
+    }
+
     /// <summary>Gets the id under which engine-owned scroll state is kept, or <see langword="null"/> for a fixed offset.</summary>
     public string? ScrollId { get; }
 
@@ -83,7 +92,9 @@ public sealed class ScrollViewportWidget : Widget
 
         // Engine-owned state: limits are written back and the offset is clamped in this same pass, so they are never a frame late.
         Top = _registry is not null && ScrollId is not null
-            ? _registry.ReportLayout(ScrollId, ContentHeight, bounds.Height)
+            ? context.FrozenScroll is { } frozen
+                ? frozen.Resolve(ScrollId, ContentHeight, bounds.Height)
+                : _registry.ReportLayout(ScrollId, ContentHeight, bounds.Height)
             : Math.Clamp(RequestedTop, 0, MaxTop);
 
         // A "fill height" child resolves to max(content, viewport).
