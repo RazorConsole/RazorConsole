@@ -1,4 +1,5 @@
-export const MIN_FONT_SIZE = 4
+/** Too small to read, but a large screen on a small page stays inside its window. */
+export const MIN_FONT_SIZE = 2
 export const MAX_FONT_SIZE = 32
 
 type Box = { width: number; height: number }

@@ -346,18 +346,32 @@ p {
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 
+/* A stage for the window, which seldom has the shape of the page: dots, and a glow in the brand's colors. */
 .devui-screen {
   --titlebar: 34px;
   --inset: 8px;
+  --margin: 24px;
+  --edge: calc(var(--margin) + var(--inset) + 2px);
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   min-width: 0;
   min-height: 0;
+  padding: var(--margin);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle, light-dark(rgb(100 116 139 / 22%), rgb(148 163 184 / 14%)) 1px, transparent 1.5px) center / 20px 20px,
+    radial-gradient(ellipse 60% 55% at 28% 25%, light-dark(rgb(59 130 246 / 16%), rgb(37 99 235 / 22%)), transparent),
+    radial-gradient(ellipse 60% 55% at 74% 78%, light-dark(rgb(139 92 246 / 18%), rgb(124 58 237 / 24%)), transparent),
+    var(--surface);
 }
 
-/* The most that the screen can take: the section without the window's title bar, padding and border. */
+/* The most that the screen can take: the stage without its margin and the window's title bar, padding and border. */
 .devui-room {
   position: absolute;
-  inset: calc(var(--titlebar) + var(--inset) + 1px) calc(var(--inset) + 1px) calc(var(--inset) + 1px);
+  inset: calc(var(--edge) + var(--titlebar)) var(--edge) var(--edge);
   visibility: hidden;
 }
 
@@ -369,7 +383,11 @@ p {
   max-width: 100%;
   margin: 0 auto;
   overflow: visible;
+  border-color: light-dark(rgb(15 23 42 / 25%), rgb(255 255 255 / 12%));
   background: #1e1e1e;
+  box-shadow:
+    0 2px 6px rgb(15 23 42 / 18%),
+    0 18px 44px -8px light-dark(rgb(49 46 129 / 35%), rgb(0 0 0 / 70%));
   color: #cbd5e1;
 }
 
@@ -552,12 +570,16 @@ p {
   }
 
   .devui-columns {
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
   .devui-splitter {
     display: none;
+  }
+
+  .devui-screen {
+    --margin: 14px;
   }
 }
