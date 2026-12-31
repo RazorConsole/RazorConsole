@@ -18,10 +18,9 @@ test("keeps the size while the terminal is hidden", () => {
   assert.equal(fitFontSize(14, { width: 0, height: 0 }, { width: 800, height: 400 }), 14)
 })
 
-test("counts the cells that fill the space at a font size", () => {
+test("counts the cells that fill the space", () => {
   const grid = { cols: 80, rows: 24 }
   const screen = { width: 400, height: 240 }
-  assert.deepEqual(fitCells(10, 10, grid, screen, { width: 806, height: 505 }), { cols: 161, rows: 50 })
-  assert.deepEqual(fitCells(20, 10, grid, screen, { width: 806, height: 505 }), { cols: 80, rows: 25 })
-  assert.equal(fitCells(10, 10, grid, screen, { width: 0, height: 0 }), null)
+  assert.deepEqual(fitCells(grid, screen, { width: 806, height: 505 }), { cols: 161, rows: 50 })
+  assert.equal(fitCells(grid, screen, { width: 0, height: 0 }), null)
 })

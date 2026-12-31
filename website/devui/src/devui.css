@@ -346,10 +346,29 @@ p {
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 
-/* The terminal is dark in both themes, because most apps are made for that. */
 .devui-screen {
-  display: flex;
-  flex-direction: column;
+  --titlebar: 34px;
+  --inset: 8px;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The most that the screen can take: the section without the window's title bar, padding and border. */
+.devui-room {
+  position: absolute;
+  inset: calc(var(--titlebar) + var(--inset) + 1px) calc(var(--inset) + 1px) calc(var(--inset) + 1px);
+  visibility: hidden;
+}
+
+/* As large as the screen in it. The terminal is dark in both themes, because most apps are made for that. */
+.devui-window {
+  position: relative;
+  width: fit-content;
+  min-width: min(260px, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: visible;
   background: #1e1e1e;
   color: #cbd5e1;
 }
@@ -360,8 +379,9 @@ p {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  height: 34px;
-  padding: 0 14px;
+  height: var(--titlebar);
+  padding: 0 8px 0 14px;
+  border-radius: 11px 11px 0 0;
   background: #2d2d2d;
   color: #a3adbb;
   font-size: 12px;
@@ -494,11 +514,8 @@ p {
 
 .devui-terminal {
   display: grid;
-  flex: 1;
-  place-content: center;
-  min-height: 0;
-  padding: 12px;
-  overflow: hidden;
+  justify-content: center;
+  padding: var(--inset);
 }
 
 .devui-exit {

@@ -21,6 +21,7 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
   const [action, setAction] = useState<{ running?: string; error?: string }>({})
   const [split, setSplit] = useSplit()
   const terminal = useRef<TerminalViewHandle>(null)
+  const room = useRef<HTMLDivElement>(null)
   const transport = useMemo(() => host.terminal(name), [host, name])
   const diagnostics = useMemo(() => host.diagnostics(name), [host, name])
 
@@ -86,38 +87,42 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
         </pre>
       )}
       <div className="devui-columns" style={{ "--split": `${split}%` } as CSSProperties}>
-        <section className="devui-card devui-screen" aria-label="Screen">
-          <div className="devui-titlebar">
-            <span className="devui-lights" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span>{name}</span>
-            {session.kind === "attach" || session.exited ? (
-              <span title={session.kind === "attach" ? "The app's own terminal sets its size" : undefined}>
-                {session.width}×{session.height}
+        <section className="devui-screen" aria-label="Screen">
+          <div ref={room} className="devui-room" />
+          <div className="devui-card devui-window">
+            <div className="devui-titlebar">
+              <span className="devui-lights" aria-hidden="true">
+                <i />
+                <i />
+                <i />
               </span>
-            ) : (
-              <SizeMenu
-                size={{ cols: session.width, rows: session.height }}
-                sizeToFill={() => terminal.current?.sizeToFill(FIT_FONT_SIZE) ?? null}
-                onResize={({ cols, rows }) =>
-                  run("Resize", () => host.request("session.resize", { session: name, width: cols, height: rows }))
-                }
-              />
-            )}
+              <span>{name}</span>
+              {session.kind === "attach" || session.exited ? (
+                <span title={session.kind === "attach" ? "The app's own terminal sets its size" : undefined}>
+                  {session.width}×{session.height}
+                </span>
+              ) : (
+                <SizeMenu
+                  size={{ cols: session.width, rows: session.height }}
+                  sizeToFill={() => terminal.current?.sizeToFill(FIT_FONT_SIZE) ?? null}
+                  onResize={({ cols, rows }) =>
+                    run("Resize", () => host.request("session.resize", { session: name, width: cols, height: rows }))
+                  }
+                />
+              )}
+            </div>
+            {status.state === "failed" && <p className="devui-empty">{status.message}</p>}
+            <TerminalView
+              ref={terminal}
+              transport={transport}
+              theme={terminalThemes.dark}
+              sizing="remote"
+              bounds={room}
+              highlight={highlight}
+              onStatus={setStatus}
+              className="devui-terminal"
+            />
           </div>
-          {status.state === "failed" && <p className="devui-empty">{status.message}</p>}
-          <TerminalView
-            ref={terminal}
-            transport={transport}
-            theme={terminalThemes.dark}
-            sizing="remote"
-            highlight={highlight}
-            onStatus={setStatus}
-            className="devui-terminal"
-          />
         </section>
         <Splitter split={split} onChange={setSplit} />
         {session.exited ? (

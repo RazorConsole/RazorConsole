@@ -1,7 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
 import type { CellRect } from "./diagnostics"
-import { MIN_FONT_SIZE, fitCells, fitFontSize } from "./fontSize"
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, fitCells, fitFontSize } from "./fontSize"
 import { attachTerminalInput } from "./terminalInput"
 import type { TerminalConnection, TerminalSize, TerminalTransport } from "./transport"
 
@@ -16,6 +16,8 @@ export type WebTerminalOptions = {
   transport: TerminalTransport
   theme: ITheme
   sizing?: TerminalSizing
+  /** With `remote` sizing, the element whose room the screen may take. The host element by default. */
+  bounds?: HTMLElement | null
 }
 
 const TERMINAL_OPTIONS: ITerminalOptions = {
@@ -71,7 +73,7 @@ export class WebTerminal {
     this.fit()
 
     const observer = new ResizeObserver(() => this.fit())
-    observer.observe(this.host)
+    observer.observe(this.bounds)
     this.cleanups.push(() => observer.disconnect())
 
     const connectedSize = { cols: terminal.cols, rows: terminal.rows }
@@ -116,12 +118,18 @@ export class WebTerminal {
     this.highlighted = mark
   }
 
-  /** The size at which the terminal would fill its host element in a font of `fontSize` pixels. */
+  /** The size at which the terminal would fill the room it has in a font of `fontSize` pixels. */
   sizeToFill(fontSize: number): TerminalSize | null {
     const terminal = this.terminal
     const screen = terminal?.element?.querySelector(".xterm-screen")
     if (!terminal || !screen) return null
-    return fitCells(fontSize, terminal.options.fontSize ?? MIN_FONT_SIZE, terminal, screen.getBoundingClientRect(), contentSize(this.host))
+
+    // Measured at that font size, because cells are rounded to device pixels and do not scale evenly.
+    const current = terminal.options.fontSize
+    terminal.options.fontSize = fontSize
+    const box = screen.getBoundingClientRect()
+    terminal.options.fontSize = current
+    return fitCells(terminal, box, contentSize(this.bounds))
   }
 
   dispose(): void {
@@ -131,6 +139,10 @@ export class WebTerminal {
     this.terminal?.dispose()
     this.terminal = null
     this.fitAddon = null
+  }
+
+  private get bounds(): HTMLElement {
+    return this.options.bounds ?? this.host
   }
 
   private attach(terminal: Terminal, connection: TerminalConnection, connectedSize: TerminalSize): void {
@@ -179,20 +191,20 @@ export class WebTerminal {
     if (!terminal || !screen) return
 
     const current = terminal.options.fontSize ?? MIN_FONT_SIZE
-    const available = contentSize(this.host)
-    let size = fitFontSize(current, screen.getBoundingClientRect(), available)
-    if (size === current) return
-    terminal.options.fontSize = size
+    const available = contentSize(this.bounds)
+    const drawn = screen.getBoundingClientRect()
+    if (drawn.width <= 0 || drawn.height <= 0 || available.width <= 0 || available.height <= 0) return
+    let size = fitFontSize(current, drawn, available)
 
-    // Cells are rounded to device pixels, so a scaled screen can still be slightly too large.
-    const isTooLarge = () => {
+    // Cells are rounded to device pixels, so a scaled screen can still be slightly too small or too large.
+    const fits = (candidate: number) => {
+      terminal.options.fontSize = candidate
       const box = screen.getBoundingClientRect()
-      return box.width > available.width || box.height > available.height
+      return box.width <= available.width && box.height <= available.height
     }
-    while (size > MIN_FONT_SIZE && isTooLarge()) {
-      size -= 0.5
-      terminal.options.fontSize = size
-    }
+    while (size < MAX_FONT_SIZE && fits(size + 0.5)) size += 0.5
+    while (size > MIN_FONT_SIZE && !fits(size)) size -= 0.5
+    terminal.options.fontSize = size
   }
 }
 

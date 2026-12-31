@@ -1,7 +1,7 @@
 import type { ITheme } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { useEffect, useImperativeHandle, useRef } from "react"
-import type { CSSProperties, Ref } from "react"
+import type { CSSProperties, Ref, RefObject } from "react"
 import type { CellRect } from "./diagnostics"
 import type { TerminalSize, TerminalTransport } from "./transport"
 import { WebTerminal } from "./WebTerminal"
@@ -13,7 +13,7 @@ export type TerminalStatus =
   | { state: "failed"; message: string }
 
 export type TerminalViewHandle = {
-  /** The size at which the terminal would fill its element in a font of `fontSize` pixels; null before it is shown. */
+  /** The size at which the terminal would fill the room it has in a font of `fontSize` pixels; null before it is shown. */
   sizeToFill: (fontSize: number) => TerminalSize | null
 }
 
@@ -23,6 +23,8 @@ export interface TerminalViewProps {
   transport: TerminalTransport
   theme: ITheme
   sizing?: TerminalSizing
+  /** With `remote` sizing, the element whose room the screen may take, so that this one can be as small as the screen. */
+  bounds?: RefObject<HTMLElement | null>
   /** A part of the screen to mark, in cells. */
   highlight?: CellRect | null
   /** Must be stable between renders. */
@@ -37,6 +39,7 @@ export function TerminalView({
   transport,
   theme,
   sizing = "container",
+  bounds,
   highlight = null,
   onStatus,
   id,
@@ -57,7 +60,7 @@ export function TerminalView({
   useEffect(() => {
     if (!hostRef.current) return
 
-    const terminal = new WebTerminal(hostRef.current, { transport, sizing, theme: themeRef.current })
+    const terminal = new WebTerminal(hostRef.current, { transport, sizing, bounds: bounds?.current, theme: themeRef.current })
     terminalRef.current = terminal
     let cancelled = false
     onStatus?.({ state: "connecting" })
@@ -79,7 +82,7 @@ export function TerminalView({
       // After xterm.js ran the frame it may have scheduled; it reads the disposed renderer otherwise.
       setTimeout(() => terminal.dispose(), 0)
     }
-  }, [transport, sizing, onStatus])
+  }, [transport, sizing, bounds, onStatus])
 
   useEffect(() => {
     terminalRef.current?.highlight(highlight)
