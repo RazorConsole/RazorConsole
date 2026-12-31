@@ -1,5 +1,5 @@
 export { TerminalView } from "./TerminalView"
-export type { TerminalStatus, TerminalViewProps } from "./TerminalView"
+export type { TerminalStatus, TerminalViewHandle, TerminalViewProps } from "./TerminalView"
 export { WebTerminal } from "./WebTerminal"
 export type { TerminalSizing, WebTerminalOptions } from "./WebTerminal"
 export { DiagnosticsError, readResponse } from "./diagnostics"

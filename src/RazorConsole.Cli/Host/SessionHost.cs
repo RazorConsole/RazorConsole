@@ -696,7 +696,16 @@ internal sealed class SessionHost
 
             case HostMethods.Detach:
             {
-                var session = Take(Required(message, json.SessionParams).Session);
+                var name = Required(message, json.SessionParams).Session;
+                if (Find(name).Kind != AttachSession.SessionKind)
+                {
+                    // Dropping a session that the host started ends its app, which is the opposite of what detach promises.
+                    throw new DiagnosticsProtocolException(
+                        DiagnosticsErrorCodes.InvalidParams,
+                        $"'{name}' is not attached to a running app: the session host started its app, which would end with the session. Use 'stop' to end it.");
+                }
+
+                var session = Take(name);
                 await session.DisposeAsync().ConfigureAwait(false);
                 return Success(id, new DetachResult(true), json.DetachResult);
             }
@@ -887,6 +896,7 @@ internal sealed class SessionHost
         HostMethods.Apps,
         HostMethods.Attach,
         HostMethods.Restart,
+        HostMethods.Resize,
         HostMethods.Stop,
         HostMethods.Detach,
         HostMethods.Screenshot,

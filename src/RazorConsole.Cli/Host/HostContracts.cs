@@ -80,7 +80,7 @@ internal sealed record HostShutdownResult(int StoppedSessions);
 /// A session as reported by <c>start</c>, <c>restart</c> and <c>list</c>.
 /// </summary>
 /// <param name="Name">The session name.</param>
-/// <param name="Kind"><c>pty</c> for a pseudoterminal session, <c>attach</c> for one attached to a running app.</param>
+/// <param name="Kind"><c>pty</c> for a pseudoterminal session, <c>watch</c> for an app that <c>dotnet watch</c> runs, <c>attach</c> for one attached to a running app.</param>
 /// <param name="Pid">The process id the pseudoterminal reports.</param>
 /// <param name="Width">The terminal width.</param>
 /// <param name="Height">The terminal height.</param>

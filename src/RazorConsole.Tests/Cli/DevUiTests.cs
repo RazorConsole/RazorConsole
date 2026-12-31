@@ -206,11 +206,24 @@ public sealed class DevUiTests : IAsyncDisposable
         var events = await _operations.ExecuteAsync(new EventsRequest(null, false), Options with { Session = "live" }, Token);
         events.Data!.Value.GetProperty("events").EnumerateArray().ShouldContain(static entry => entry.GetProperty("source").GetString() == "browser");
 
-        (await _operations.ExecuteAsync(new ResizeRequest(60, 20), Options with { Session = "app" }, Token)).Error.ShouldBeNull();
+        // The page sizes the app that the host started; the attached session follows, and has no size of its own to set.
+        await SendAsync(rpc, """{ "id": 3, "method": "session.resize", "params": { "session": "app", "width": 60, "height": 20 } }""");
+        using (var resized = await ReceiveAsync(rpc))
+        {
+            resized.RootElement.GetProperty("result").GetProperty("width").GetInt32().ShouldBe(60);
+        }
+
         await mirror.UntilAsync(terminal => terminal is { Width: 60, Height: 20 } && Text(terminal).Contains("clicked: 1", StringComparison.Ordinal));
 
         (await _operations.ExecuteAsync(new DetachRequest("live"), Options, Token)).Error.ShouldBeNull();
         await mirror.UntilEndedAsync();
+
+        // Detaching from an app that the host started would end it, so it is refused and the app goes on.
+        var refused = (await _operations.ExecuteAsync(new DetachRequest("app"), Options, Token)).Error.ShouldNotBeNull();
+        refused.Code.ShouldBe(DiagnosticsErrorCodes.InvalidParams);
+        refused.Message.ShouldContain("Use 'stop'");
+        var screen = await _operations.ExecuteAsync(new ScreenRequest(ScreenFormat.Text, null), Options with { Session = "app" }, Token);
+        screen.Error.ShouldBeNull();
     }
 
     [Fact]

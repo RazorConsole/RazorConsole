@@ -1,9 +1,9 @@
 import type { ITheme } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { useEffect, useRef } from "react"
-import type { CSSProperties } from "react"
+import { useEffect, useImperativeHandle, useRef } from "react"
+import type { CSSProperties, Ref } from "react"
 import type { CellRect } from "./diagnostics"
-import type { TerminalTransport } from "./transport"
+import type { TerminalSize, TerminalTransport } from "./transport"
 import { WebTerminal } from "./WebTerminal"
 import type { TerminalSizing } from "./WebTerminal"
 
@@ -12,7 +12,13 @@ export type TerminalStatus =
   | { state: "connected" }
   | { state: "failed"; message: string }
 
+export type TerminalViewHandle = {
+  /** The size at which the terminal would fill its element in a font of `fontSize` pixels; null before it is shown. */
+  sizeToFill: (fontSize: number) => TerminalSize | null
+}
+
 export interface TerminalViewProps {
+  ref?: Ref<TerminalViewHandle>
   /** Changing the transport starts a new terminal, so keep it stable between renders. */
   transport: TerminalTransport
   theme: ITheme
@@ -27,6 +33,7 @@ export interface TerminalViewProps {
 }
 
 export function TerminalView({
+  ref,
   transport,
   theme,
   sizing = "container",
@@ -39,6 +46,7 @@ export function TerminalView({
   const hostRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<WebTerminal | null>(null)
   const themeRef = useRef(theme)
+  useImperativeHandle(ref, () => ({ sizeToFill: fontSize => terminalRef.current?.sizeToFill(fontSize) ?? null }), [])
 
   // Before the terminal starts, so it starts with this theme; a later change never restarts it.
   useEffect(() => {

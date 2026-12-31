@@ -5,7 +5,8 @@ import type { DiagnosticsSource, TerminalConnection, TerminalSink, TerminalTrans
 
 export type Session = {
   name: string
-  kind: "pty" | "attach"
+  /** `attach`: the app was started elsewhere and has a terminal of its own; the host runs the others. */
+  kind: "pty" | "watch" | "attach"
   pid: number
   width: number
   height: number
@@ -29,6 +30,7 @@ type HostMethods = {
   "host.apps": { params: { check: boolean }; result: { apps: RunningApp[] } }
   "session.attach": { params: { pid: number; timeoutMs: number }; result: Session }
   "session.restart": { params: { session: string; timeoutMs: number }; result: Session }
+  "session.resize": { params: { session: string; width: number; height: number }; result: { width: number; height: number } }
   "session.stop": { params: { session: string; timeoutMs: number }; result: unknown }
   "session.detach": { params: { session: string }; result: unknown }
   "session.screenshot": { params: { session: string }; result: { text: string } }

@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import type { CSSProperties } from "react"
 import { DiagnosticsError, TerminalView, terminalThemes } from "@razorconsole/workbench"
-import type { CellRect, TerminalStatus } from "@razorconsole/workbench"
+import type { CellRect, TerminalStatus, TerminalViewHandle } from "@razorconsole/workbench"
 import WorkbenchPanels from "@razorconsole/workbench/panels"
 import type { ExitDetails, HostClient, Session } from "./host"
+import { SizeMenu } from "./SizeMenu"
+import { Splitter } from "./Splitter"
+import { useSplit } from "./useSplit"
 
 const RESTART_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 5000
+/** The font size, in pixels, at which "Fit to window" fills the page. */
+const FIT_FONT_SIZE = 13
 
 /** One session: its live terminal, and what its app knows about itself. */
 export function SessionView({ host, session, scheme }: { host: HostClient; session: Session; scheme: "light" | "dark" }) {
@@ -13,6 +19,8 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
   const [status, setStatus] = useState<TerminalStatus>({ state: "connecting" })
   const [highlight, setHighlight] = useState<CellRect | null>(null)
   const [action, setAction] = useState<{ running?: string; error?: string }>({})
+  const [split, setSplit] = useSplit()
+  const terminal = useRef<TerminalViewHandle>(null)
   const transport = useMemo(() => host.terminal(name), [host, name])
   const diagnostics = useMemo(() => host.diagnostics(name), [host, name])
 
@@ -33,6 +41,7 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
         <span className="devui-state" data-state={session.exited ? "exited" : "running"}>
           {session.exited ? "Exited" : "Running"}
         </span>
+        <span className="devui-muted">pid {session.pid}</span>
         <code className="devui-command" title={session.command}>
           {session.command}
         </code>
@@ -41,7 +50,7 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
             {action.running}…
           </span>
         )}
-        {session.kind === "pty" ? (
+        {session.kind !== "attach" ? (
           <>
             <button
               type="button"
@@ -76,7 +85,7 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
           {action.error}
         </pre>
       )}
-      <div className="devui-columns">
+      <div className="devui-columns" style={{ "--split": `${split}%` } as CSSProperties}>
         <section className="devui-card devui-screen" aria-label="Screen">
           <div className="devui-titlebar">
             <span className="devui-lights" aria-hidden="true">
@@ -85,12 +94,23 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
               <i />
             </span>
             <span>{name}</span>
-            <span>
-              {session.width}×{session.height} · pid {session.pid}
-            </span>
+            {session.kind === "attach" || session.exited ? (
+              <span title={session.kind === "attach" ? "The app's own terminal sets its size" : undefined}>
+                {session.width}×{session.height}
+              </span>
+            ) : (
+              <SizeMenu
+                size={{ cols: session.width, rows: session.height }}
+                sizeToFill={() => terminal.current?.sizeToFill(FIT_FONT_SIZE) ?? null}
+                onResize={({ cols, rows }) =>
+                  run("Resize", () => host.request("session.resize", { session: name, width: cols, height: rows }))
+                }
+              />
+            )}
           </div>
           {status.state === "failed" && <p className="devui-empty">{status.message}</p>}
           <TerminalView
+            ref={terminal}
             transport={transport}
             theme={terminalThemes.dark}
             sizing="remote"
@@ -99,6 +119,7 @@ export function SessionView({ host, session, scheme }: { host: HostClient; sessi
             className="devui-terminal"
           />
         </section>
+        <Splitter split={split} onChange={setSplit} />
         {session.exited ? (
           <ExitReport key={startedAt} host={host} session={session} />
         ) : (

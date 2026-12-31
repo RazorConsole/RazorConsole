@@ -1,7 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
 import type { CellRect } from "./diagnostics"
-import { MIN_FONT_SIZE, fitFontSize } from "./fontSize"
+import { MIN_FONT_SIZE, fitCells, fitFontSize } from "./fontSize"
 import { attachTerminalInput } from "./terminalInput"
 import type { TerminalConnection, TerminalSize, TerminalTransport } from "./transport"
 
@@ -114,6 +114,14 @@ export class WebTerminal {
     mark.style.height = `${(rect.height / terminal.rows) * 100}%`
     screen.append(mark)
     this.highlighted = mark
+  }
+
+  /** The size at which the terminal would fill its host element in a font of `fontSize` pixels. */
+  sizeToFill(fontSize: number): TerminalSize | null {
+    const terminal = this.terminal
+    const screen = terminal?.element?.querySelector(".xterm-screen")
+    if (!terminal || !screen) return null
+    return fitCells(fontSize, terminal.options.fontSize ?? MIN_FONT_SIZE, terminal, screen.getBoundingClientRect(), contentSize(this.host))
   }
 
   dispose(): void {

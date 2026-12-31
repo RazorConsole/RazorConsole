@@ -155,7 +155,7 @@ started demo (pid 26444, 120x40, running, net10.0, Debug, app layer connected) d
 dev UI: http://127.0.0.1:52011/?t=6f0c…#demo
 ```
 
-The page shows the terminal of the selected session as it changes, and next to it the app's elements, component tree, input events, logs and errors, frame counts and a screenshot. Click and type in the terminal to use the app; you, the command line and an agent then drive the same session. The page never changes the terminal's size: `resize` does, and the page follows. Restart and Stop do what the commands do. When an app has exited, the page shows its exit code, its last errors and the end of its output. The button at the top right switches between the system's theme, light and dark.
+The page shows the terminal of the selected session as it changes, and next to it the app's elements, component tree, input events, logs and errors, frame counts and a screenshot. Click and type in the terminal to use the app; you, the command line and an agent then drive the same session. The page scales the terminal to the window. To give the app another number of columns and rows, click the size above the terminal; `resize` does the same, and an attached app keeps the size of its own terminal. Restart and Stop do what the commands do. When an app has exited, the page shows its exit code, its last errors and the end of its output. The button at the top right switches between the system's theme, light and dark.
 
 The page also lists the other running apps that have diagnostics enabled, such as one started with `dotnet run` or from an IDE. Click one to [attach](#attaching-to-a-running-app) to it: the page then shows its screen live as well, and takes clicks and keys for it, while the app keeps running in its own terminal. The screen is what RazorConsole draws; what the app writes to the console itself is not in it. An app that uses a version of RazorConsole older than 0.7 cannot report its screen, so its session has the panels only.
 
@@ -178,7 +178,7 @@ The [dev UI](#dev-ui) shows the screen of an attached app live. For the commands
 - `screen` shows the renderer's canvas (`"source":"renderer"` in JSON), not a terminal screen, and not what the app wrote to the console itself.
 - `keys`, `click` and the other input commands go through the endpoint's input queue.
 - `restart`, `resize`, `output`, `frames` and `diff` need a terminal, so they fail with `terminal_layer_unavailable` and the reason `attached`.
-- `detach` drops the session and the app keeps running. `host stop` never ends an attached app.
+- `detach` drops the session and the app keeps running. It works for attached sessions only; an app that the session host started ends with `stop`. `host stop` never ends an attached app.
 
 ## Commands
 

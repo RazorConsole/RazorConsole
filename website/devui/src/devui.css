@@ -333,8 +333,7 @@ p {
 .devui-columns {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, var(--split)) 16px minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -370,11 +369,107 @@ p {
   white-space: nowrap;
 }
 
-.devui-titlebar > :last-child {
+.devui-titlebar > :nth-child(2) {
   overflow: hidden;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
   text-overflow: ellipsis;
+}
+
+.devui-titlebar > :last-child {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.devui-size {
+  position: relative;
+}
+
+.devui-size button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.devui-size button:hover,
+.devui-size button[aria-expanded="true"] {
+  background: #404040;
+  color: #f1f5f9;
+}
+
+.devui-size svg {
+  width: 12px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+}
+
+.devui-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 6px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #2d2d2d;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.devui-menu > button {
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.devui-menu button[aria-pressed="true"] {
+  color: #a78bfa;
+}
+
+.devui-menu form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 8px 4px;
+  border-top: 1px solid #404040;
+}
+
+.devui-menu input {
+  width: 58px;
+  padding: 4px 6px;
+  border: 1px solid #4b5563;
+  border-radius: 5px;
+  background: #1e1e1e;
+  color: #f1f5f9;
+  font: inherit;
+}
+
+.devui-splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.devui-splitter::after {
+  position: absolute;
+  inset: calc(50% - 20px) 6px;
+  border-radius: 2px;
+  background: var(--border);
+  content: "";
+  transition: background-color 0.15s;
+}
+
+.devui-splitter:is(:hover, :active, :focus-visible)::after {
+  background: var(--accent);
+}
+
+.devui-splitter:focus-visible {
+  outline: none;
 }
 
 .devui-lights {
@@ -443,5 +538,9 @@ p {
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+
+  .devui-splitter {
+    display: none;
   }
 }
