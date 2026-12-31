@@ -721,7 +721,7 @@ internal sealed class PtySession : HostSession, IMirrorSource
         return (options, string.Join(' ', options.Arguments.Prepend(options.FileName).Select(Quote)));
     }
 
-    private static string Quote(string argument)
+    internal static string Quote(string argument)
         => argument.Length > 0 && !argument.Any(static c => char.IsWhiteSpace(c) || c == '"')
             ? argument
             : "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";

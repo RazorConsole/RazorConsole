@@ -16,7 +16,7 @@ namespace RazorConsole.Cli.Host;
 /// Input goes through the endpoint's input queue, and the screen is the renderer's own canvas
 /// (<c>source: "renderer"</c>). There is no terminal, so PTY-only verbs fail with <c>terminal_layer_unavailable</c>.
 /// </remarks>
-internal sealed class AttachSession : HostSession
+internal class AttachSession : HostSession
 {
     public const string SessionKind = "attach";
 
@@ -34,15 +34,21 @@ internal sealed class AttachSession : HostSession
     private long _frame;
 
     private AttachSession(string name, int pid, string stateDirectory)
-        : base(name)
+        : this(name, $"attached to pid {pid}", () => AppPairing.ForPid(stateDirectory, pid), graceElapsed: true)
     {
         _pid = pid;
-        _command = $"attached to pid {pid}";
-        _display = new AppDisplay(() => AppPairing.ForPid(stateDirectory, pid));
-        _app = new AppLayer(
-            () => AppPairing.ForPid(stateDirectory, pid),
-            static () => true,
-            () => AppPairing.IsRunning(pid) ? null : ProcessExited());
+    }
+
+    /// <param name="name">The session name.</param>
+    /// <param name="command">What the session runs, for <c>list</c>.</param>
+    /// <param name="locate">Finds the app, which may be another process each time.</param>
+    /// <param name="graceElapsed">Whether an app without an endpoint will never have one.</param>
+    protected AttachSession(string name, string command, Func<DiagnosticsDiscoveryInfo?> locate, bool graceElapsed)
+        : base(name)
+    {
+        _command = command;
+        _display = new AppDisplay(locate);
+        _app = new AppLayer(locate, () => graceElapsed, () => HasExited ? ProcessExited() : null);
     }
 
     public override string Kind => SessionKind;

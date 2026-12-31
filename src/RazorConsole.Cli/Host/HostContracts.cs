@@ -135,6 +135,7 @@ internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Ser
 /// <param name="Configuration">For a project, the build configuration to build and run with. Debug when this is <see langword="null"/>.</param>
 /// <param name="NoUi">Whether to leave the dev UI off if the host does not serve it yet.</param>
 /// <param name="NoBuild">For a project: whether the caller has just built it.</param>
+/// <param name="HotReload">Whether <c>dotnet watch</c> runs the project, instead of a terminal.</param>
 internal sealed record StartParams(
     string? Name,
     StartTargetKind TargetKind,
@@ -150,7 +151,8 @@ internal sealed record StartParams(
     string? Framework = null,
     string? Configuration = null,
     bool NoUi = false,
-    bool NoBuild = false);
+    bool NoBuild = false,
+    bool HotReload = false);
 
 /// <summary>
 /// The parameters of methods that take none.

@@ -72,6 +72,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private readonly ConsoleRenderer? _renderer;
     private readonly ILogger<DiagnosticsEndpointService> _logger;
     private readonly DiagnosticsEndpointSettings _settings;
+    private readonly RemoteTerminal? _remote;
+    private readonly IHostApplicationLifetime? _lifetime;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<Task> _connections = [];
     private readonly HashSet<Stream> _streams = [];
@@ -91,7 +93,9 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         DiagnosticsEndpointSettings? settings = null,
         InputRouter? input = null,
         ConsoleRenderer? renderer = null,
-        DiagnosticsSnapshotObserver? observer = null)
+        DiagnosticsSnapshotObserver? observer = null,
+        RemoteTerminal? remote = null,
+        IHostApplicationLifetime? lifetime = null)
     {
         _state = state;
         _options = options;
@@ -100,6 +104,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         _renderer = renderer;
         _queries = state is null ? null : new DiagnosticsQueryHandler(state, new DiagnosticsAppQueries(state, focusManager, navigationManager), observer, logger);
         _logger = logger;
+        _remote = remote;
+        _lifetime = lifetime;
         _settings = settings ?? new DiagnosticsEndpointSettings();
 
         // Injected input goes to the app's input router, behind input already waiting.
@@ -354,7 +360,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             var id = message.Id!.Value;
             if (!helloDone)
             {
-                var (response, accepted) = Hello(message, id, _input is not null, _renderer is not null);
+                var (response, accepted) = Hello(message, id, _input is not null, _renderer is not null, _remote is not null);
                 await WriteResponseAsync(connection, id, response, cancellationToken).ConfigureAwait(false);
                 if (accepted is null)
                 {
@@ -373,6 +379,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             var result = message.Method switch
             {
                 DiagnosticsAppMethods.Display => await DisplayAsync(display, message, id, cancellationToken).ConfigureAwait(false),
+                DiagnosticsAppMethods.Resize when _remote is not null => Resize(_remote, message, id),
                 DiagnosticsAppMethods.Input => await InputAsync(message, id, cancellationToken).ConfigureAwait(false),
                 DiagnosticsAppMethods.FocusSet or DiagnosticsAppMethods.FocusNext or DiagnosticsAppMethods.FocusPrevious
                     or DiagnosticsAppMethods.Navigate when _renderer is not null
@@ -384,7 +391,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     }
 
     // accepted: true on success, false when the connection must close, null when the client may retry.
-    private static (DiagnosticsMessage Response, bool? Accepted) Hello(DiagnosticsMessage message, long id, bool acceptsInput, bool canChangeState)
+    private static (DiagnosticsMessage Response, bool? Accepted) Hello(DiagnosticsMessage message, long id, bool acceptsInput, bool canChangeState, bool canResize)
     {
         if (message.Method != DiagnosticsProtocol.HelloMethod)
         {
@@ -415,6 +422,11 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         }
 
         var features = DiagnosticsAppMethods.Features(acceptsInput, canChangeState);
+        if (canResize)
+        {
+            features = [.. features, DiagnosticsAppMethods.Resize];
+        }
+
         var result = new HelloResult(DiagnosticsProtocol.Version, ServerName, Environment.ProcessId, features);
         return (DiagnosticsMessage.Success(id, result, DiagnosticsJsonContext.Default.HelloResult), true);
     }
@@ -494,6 +506,25 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             new FocusChangeResult(changed, _queries!.Queries.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
             DiagnosticsJsonContext.Default.FocusChangeResult);
 
+    private static DiagnosticsMessage Resize(RemoteTerminal remote, DiagnosticsMessage message, long id)
+    {
+        try
+        {
+            var size = Required(message, DiagnosticsJsonContext.Default.TerminalSizeData);
+            if (size.Width is < 1 or > short.MaxValue || size.Height is < 1 or > short.MaxValue)
+            {
+                return Failure(id, DiagnosticsErrorCodes.InvalidParams, "width and height must be between 1 and 32767.");
+            }
+
+            remote.Resize(size.Width, size.Height);
+            return Success(id, size, DiagnosticsJsonContext.Default.TerminalSizeData);
+        }
+        catch (DiagnosticsProtocolException ex)
+        {
+            return DiagnosticsMessage.Failure(id, ex.ToError());
+        }
+    }
+
     private async Task<DiagnosticsMessage> DisplayAsync(DiagnosticsDisplay display, DiagnosticsMessage message, long id, CancellationToken cancellationToken)
     {
         try
@@ -533,6 +564,13 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 throw new DiagnosticsProtocolException(
                     DiagnosticsErrorCodes.InvalidParams,
                     $"input data is limited to {MaxInputDataLength} characters.");
+            }
+
+            // A terminal turns Ctrl+C into a signal that ends the app; a remote one has to do that itself.
+            if (_remote is not null && _lifetime is not null && parameters.Data == "\u0003")
+            {
+                _lifetime.StopApplication();
+                return Success(id, new InputResult(_state!.LatestFrame?.Sequence ?? 0), DiagnosticsJsonContext.Default.InputResult);
             }
 
             if (parameters.TimeoutMs <= 0)

@@ -24,6 +24,7 @@ internal sealed partial class DevRunner
     private readonly IDevHost _host;
     private readonly Func<CancellationToken, Task<DevBuild>>? _build;
     private readonly bool _haltBeforeBuild;
+    private readonly WatchOutput? _watch;
     private readonly TimeProvider _time;
     private readonly Channel<IReadOnlyList<string>> _requests = Channel.CreateUnbounded<IReadOnlyList<string>>();
     private readonly CancellationTokenSource _quit = new();
@@ -37,6 +38,8 @@ internal sealed partial class DevRunner
     private bool _halted;
     private bool _exitReported;
     private long _nextError;
+    private long _nextOutput;
+    private int? _appPid;
     private string? _ended;
 
     /// <param name="host">Runs the session.</param>
@@ -44,13 +47,16 @@ internal sealed partial class DevRunner
     /// <param name="size">The app's terminal size.</param>
     /// <param name="haltBeforeBuild">Whether a running app must end before its files can be replaced.</param>
     /// <param name="time">The clock of the log.</param>
-    public DevRunner(IDevHost host, Func<CancellationToken, Task<DevBuild>>? build, (int Width, int Height) size, bool haltBeforeBuild, TimeProvider time)
+    /// <param name="watch">Reads the session's output when <c>dotnet watch</c> runs the app in it: that builds, starts
+    /// and updates the app, and this only reports it.</param>
+    public DevRunner(IDevHost host, Func<CancellationToken, Task<DevBuild>>? build, (int Width, int Height) size, bool haltBeforeBuild, TimeProvider time, WatchOutput? watch = null)
     {
         _host = host;
         _build = build;
         _size = size;
         _haltBeforeBuild = haltBeforeBuild;
         _time = time;
+        _watch = watch;
     }
 
     /// <summary>
@@ -68,7 +74,7 @@ internal sealed partial class DevRunner
     /// <summary>
     /// Whether there is an app to show; during a build, the one that is about to be replaced.
     /// </summary>
-    public bool AppRuns => State != DevState.NotRunning && Session is { Exited: false };
+    public bool AppRuns => State != DevState.NotRunning && Session is { Exited: false } && (_watch is null || _appPid is not null);
 
     /// <summary>
     /// The log, oldest first. The list never changes; a new entry makes a new list.
@@ -236,6 +242,15 @@ internal sealed partial class DevRunner
                 await ResizeAppAsync(width, height, cancellationToken).ConfigureAwait(false);
             }
 
+            if (_watch is not null)
+            {
+                // The app comes later, and is reported when it is there.
+                _appPid = null;
+                Log("build", DevEventLevel.Info, "dotnet watch builds and starts the app");
+                SetState(DevState.Building);
+                return;
+            }
+
             Log("app", DevEventLevel.Success, $"{(restart ? "restarted" : "started")} (pid {session.Pid})");
         }
         finally
@@ -285,7 +300,13 @@ internal sealed partial class DevRunner
             return false;
         }
 
-        if (session.StartedAt != Session!.StartedAt)
+        if (_watch is not null)
+        {
+            Session = session;
+            await ObserveWatchAsync(_watch, session, cancellationToken).ConfigureAwait(false);
+            Changed?.Invoke();
+        }
+        else if (session.StartedAt != Session!.StartedAt)
         {
             Log("app", DevEventLevel.Success, $"restarted from elsewhere (pid {session.Pid})");
             Adopt(session);
@@ -325,6 +346,58 @@ internal sealed partial class DevRunner
         }
 
         return true;
+    }
+
+    private async Task ObserveWatchAsync(WatchOutput watch, SessionInfo session, CancellationToken cancellationToken)
+    {
+        var output = await _host.OutputAsync(_nextOutput, cancellationToken).ConfigureAwait(false);
+        _nextOutput = output.Next;
+        foreach (var (kind, text) in watch.Read(output.Data))
+        {
+            switch (kind)
+            {
+                case WatchEventKind.Changed:
+                    Log("change", DevEventLevel.Info, Describe([.. text.Split(", ")]));
+                    break;
+                case WatchEventKind.Applied:
+                    Log("reload", DevEventLevel.Success, $"applied in {text}");
+                    break;
+                case WatchEventKind.CompilationFailed:
+                    Log("reload", DevEventLevel.Error, "does not compile; the app still runs the previous code", text);
+                    break;
+                case WatchEventKind.BuildFailed:
+                    Log("build", DevEventLevel.Error, "failed; it builds again on the next change", text);
+                    SetState(DevState.NotRunning);
+                    break;
+                case WatchEventKind.Restarting:
+                    Log("reload", DevEventLevel.Info, "this change needs a restart");
+                    SetState(DevState.Building);
+                    break;
+                case WatchEventKind.AppExited:
+                    Log("app", DevEventLevel.Info, $"{char.ToLowerInvariant(text[0])}{text[1..]}; it starts again on the next change or with r");
+                    SetState(DevState.NotRunning);
+                    break;
+                case WatchEventKind.AppOutput:
+                    Log("output", DevEventLevel.Info, text);
+                    break;
+                default:
+                    Log("watch", DevEventLevel.Error, text);
+                    if (_appPid is null)
+                    {
+                        SetState(DevState.NotRunning);
+                    }
+
+                    break;
+            }
+        }
+
+        if (session.AppLayer is { Connected: true, Pid: { } pid } && pid != _appPid)
+        {
+            Log("app", DevEventLevel.Success, $"{(_appPid is null ? "started" : "restarted")} (pid {pid})");
+            _appPid = pid;
+            _nextError = 0;
+            SetState(DevState.Running);
+        }
     }
 
     private async Task ResizeAppAsync(int width, int height, CancellationToken cancellationToken)

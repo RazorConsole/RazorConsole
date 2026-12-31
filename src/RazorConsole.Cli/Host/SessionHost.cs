@@ -573,6 +573,12 @@ internal sealed class SessionHost
             case HostMethods.Restart:
             {
                 var parameters = Required(message, json.RestartParams);
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    await watch.RestartAsync().ConfigureAwait(false);
+                    return Success(id, watch.Info, json.SessionInfo);
+                }
+
                 var session = Find(parameters.Session).RequirePty("restart");
                 await session.RestartAsync(TimeSpan.FromMilliseconds(parameters.TimeoutMs), !parameters.NoBuild, cancellationToken).ConfigureAwait(false);
                 return Success(id, session.Info, json.SessionInfo);
@@ -591,6 +597,11 @@ internal sealed class SessionHost
                 if (parameters.Width is < 1 or > short.MaxValue || parameters.Height is < 1 or > short.MaxValue)
                 {
                     throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, "width and height must be between 1 and 32767.");
+                }
+
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    return Success(id, await watch.ResizeAsync(parameters.Width, parameters.Height, cancellationToken).ConfigureAwait(false), json.ResizeResult);
                 }
 
                 return Success(id, await Find(parameters.Session).RequirePty("resize").ResizeAsync(parameters.Width, parameters.Height, cancellationToken).ConfigureAwait(false), json.ResizeResult);
@@ -672,6 +683,11 @@ internal sealed class SessionHost
             case HostMethods.Output:
             {
                 var parameters = Required(message, json.OutputParams);
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    return Success(id, watch.Output(parameters.Since, parameters.MaxBytes), json.OutputResult);
+                }
+
                 return Success(id, Find(parameters.Session).RequirePty("output").Output(parameters.Since, parameters.MaxBytes), json.OutputResult);
             }
 
@@ -790,7 +806,9 @@ internal sealed class SessionHost
         try
         {
             DiagnosticsPaths.EnsureUserOnlyDirectory(_files.SessionsDirectory);
-            session = await PtySession.StartAsync(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time, cancellationToken).ConfigureAwait(false);
+            session = parameters.HotReload
+                ? WatchSession.Start(name, parameters, _files.LedgerFile(name), _files.StateDirectory)
+                : await PtySession.StartAsync(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time, cancellationToken).ConfigureAwait(false);
             return session.Info with { Ui = (await ui.ConfigureAwait(false))?.UrlOf(name) };
         }
         finally

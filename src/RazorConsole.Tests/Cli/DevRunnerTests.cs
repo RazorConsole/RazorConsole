@@ -383,6 +383,11 @@ public sealed class DevRunnerTests
 
         public Task StopAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("The loop never stops the session.");
 
+        public string Output { get; set; } = string.Empty;
+
+        public Task<OutputResult> OutputAsync(long since, CancellationToken cancellationToken)
+            => Task.FromResult(new OutputResult(since, Output.Length, Output[(int)since..]));
+
         public Task ResizeAsync(int width, int height, CancellationToken cancellationToken)
         {
             Record($"resize {width}x{height}");

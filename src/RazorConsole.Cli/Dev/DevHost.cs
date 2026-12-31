@@ -94,6 +94,11 @@ internal sealed class DevHost(HostConnector connector, StartParams start) : IDev
             },
             cancellationToken);
 
+    public Task<OutputResult> OutputAsync(long since, CancellationToken cancellationToken)
+        => WithHostAsync(
+            client => client.RequestAsync(HostMethods.Output, new OutputParams(_name, since, null), HostJsonContext.Default.OutputParams, HostJsonContext.Default.OutputResult, RequestLimit, cancellationToken),
+            cancellationToken);
+
     public async Task<IAppScreen> OpenScreenAsync(CancellationToken cancellationToken)
     {
         // A connection runs one request at a time, and keys must not wait for output.

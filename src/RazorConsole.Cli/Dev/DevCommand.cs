@@ -35,6 +35,7 @@ internal static class DevCommand
         var framework = isProject
             ? await ProjectFramework.ResolveAsync(request.TargetPath, request.Framework, configuration, cancellationToken).ConfigureAwait(false)
             : null;
+        var hotReload = isProject && !request.NoWatch;
         var host = new DevHost(connector, new StartParams(
             name,
             request.TargetKind,
@@ -50,7 +51,8 @@ internal static class DevCommand
             framework,
             isProject ? configuration : null,
             request.NoUi,
-            NoBuild: true));
+            NoBuild: true,
+            HotReload: hotReload));
 
         // Before a build that may take a while.
         if (await host.FindAsync(cancellationToken).ConfigureAwait(false) is not null)
@@ -63,13 +65,14 @@ internal static class DevCommand
         var size = (Width: request.Width ?? Math.Max(1, Console.WindowWidth), Height: request.Height ?? Math.Max(1, Console.WindowHeight));
         var runner = new DevRunner(
             host,
-            isProject ? token => DevBuild.RunAsync(request.TargetPath, framework, configuration, token) : null,
+            isProject && !hotReload ? token => DevBuild.RunAsync(request.TargetPath, framework, configuration, token) : null,
             size,
             haltBeforeBuild: OperatingSystem.IsWindows(),
-            TimeProvider.System);
+            TimeProvider.System,
+            hotReload ? new WatchOutput(ProjectFramework.ProjectDirectory(request.TargetPath)) : null);
 
-        using var watcher = request.NoWatch ? null
-            : isProject ? DevWatcher.ForProject(request.TargetPath, runner.Update, TimeProvider.System)
+        // dotnet watch looks after a project's files itself.
+        using var watcher = request.NoWatch || hotReload ? null
             : DevWatcher.ForFile(request.TargetPath, runner.Update, TimeProvider.System);
 
         // Closing the terminal window must not leave the app running in the session host.

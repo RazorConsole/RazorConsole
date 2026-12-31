@@ -45,6 +45,11 @@ internal interface IDevHost
     Task<ErrorsResult> ErrorsAsync(long since, CancellationToken cancellationToken);
 
     /// <summary>
+    /// What <c>dotnet watch</c> and the app printed, from a position on.
+    /// </summary>
+    Task<OutputResult> OutputAsync(long since, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Opens the app's terminal, to show it somewhere else.
     /// </summary>
     Task<IAppScreen> OpenScreenAsync(CancellationToken cancellationToken);

@@ -36,7 +36,7 @@ internal sealed partial class CliCommandLine
         var target = new TargetOptions(defaultsToProject: true);
         var width = OptionalIntOption("--width", 1, "The app's terminal width in columns. Defaults to this terminal's.", MaxTerminalSize);
         var height = OptionalIntOption("--height", 1, "The app's terminal height in rows. Defaults to this terminal's.", MaxTerminalSize);
-        var noWatch = new Option<bool>("--no-watch") { Description = "Do not rebuild and restart when files change." };
+        var noWatch = new Option<bool>("--no-watch") { Description = "Do not update the app when files change." };
         var open = new Option<bool>("--open") { Description = "Open the dev UI in the browser." };
         var keep = new Option<bool>("--keep") { Description = "Leave the app running in its session after quitting." };
         var escape = new Option<EscapeKey?>("--escape-key")
@@ -55,7 +55,7 @@ internal sealed partial class CliCommandLine
             },
         };
         var noUi = NoUiOption();
-        var dev = new Command("dev", "Develop an app: build and run it, restart it when files change, and show what happens. Pass the app's arguments after --.")
+        var dev = new Command("dev", "Develop an app: build and run it, update it while it runs when files change, and show what happens. Pass the app's arguments after --.")
         {
             width, height, noWatch, noUi, open, keep, escape,
         };

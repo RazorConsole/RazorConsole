@@ -22,6 +22,11 @@ internal static class DiagnosticsAppMethods
     public const string Screen = "screen";
     public const string Display = "display";
     public const string Input = "input";
+
+    /// <summary>
+    /// Sets the size of an app's remote terminal; the hello result lists it only for apps that have one.
+    /// </summary>
+    public const string Resize = "resize";
     public const string FocusSet = "focus.set";
     public const string FocusNext = "focus.next";
     public const string FocusPrevious = "focus.previous";
@@ -399,6 +404,11 @@ internal sealed record AmbiguousSelectorData(IReadOnlyList<DiagnosticsMatch> Can
 /// </summary>
 /// <param name="WaitMs">How long to wait for a frame, at most 5 s.</param>
 internal sealed record DisplayParams(int WaitMs = 0);
+
+/// <summary>
+/// A terminal size.
+/// </summary>
+internal sealed record TerminalSizeData(int Width, int Height);
 
 /// <param name="Width">The terminal's width.</param>
 /// <param name="Height">The terminal's height.</param>
