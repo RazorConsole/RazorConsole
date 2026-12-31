@@ -27,4 +27,10 @@ dotnet watch run
 
 `dotnet watch` prints its messages to the terminal the app draws on, and it reads the keyboard as well, so an app may not get your keys.
 
+#### New fields
+
+Hot reload changes the code of a component that is already on the screen, but does not create it again. A field you add to it does not get its initial value: `private int _step = 5;` is `0`, and `private readonly List<string> _items = [];` is `null`, so using `_items` in the markup right away ends the app with a `NullReferenceException`. .NET works this way in every kind of app.
+
+Restart the app after you add such a field: press `r` in `razorconsole dev`, or `Ctrl+R` in `dotnet watch`.
+
 > **Tip:** Hot reload shines for component tweaks. Certain structural changes still need a restart.
