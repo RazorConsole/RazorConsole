@@ -149,7 +149,7 @@ public sealed class AnsiFrameEncoderTests
         new AnsiFrameEncoder(hideCursor: false).Encode(Frame(canvas, 1), 4, 1, TrueColorWithLinks).ShouldEndWith("\u001b[?25h");
     }
 
-    private static TerminalFrame Frame(TerminalCanvas canvas, long sequence)
+    internal static TerminalFrame Frame(TerminalCanvas canvas, long sequence)
     {
         // Frames never change after they are painted: present a copy, as the presenter paints a new canvas each time.
         var copy = new TerminalCanvas(canvas.Width, canvas.Height);
@@ -168,7 +168,7 @@ public sealed class AnsiFrameEncoderTests
         return new TerminalFrame(sequence, TestFrames.Of(new Text(string.Empty)), copy);
     }
 
-    private static void ShouldShow(VtEmulator terminal, TerminalFrame frame, string because)
+    internal static void ShouldShow(VtEmulator terminal, TerminalFrame frame, string because)
     {
         var screen = terminal.CreateFrame(1, DateTimeOffset.UtcNow);
         for (var y = 0; y < frame.Height; y++)

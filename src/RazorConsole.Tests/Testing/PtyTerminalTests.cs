@@ -38,7 +38,8 @@ public sealed class PtyTerminalTests
     [Fact]
     public async Task StartAsync_AppliesEnvironmentOverrides_AndWorkingDirectory()
     {
-        var options = PtyTerminal.CreateDotnetOptions(AppPath, 100, 10, ["env", "PTY_TERMINAL_TEST"]);
+        // Wide enough for the path of any checkout in one line.
+        var options = PtyTerminal.CreateDotnetOptions(AppPath, 500, 10, ["env", "PTY_TERMINAL_TEST"]);
         options.Environment["PTY_TERMINAL_TEST"] = "value 1";
         await using var terminal = await PtyTerminal.StartAsync(options, TestContext.Current.CancellationToken);
 
@@ -567,7 +568,7 @@ public sealed class PtyTerminalTests
         }
     }
 
-    private static string AppPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll");
+    private static string AppPath => TestApps.PathOf("RazorConsole.Tests.PtyApp");
 
     internal static Task<PtyTerminal> StartAppAsync(params string[] arguments) => StartAppAsync(80, 24, arguments);
 

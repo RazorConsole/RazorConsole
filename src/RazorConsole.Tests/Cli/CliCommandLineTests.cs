@@ -164,6 +164,34 @@ public sealed class CliCommandLineTests
     public void Start_RejectsInvalidCombinations(params string[] args) => ShouldBeUsageError(Parse(args));
 
     [Fact]
+    public void Dev_BuildsTheRequest_AndNamesTheSessionAfterTheApp()
+    {
+        // Neither the project nor the directory exists here.
+        ShouldBeUsageError(Parse("dev", "--project", "src/My App.csproj"), "no project");
+        ShouldBeUsageError(Parse("dev"), "no project");
+
+        var dll = Parse("dev", "--dll", "bin/My App.dll", "--width", "90", "--env", "A=1", "--no-watch", "--open", "--keep", "--", "--json").Request.ShouldBeOfType<DevRequest>();
+        dll.TargetKind.ShouldBe(StartTargetKind.Dll);
+        dll.TargetPath.ShouldBe(Path.Combine(CurrentDirectory, "bin", "My App.dll"));
+        dll.Arguments.ShouldBe(["--json"]);
+        dll.Environment.ShouldBe(new Dictionary<string, string> { ["A"] = "1" });
+        (dll.Width, dll.Height).ShouldBe((90, null));
+        (dll.NoWatch, dll.NoUi, dll.Open, dll.Keep).ShouldBe((true, false, true, true));
+        dll.EscapeKey.Name.ShouldBe("Ctrl+]");
+        Parse("dev", "--dll", "a.dll", "--escape-key", "ctrl+t").Request.ShouldBeOfType<DevRequest>().EscapeKey.Name.ShouldBe("Ctrl+T");
+        dll.DisplayName.ShouldBe("My App");
+        dll.DefaultSession.ShouldBe("my-app");
+    }
+
+    [Theory]
+    [InlineData("dev", "--exe", "a", "--dll", "b")]
+    [InlineData("dev", "--exe", "a", "--framework", "net10.0")]
+    [InlineData("dev", "--exe", "a", "--width", "1001")]
+    [InlineData("dev", "--exe", "a", "--open", "--no-ui")]
+    [InlineData("dev", "--exe", "a", "--escape-key", "ctrl+i")]
+    public void Dev_RejectsInvalidCombinations(params string[] args) => ShouldBeUsageError(Parse(args));
+
+    [Fact]
     public void Separator_OnlySplitsForStart()
     {
         Parse("type", "--", "--json").Request.ShouldBe(new TypeRequest("--json"));
@@ -184,8 +212,11 @@ public sealed class CliCommandLineTests
         Parse("restart").Request.ShouldBe(new RestartRequest(null));
         Parse("resize", "100", "30").Request.ShouldBe(new ResizeRequest(100, 30));
         Parse("use", "s3").Request.ShouldBe(new UseRequest("s3"));
+        Parse("apps").Request.ShouldBe(new AppsRequest());
         Parse("attach", "4242").Request.ShouldBe(new AttachRequest(4242, null));
         Parse("attach", "4242", "app").Request.ShouldBe(new AttachRequest(4242, "app"));
+        Parse("attach", "4242", "--no-ui").Request.ShouldBe(new AttachRequest(4242, null, NoUi: true));
+        Parse("start", "--exe", "app", "--no-ui").Request.ShouldBeOfType<StartRequest>().NoUi.ShouldBeTrue();
         Parse("detach").Request.ShouldBe(new DetachRequest(null));
         Parse("detach", "app").Request.ShouldBe(new DetachRequest("app"));
     }
@@ -390,6 +421,9 @@ public sealed class CliCommandLineTests
         Parse("logs").Request.ShouldBe(new LogsRequest(null, null, null, false));
         Parse("logs", "--since", "9", "--level", "warning", "--category", "App", "--follow").Request
             .ShouldBe(new LogsRequest(9, "Warning", "App", true));
+        Parse("elements").Request.ShouldBe(new ElementsRequest(false));
+        Parse("elements", "--visible").Request.ShouldBe(new ElementsRequest(true));
+        Parse("events", "--since", "5", "--follow").Request.ShouldBe(new EventsRequest(5, true));
         Parse("stats").Request.ShouldBe(new StatsRequest());
     }
 

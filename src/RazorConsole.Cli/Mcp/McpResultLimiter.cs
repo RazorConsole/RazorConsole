@@ -82,8 +82,17 @@ internal static class McpResultLimiter
                 break;
 
             case McpShape.Find:
-                LimitMatches(node, marks);
+                LimitMatches(node, "matches", "More elements match. Use a narrower selector.", marks);
                 FitArray(node, "matches", keepNewest: false, "matches", "Use a narrower selector.", marks);
+                break;
+
+            case McpShape.Elements:
+                LimitMatches(node, "elements", "Pass `visibleOnly`, or use find_elements with a selector.", marks);
+                FitArray(node, "elements", keepNewest: false, "elements", "Pass `visibleOnly`, or use find_elements with a selector.", marks);
+                break;
+
+            case McpShape.Events:
+                LimitEntries(node, "events", bound.Limit, MaxExceptionCharacters, marks);
                 break;
 
             case McpShape.Logs:
@@ -164,9 +173,9 @@ internal static class McpResultLimiter
         }
     }
 
-    private static void LimitMatches(JsonObject node, List<JsonObject> marks)
+    private static void LimitMatches(JsonObject node, string property, string hint, List<JsonObject> marks)
     {
-        if (node["matches"] is JsonArray { Count: > MaxMatches } matches)
+        if (node[property] is JsonArray { Count: > MaxMatches } matches)
         {
             var total = matches.Count;
             for (var i = total - 1; i >= MaxMatches; i--)
@@ -174,7 +183,7 @@ internal static class McpResultLimiter
                 matches.RemoveAt(i);
             }
 
-            marks.Add(Mark("matches", MaxMatches, total, "More elements match. Use a narrower selector."));
+            marks.Add(Mark(property, MaxMatches, total, hint));
         }
     }
 

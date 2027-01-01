@@ -33,7 +33,7 @@ internal sealed partial class CliCommandLine
     public const string SessionEnvironmentVariable = "RAZORCONSOLE_SESSION";
 
     private readonly Command _root;
-    private readonly Command _start;
+    private readonly IReadOnlyList<Command> _withAppArguments;
     private readonly Option<bool> _json;
     private readonly Option<string?> _session;
     private readonly Option<TimeSpan?> _timeout;
@@ -73,7 +73,7 @@ internal sealed partial class CliCommandLine
             _timeout,
         };
 
-        _start = AddVerbs();
+        _withAppArguments = AddVerbs();
     }
 
     public Command Root => _root;
@@ -87,7 +87,7 @@ internal sealed partial class CliCommandLine
         if (separator >= 0)
         {
             var prefix = _root.Parse(args.Take(separator).ToArray());
-            if (prefix.CommandResult.Command == _start)
+            if (_withAppArguments.Contains(prefix.CommandResult.Command))
             {
                 parseResult = prefix;
                 appArguments = args.Skip(separator + 1).ToArray();
@@ -208,10 +208,10 @@ internal sealed partial class CliCommandLine
         CustomParser = result => (int?)ParseNumber(result, name, minimum, maximum) ?? defaultValue,
     };
 
-    private static Option<int?> OptionalIntOption(string name, int minimum, string description) => new(name)
+    private static Option<int?> OptionalIntOption(string name, int minimum, string description, int maximum = int.MaxValue) => new(name)
     {
         Description = description,
-        CustomParser = result => (int?)ParseNumber(result, name, minimum, int.MaxValue),
+        CustomParser = result => (int?)ParseNumber(result, name, minimum, maximum),
     };
 
     private static Option<long?> OptionalLongOption(string name, string description, string helpName) => new(name)
@@ -273,7 +273,7 @@ internal sealed partial class CliCommandLine
     }
 
     /// <summary>
-    /// What a verb factory reads from: the parse result, and the arguments after <c>--</c> (for <c>start</c>).
+    /// What a verb factory reads from: the parse result, and the arguments after <c>--</c> (for <c>start</c> and <c>dev</c>).
     /// </summary>
     private readonly record struct VerbContext(ParseResult ParseResult, IReadOnlyList<string> AppArguments)
     {

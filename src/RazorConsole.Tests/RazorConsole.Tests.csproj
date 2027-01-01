@@ -6,6 +6,8 @@
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The CLI's ASP.NET Core reference brings its analyzers here; tests build render trees by hand, with computed sequence numbers. -->
+    <NoWarn>$(NoWarn);ASP0006</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +29,11 @@
     <Using Include="Xunit" />
     <Using Include="Shouldly" />
     <Using Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared with the tests of the website's terminal; see WebTerminalFixtureTests. -->
+    <None Include="..\..\website\workbench\tests\fixtures\ansi-frames.json" Link="Fixtures\ansi-frames.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

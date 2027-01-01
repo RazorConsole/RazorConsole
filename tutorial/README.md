@@ -30,5 +30,7 @@ dotnet run --project tutorial/Tutorial.Runner -- --async-work
 dotnet run --project tutorial/Tutorial.Runner -- --complete-app
 ```
 
+Chapter 10 has no component here: it creates its own project and develops it with `razorconsole dev`.
+
 The runner enables native terminal mouse reporting for Chapter 2. Hover and click the first card, scroll over
 the lower canvas, or drag the blue card. Arrow keys move the card after it receives focus.

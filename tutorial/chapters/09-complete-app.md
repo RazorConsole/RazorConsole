@@ -86,4 +86,4 @@ Add tasks with the input, click existing tasks to toggle them, and use the focus
 
 Persist tasks to a JSON file through an injected service and add a routed view that shows only completed tasks.
 
-[← Chapter 8 · Async Work](/docs/tutorial/async-work)
+[← Chapter 8 · Async Work](/docs/tutorial/async-work) · [Next: Chapter 10 · Develop with razorconsole dev →](/docs/tutorial/razorconsole-dev)

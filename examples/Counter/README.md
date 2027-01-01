@@ -28,7 +28,7 @@ dotnet run
 
 ## Features Demonstrated
 
-- **Interactive Buttons**: three buttons (−, Reset, +) with keyboard navigation; `+` is focused first
+- **Interactive Buttons**: three buttons (−, Reset, +) with keyboard navigation and mouse clicks; `+` is focused first
 - **State Management**: the count updates in response to button presses
 - **Styling**: the RazorConsole logo colors: a purple and blue title, blue for positive counts, red for negative ones, and purple for the focused button
 - **Layout**: a centered column built with `Flex`

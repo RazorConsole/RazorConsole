@@ -73,7 +73,7 @@ internal sealed class AppLayer : IAsyncDisposable
     {
         if (_link is { IsBroken: false } link)
         {
-            return new AppLayerInfo(true, link.Hello.ProcessId, link.Hello.Server, _pipeline);
+            return new AppLayerInfo(true, link.Hello.ProcessId, link.Hello.Server, _pipeline, RemoteTerminal: link.Supports(DiagnosticsAppMethods.Resize) ? true : null);
         }
 
         var reason = _incompatible is not null

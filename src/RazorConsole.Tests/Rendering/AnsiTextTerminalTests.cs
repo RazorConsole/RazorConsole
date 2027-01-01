@@ -27,6 +27,7 @@ public sealed class AnsiTextTerminalTests
             Out = new AnsiConsoleOutput(new StringWriter(expected)),
         });
         console.Profile.Capabilities.Unicode = true;
+        console.Profile.Capabilities.Links = true;
         console.Profile.Width = 20;
         console.Profile.Height = 4;
         var reference = new AnsiTerminal(options, console);

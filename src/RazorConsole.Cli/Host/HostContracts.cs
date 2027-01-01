@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RazorConsole.Cli.DevUi;
 using RazorConsole.Cli.Operations;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Input;
@@ -19,6 +20,9 @@ internal static class HostMethods
     public const string Start = "session.start";
     public const string Stop = "session.stop";
     public const string Restart = "session.restart";
+    public const string Halt = "session.halt";
+    public const string Mirror = "session.mirror";
+    public const string Apps = "host.apps";
     public const string Resize = "session.resize";
     public const string Record = "session.record";
     public const string List = "session.list";
@@ -37,6 +41,9 @@ internal static class HostMethods
     public const string App = "session.app";
     public const string Wait = "session.wait";
     public const string Assert = "session.assert";
+
+    /// <summary>The screen as an SVG document, for the dev UI.</summary>
+    public const string Screenshot = "session.screenshot";
 }
 
 /// <summary>
@@ -63,7 +70,8 @@ internal sealed record SessionLedgerEntry(int Pid, DateTimeOffset ProcessStartTi
 /// <param name="Clients">How many clients are connected, including the caller.</param>
 /// <param name="StartedAt">When the host started.</param>
 /// <param name="IdleTimeoutMs">How long the host stays up with no sessions and no clients.</param>
-internal sealed record HostStatusResult(int Pid, string Version, int Protocol, int Sessions, int Clients, DateTimeOffset StartedAt, long IdleTimeoutMs);
+/// <param name="Ui">The address of the dev UI, when the host serves it.</param>
+internal sealed record HostStatusResult(int Pid, string Version, int Protocol, int Sessions, int Clients, DateTimeOffset StartedAt, long IdleTimeoutMs, string? Ui = null);
 
 /// <param name="StoppedSessions">How many sessions were stopped by the shutdown.</param>
 internal sealed record HostShutdownResult(int StoppedSessions);
@@ -72,7 +80,7 @@ internal sealed record HostShutdownResult(int StoppedSessions);
 /// A session as reported by <c>start</c>, <c>restart</c> and <c>list</c>.
 /// </summary>
 /// <param name="Name">The session name.</param>
-/// <param name="Kind"><c>pty</c> for a pseudoterminal session, <c>attach</c> for one attached to a running app.</param>
+/// <param name="Kind"><c>pty</c> for a pseudoterminal session, <c>watch</c> for an app that <c>dotnet watch</c> runs, <c>attach</c> for one attached to a running app.</param>
 /// <param name="Pid">The process id the pseudoterminal reports.</param>
 /// <param name="Width">The terminal width.</param>
 /// <param name="Height">The terminal height.</param>
@@ -83,6 +91,7 @@ internal sealed record HostShutdownResult(int StoppedSessions);
 /// <param name="AppLayer">The connection to the app's diagnostics endpoint.</param>
 /// <param name="Framework">The target framework a project was built and run with, for <c>start --project</c> sessions.</param>
 /// <param name="Configuration">The build configuration a project was built and run with, for <c>start --project</c> sessions.</param>
+/// <param name="Ui">The address of the dev UI showing this session. Only in the results of <c>start</c> and <c>attach</c>.</param>
 internal sealed record SessionInfo(
     string Name,
     string Kind,
@@ -95,7 +104,8 @@ internal sealed record SessionInfo(
     int? ExitCode = null,
     AppLayerInfo? AppLayer = null,
     string? Framework = null,
-    string? Configuration = null);
+    string? Configuration = null,
+    string? Ui = null);
 
 /// <summary>
 /// Whether the session reaches its app's diagnostics endpoint.
@@ -105,7 +115,9 @@ internal sealed record SessionInfo(
 /// <param name="Server">The endpoint's server name, such as <c>RazorConsole.Core/1.2.0</c>.</param>
 /// <param name="Pipeline">The app's rendering pipeline, when known.</param>
 /// <param name="Reason">Why not connected: <c>not_connected_yet</c>, <c>disabled</c> or <c>incompatible_protocol</c>.</param>
-internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Server = null, string? Pipeline = null, string? Reason = null);
+/// <param name="RemoteTerminal"><see langword="true"/> when the app's screen, input and size all go through the endpoint,
+/// as hot reload needs it.</param>
+internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Server = null, string? Pipeline = null, string? Reason = null, bool? RemoteTerminal = null);
 
 /// <summary>
 /// Parameters of <see cref="HostMethods.Start"/>. Paths are full paths, because the host runs elsewhere.
@@ -123,6 +135,9 @@ internal sealed record AppLayerInfo(bool Connected, int? Pid = null, string? Ser
 /// <param name="TimeoutMs">How long to wait for the first frame.</param>
 /// <param name="Framework">For a project, the target framework to build and run with. The host picks one when this is <see langword="null"/>.</param>
 /// <param name="Configuration">For a project, the build configuration to build and run with. Debug when this is <see langword="null"/>.</param>
+/// <param name="NoUi">Whether to leave the dev UI off if the host does not serve it yet.</param>
+/// <param name="NoBuild">For a project: whether the caller has just built it.</param>
+/// <param name="HotReload">Whether <c>dotnet watch</c> runs the project, instead of a terminal.</param>
 internal sealed record StartParams(
     string? Name,
     StartTargetKind TargetKind,
@@ -136,7 +151,10 @@ internal sealed record StartParams(
     bool NoWait,
     long TimeoutMs,
     string? Framework = null,
-    string? Configuration = null);
+    string? Configuration = null,
+    bool NoUi = false,
+    bool NoBuild = false,
+    bool HotReload = false);
 
 /// <summary>
 /// The parameters of methods that take none.
@@ -167,6 +185,7 @@ internal sealed record UseResult(string Current);
 /// <param name="Clients">How many clients are connected, including the caller.</param>
 /// <param name="StartedAt">When the host started.</param>
 /// <param name="IdleTimeoutMs">How long the host stays up with no sessions and no clients.</param>
+/// <param name="Ui">The address of the dev UI, when the host serves it.</param>
 internal sealed record HostStatusView(
     bool Running,
     int? Pid = null,
@@ -175,7 +194,8 @@ internal sealed record HostStatusView(
     int? Sessions = null,
     int? Clients = null,
     DateTimeOffset? StartedAt = null,
-    long? IdleTimeoutMs = null);
+    long? IdleTimeoutMs = null,
+    string? Ui = null);
 
 /// <param name="Stopped">Whether a running host was stopped.</param>
 /// <param name="StoppedSessions">How many sessions it stopped.</param>
@@ -187,7 +207,10 @@ internal sealed record StopParams(string Session, long TimeoutMs);
 /// <param name="Killed">Whether the process had to be killed after Ctrl+C.</param>
 internal sealed record StopResult(int? ExitCode, bool Killed);
 
-internal sealed record RestartParams(string Session, long TimeoutMs);
+/// <param name="Session">The session.</param>
+/// <param name="TimeoutMs">How long the first frame may take.</param>
+/// <param name="NoBuild">For a project: whether the caller has just built it.</param>
+internal sealed record RestartParams(string Session, long TimeoutMs, bool NoBuild = false);
 
 internal sealed record ResizeParams(string Session, int Width, int Height);
 
@@ -214,7 +237,9 @@ internal sealed record RecordParams(string Session, string Action, long? LastMs 
 /// <param name="Truncated">Whether the recording stopped growing at its size limit, so it ends before the session did.</param>
 internal sealed record RecordResult(string Action, string? Path, double DurationSeconds, int Events, long Bytes, bool Recording, bool Truncated);
 
-internal sealed record ListResult(IReadOnlyList<SessionInfo> Sessions);
+/// <param name="Sessions">The sessions, by name.</param>
+/// <param name="Ui">The address of the dev UI, when the host serves it.</param>
+internal sealed record ListResult(IReadOnlyList<SessionInfo> Sessions, string? Ui = null);
 
 /// <summary>
 /// One key press on the wire.
@@ -364,7 +389,8 @@ internal sealed record ProcessExitedData(int? ExitCode, string? OutputTail = nul
 /// <param name="Pid">The process id of the running app.</param>
 /// <param name="Name">The session name, or <see langword="null"/> for the first free <c>a&lt;n&gt;</c>.</param>
 /// <param name="TimeoutMs">How long to wait for the app's diagnostics endpoint.</param>
-internal sealed record AttachParams(int Pid, string? Name, long TimeoutMs);
+/// <param name="NoUi">Whether to leave the dev UI off if the host does not serve it yet.</param>
+internal sealed record AttachParams(int Pid, string? Name, long TimeoutMs, bool NoUi = false);
 
 /// <param name="Detached">Always true: the session is gone and the app keeps running.</param>
 internal sealed record DetachResult(bool Detached);
@@ -475,6 +501,10 @@ internal sealed record LayerUnavailableData(string Reason);
 [JsonSerializable(typeof(SentResult))]
 [JsonSerializable(typeof(PasteResult))]
 [JsonSerializable(typeof(RawResult))]
+[JsonSerializable(typeof(AppsParams))]
+[JsonSerializable(typeof(AppsResult))]
+[JsonSerializable(typeof(MirrorParams))]
+[JsonSerializable(typeof(MirrorResult))]
 [JsonSerializable(typeof(ClickParams))]
 [JsonSerializable(typeof(ClickResult))]
 [JsonSerializable(typeof(MouseParams))]
@@ -500,6 +530,7 @@ internal sealed record LayerUnavailableData(string Reason);
 [JsonSerializable(typeof(WaitTimeoutData))]
 [JsonSerializable(typeof(AssertionData))]
 [JsonSerializable(typeof(LayerUnavailableData))]
+[JsonSerializable(typeof(MirrorMessage))]
 internal sealed partial class HostJsonContext : JsonSerializerContext
 {
 }

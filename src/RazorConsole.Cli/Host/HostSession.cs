@@ -65,7 +65,20 @@ internal abstract class HostSession : IAsyncDisposable
 
     public abstract Task<PasteResult> PasteAsync(string text, CancellationToken cancellationToken);
 
-    public abstract Task<RawResult> RawAsync(string data, CancellationToken cancellationToken);
+    /// <param name="data">Terminal input.</param>
+    /// <param name="cancellationToken">Cancels sending.</param>
+    /// <param name="source">Who sent it, for the app's event log; only an attached app can tell.</param>
+    public abstract Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null);
+
+    /// <summary>
+    /// The terminal to show elsewhere, or <see langword="null"/> when the app cannot report it.
+    /// </summary>
+    public abstract IMirrorSource? OpenMirror();
+
+    /// <summary>
+    /// Whether <paramref name="app"/> is this session's app.
+    /// </summary>
+    public abstract bool Runs(DiagnosticsDiscoveryInfo app);
 
     public abstract Task<MouseResult> MouseAsync(MouseParams mouse, CancellationToken cancellationToken);
 
@@ -91,8 +104,14 @@ internal abstract class HostSession : IAsyncDisposable
     public virtual PtySession RequirePty(string verb)
         => throw new DiagnosticsProtocolException(
             DiagnosticsErrorCodes.TerminalLayerUnavailable,
-            $"'{Name}' is attached to a running app and has no terminal; {verb} needs a session started with 'start'.",
+            $"'{Name}' has no terminal of its own; {verb} needs a session started with 'start'.",
             errorData: JsonSerializer.SerializeToElement(new LayerUnavailableData(DiagnosticsUnavailableReasons.Attached), HostJsonContext.Default.LayerUnavailableData));
+
+    /// <summary>
+    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
+    /// </summary>
+    public virtual Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+        => RequirePty("record").RecordAsync(parameters, cancellationToken);
 
     /// <summary>
     /// Clicks a cell, or the middle of an element. The element is looked up in the app layer first.

@@ -121,6 +121,8 @@ razorconsole tree -s s1 --depth 2
 
 `list` shows the sessions with their state. `screen` prints what the agent's app shows right now, and `tree` shows the component tree, which is the quickest way to see why a selector did not match. You can also type into the session yourself (`razorconsole keys -s s1 Tab`), but then the agent is no longer the only one changing the screen, so do it between its steps. See [Sessions and the host](/blog/cli/#sessions-and-the-host).
 
+If you have the app open in `razorconsole dev`, the agent can use that session instead of starting its own: tell it the session's name, which the dev console shows. Each file the agent saves then [updates the running app](/blog/cli/#hot-reload-in-dev) in front of you, and the app keeps its state. The [workbench](/blog/cli/#workbench) shows the same session in the browser, with the elements, the tree and the input the agent sent.
+
 ## Keep what you learned: ask for a test
 
 A live check proves the change once. Ask the agent to keep it:
@@ -151,5 +153,5 @@ Two checks ship as MCP prompts, and you can also ask for them in plain words:
 
 - [Command-Line Tool](/blog/cli/): every command and tool, the selectors, exit codes and size limits.
 - [Testing](/blog/testing/): keep the checks as tests.
-- [Hot Reload](/blog/hot-reload/): for fast human iteration with `dotnet watch`, next to the agent's loop.
+- [Hot Reload](/blog/hot-reload/): for fast human iteration with `razorconsole dev`, next to the agent's loop.
 - The [plugin's README](https://github.com/RazorConsole/RazorConsole/tree/main/plugins/razorconsole): per-client install details and how the plugin is laid out.

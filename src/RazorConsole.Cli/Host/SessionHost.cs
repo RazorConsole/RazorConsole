@@ -6,7 +6,10 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using RazorConsole.Cli.DevUi;
+using RazorConsole.Cli.Operations;
 using RazorConsole.Core.Diagnostics;
+using RazorConsole.Core.Diagnostics.Imaging;
 using RazorConsole.Core.Diagnostics.Protocol;
 
 namespace RazorConsole.Cli.Host;
@@ -55,6 +58,8 @@ internal sealed class SessionHost
     private readonly CancellationTokenSource _shutdown = new();
     private readonly List<Task> _connections = [];
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+    private readonly SemaphoreSlim _uiGate = new(1, 1);
+    private DevUiServer? _ui;
     private int _clients;
     private int _served;
     private long _idleSince;
@@ -132,6 +137,7 @@ internal sealed class SessionHost
             }
 
             await QuietlyAsync(Task.WhenAll(connections).WaitAsync(ShutdownLimit)).ConfigureAwait(false);
+            await StopUiAsync().ConfigureAwait(false);
             await StopAllSessionsAsync().ConfigureAwait(false);
             HostFiles.TryDelete(_files.InfoFile);
         }
@@ -531,11 +537,13 @@ internal sealed class SessionHost
         DiagnosticsAppMethods.Errors,
         DiagnosticsAppMethods.Logs,
         DiagnosticsAppMethods.Stats,
+        DiagnosticsAppMethods.Elements,
+        DiagnosticsAppMethods.Events,
     };
 
     private static readonly TimeSpan DefaultAppTimeout = TimeSpan.FromSeconds(10);
 
-    private async Task<DiagnosticsMessage> DispatchAsync(DiagnosticsConnection connection, DiagnosticsMessage message, long id, CancellationToken cancellationToken)
+    private async Task<DiagnosticsMessage> DispatchAsync(DiagnosticsConnection? connection, DiagnosticsMessage message, long id, CancellationToken cancellationToken)
     {
         var json = HostJsonContext.Default;
         switch (message.Method)
@@ -548,6 +556,9 @@ internal sealed class SessionHost
 
             case HostMethods.List:
                 return Success(id, await ListAsync(cancellationToken).ConfigureAwait(false), json.ListResult);
+
+            case HostMethods.Apps:
+                return Success(id, await AppRegistry.ListAsync(_files.StateDirectory, SessionOf, Required(message, json.AppsParams).Check, cancellationToken).ConfigureAwait(false), json.AppsResult);
 
             case HostMethods.Start:
                 return Success(id, await StartAsync(Required(message, json.StartParams), cancellationToken).ConfigureAwait(false), json.SessionInfo);
@@ -562,8 +573,21 @@ internal sealed class SessionHost
             case HostMethods.Restart:
             {
                 var parameters = Required(message, json.RestartParams);
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    await watch.RestartAsync().ConfigureAwait(false);
+                    return Success(id, watch.Info, json.SessionInfo);
+                }
+
                 var session = Find(parameters.Session).RequirePty("restart");
-                await session.RestartAsync(TimeSpan.FromMilliseconds(parameters.TimeoutMs), cancellationToken).ConfigureAwait(false);
+                await session.RestartAsync(TimeSpan.FromMilliseconds(parameters.TimeoutMs), !parameters.NoBuild, cancellationToken).ConfigureAwait(false);
+                return Success(id, session.Info, json.SessionInfo);
+            }
+
+            case HostMethods.Halt:
+            {
+                var session = Find(Required(message, json.SessionParams).Session).RequirePty("halt");
+                await session.HaltAsync(cancellationToken).ConfigureAwait(false);
                 return Success(id, session.Info, json.SessionInfo);
             }
 
@@ -575,13 +599,18 @@ internal sealed class SessionHost
                     throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, "width and height must be between 1 and 32767.");
                 }
 
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    return Success(id, await watch.ResizeAsync(parameters.Width, parameters.Height, cancellationToken).ConfigureAwait(false), json.ResizeResult);
+                }
+
                 return Success(id, await Find(parameters.Session).RequirePty("resize").ResizeAsync(parameters.Width, parameters.Height, cancellationToken).ConfigureAwait(false), json.ResizeResult);
             }
 
             case HostMethods.Record:
             {
                 var parameters = Required(message, json.RecordParams);
-                return Success(id, await Find(parameters.Session).RequirePty("record").RecordAsync(parameters, cancellationToken).ConfigureAwait(false), json.RecordResult);
+                return Success(id, await Find(parameters.Session).RecordAsync(parameters, cancellationToken).ConfigureAwait(false), json.RecordResult);
             }
 
             case HostMethods.Keys:
@@ -608,6 +637,12 @@ internal sealed class SessionHost
                 return Success(id, await Find(parameters.Session).RawAsync(parameters.Text, cancellationToken).ConfigureAwait(false), json.RawResult);
             }
 
+            case HostMethods.Mirror:
+            {
+                var parameters = Required(message, json.MirrorParams);
+                return Success(id, await TerminalMirror.NextAsync(Find(parameters.Session), parameters.After, cancellationToken).ConfigureAwait(false), json.MirrorResult);
+            }
+
             case HostMethods.Click:
             {
                 var parameters = Required(message, json.ClickParams);
@@ -626,6 +661,13 @@ internal sealed class SessionHost
                 return Success(id, await Find(parameters.Session).ScreenAsync(parameters, cancellationToken).ConfigureAwait(false), json.PtyScreenResult);
             }
 
+            case HostMethods.Screenshot:
+            {
+                var parameters = Required(message, json.SessionParams);
+                var screen = await Find(parameters.Session).ScreenAsync(new PtyScreenParams(parameters.Session, IncludeCells: true, IncludeAnsi: false, Region: null), cancellationToken).ConfigureAwait(false);
+                return Success(id, new TextParams(parameters.Session, SvgFrameWriter.Write(ScreenImage.BuildScene(screen))), json.TextParams);
+            }
+
             case HostMethods.Frames:
             {
                 var parameters = Required(message, json.FramesParams);
@@ -641,6 +683,11 @@ internal sealed class SessionHost
             case HostMethods.Output:
             {
                 var parameters = Required(message, json.OutputParams);
+                if (Find(parameters.Session) is WatchSession watch)
+                {
+                    return Success(id, watch.Output(parameters.Since, parameters.MaxBytes), json.OutputResult);
+                }
+
                 return Success(id, Find(parameters.Session).RequirePty("output").Output(parameters.Since, parameters.MaxBytes), json.OutputResult);
             }
 
@@ -649,7 +696,16 @@ internal sealed class SessionHost
 
             case HostMethods.Detach:
             {
-                var session = Take(Required(message, json.SessionParams).Session);
+                var name = Required(message, json.SessionParams).Session;
+                if (Find(name).Kind != AttachSession.SessionKind)
+                {
+                    // Dropping a session that the host started ends its app, which is the opposite of what detach promises.
+                    throw new DiagnosticsProtocolException(
+                        DiagnosticsErrorCodes.InvalidParams,
+                        $"'{name}' is not attached to a running app: the session host started its app, which would end with the session. Use 'stop' to end it.");
+                }
+
+                var session = Take(name);
                 await session.DisposeAsync().ConfigureAwait(false);
                 return Success(id, new DetachResult(true), json.DetachResult);
             }
@@ -716,7 +772,8 @@ internal sealed class SessionHost
             sessions,
             Volatile.Read(ref _clients),
             _startedAt,
-            (long)_idleTimeout.TotalMilliseconds);
+            (long)_idleTimeout.TotalMilliseconds,
+            _ui?.Url);
     }
 
     private async Task<ListResult> ListAsync(CancellationToken cancellationToken)
@@ -729,12 +786,17 @@ internal sealed class SessionHost
 
         // One try each to pair with the app, so the list says where the app layer stands now.
         await Task.WhenAll(sessions.Select(session => session.App.RefreshAsync(cancellationToken))).ConfigureAwait(false);
-        return new ListResult([.. sessions.Select(static session => session.Info).OrderBy(static info => info.Name, StringComparer.Ordinal)]);
+        return new ListResult([.. sessions.Select(static session => session.Info).OrderBy(static info => info.Name, StringComparer.Ordinal)], _ui?.Url);
     }
 
     // Progress is best effort: the client may be gone, and then the request is cancelled anyway.
-    private static async Task SendProgressAsync(DiagnosticsConnection connection, long id, long elapsedMs, long frame, CancellationToken cancellationToken)
+    private static async Task SendProgressAsync(DiagnosticsConnection? connection, long id, long elapsedMs, long frame, CancellationToken cancellationToken)
     {
+        if (connection is null)
+        {
+            return;
+        }
+
         try
         {
             var notification = DiagnosticsMessage.Notification(DiagnosticsProtocol.ProgressMethod, new WaitProgress(id, elapsedMs, frame), HostJsonContext.Default.WaitProgress);
@@ -748,12 +810,15 @@ internal sealed class SessionHost
     private async Task<SessionInfo> StartAsync(StartParams parameters, CancellationToken cancellationToken)
     {
         var name = Reserve(parameters.Name, "s");
+        var ui = StartUiAsync(parameters.NoUi);
         HostSession? session = null;
         try
         {
             DiagnosticsPaths.EnsureUserOnlyDirectory(_files.SessionsDirectory);
-            session = await PtySession.StartAsync(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time, cancellationToken).ConfigureAwait(false);
-            return session.Info;
+            session = parameters.HotReload
+                ? WatchSession.Start(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time)
+                : await PtySession.StartAsync(name, parameters, _files.LedgerFile(name), _files.StateDirectory, _time, cancellationToken).ConfigureAwait(false);
+            return session.Info with { Ui = (await ui.ConfigureAwait(false))?.UrlOf(name) };
         }
         finally
         {
@@ -764,17 +829,115 @@ internal sealed class SessionHost
     private async Task<SessionInfo> AttachAsync(AttachParams parameters, CancellationToken cancellationToken)
     {
         var name = Reserve(parameters.Name, "a");
+        var ui = StartUiAsync(parameters.NoUi);
         HostSession? session = null;
         try
         {
             var timeout = parameters.TimeoutMs > 0 ? TimeSpan.FromMilliseconds(parameters.TimeoutMs) : DefaultAppTimeout;
             session = await AttachSession.AttachAsync(name, parameters.Pid, _files.StateDirectory, timeout, cancellationToken).ConfigureAwait(false);
-            return session.Info;
+            return session.Info with { Ui = (await ui.ConfigureAwait(false))?.UrlOf(name) };
         }
         finally
         {
             Publish(name, session);
         }
+    }
+
+    // The dev UI starts with the first session that wants it, so a host that only serves 'host status' or a CI job that
+    // passes --no-ui never listens on a port. A UI that cannot start never keeps a session from starting.
+    private async Task<DevUiServer?> StartUiAsync(bool noUi)
+    {
+        if (noUi || _ui is not null)
+        {
+            return _ui;
+        }
+
+        await _uiGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_ui is null && !_shutdown.IsCancellationRequested)
+            {
+                _ui = await DevUiServer.StartAsync(new DevUiHost(this)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _files.TryAppendLog("The dev UI could not be started; sessions work without it.", ex);
+        }
+        finally
+        {
+            _uiGate.Release();
+        }
+
+        return _ui;
+    }
+
+    private async Task StopUiAsync()
+    {
+        await _uiGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_ui is { } ui)
+            {
+                await QuietlyAsync(ui.DisposeAsync().AsTask().WaitAsync(ShutdownLimit)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _uiGate.Release();
+        }
+    }
+
+    // What a page may ask for. Starting programs and stopping the host stay with the command line.
+    private static readonly HashSet<string> UiMethods = new(StringComparer.Ordinal)
+    {
+        HostMethods.List,
+        HostMethods.App,
+        HostMethods.Apps,
+        HostMethods.Attach,
+        HostMethods.Restart,
+        HostMethods.Resize,
+        HostMethods.Stop,
+        HostMethods.Detach,
+        HostMethods.Screenshot,
+    };
+
+    /// <summary>
+    /// What the dev UI sees of the host. Its pages do not count as clients, so an open tab does not keep the host alive.
+    /// </summary>
+    private sealed class DevUiHost(SessionHost host) : IDevUiHost
+    {
+        public async Task<DiagnosticsMessage> RequestAsync(DiagnosticsMessage request, CancellationToken cancellationToken)
+        {
+            var id = request.Id!.Value;
+            if (!UiMethods.Contains(request.Method!))
+            {
+                return DiagnosticsMessage.Failure(id, new DiagnosticsError(DiagnosticsErrorCodes.MethodNotFound, $"'{request.Method}' is not available to the dev UI."));
+            }
+
+            try
+            {
+                return await host.DispatchAsync(connection: null, request, id, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DiagnosticsProtocolException ex)
+            {
+                return DiagnosticsMessage.Failure(id, ex.ToError());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return DiagnosticsMessage.Failure(id, new DiagnosticsError(DiagnosticsErrorCodes.Internal, ex.Message));
+            }
+        }
+
+        public HostSession? FindSession(string name)
+        {
+            lock (host._sessions)
+            {
+                return host._sessions.GetValueOrDefault(name);
+            }
+        }
+
+        public void Log(string message, Exception exception) => host._files.TryAppendLog(message, exception);
     }
 
     // Takes a name for a session that is being created, so two starts cannot pick the same one.
@@ -814,6 +977,14 @@ internal sealed class SessionHost
             {
                 return name;
             }
+        }
+    }
+
+    private string? SessionOf(DiagnosticsDiscoveryInfo app)
+    {
+        lock (_sessions)
+        {
+            return _sessions.Values.FirstOrDefault(session => session.Runs(app))?.Name;
         }
     }
 

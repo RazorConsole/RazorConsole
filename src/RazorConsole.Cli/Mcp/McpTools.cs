@@ -40,6 +40,8 @@ internal enum McpShape
     Find,
     Logs,
     Errors,
+    Elements,
+    Events,
 }
 
 /// <summary>
@@ -47,7 +49,7 @@ internal enum McpShape
 /// </summary>
 /// <param name="Request">The CLI request to run.</param>
 /// <param name="Options">The global options: the session and the timeout.</param>
-/// <param name="Limit">For get_logs and get_errors, how many entries to return.</param>
+/// <param name="Limit">For get_logs, get_errors and get_events, how many entries to return.</param>
 /// <param name="MaxBytes">For get_output, how many bytes the host may return.</param>
 /// <param name="TreeBudget">For get_tree, how many characters the tree may have: small unless the caller asked for a depth.</param>
 internal sealed record McpBound(CliRequest Request, CliGlobalOptions Options, int Limit = 0, int MaxBytes = 0, int TreeBudget = 0);
@@ -120,7 +122,7 @@ internal sealed class McpTool
         try
         {
             request = Bind(arguments);
-            if (Shape is McpShape.Logs or McpShape.Errors)
+            if (Shape is McpShape.Logs or McpShape.Errors or McpShape.Events)
             {
                 limit = arguments.Integer("limit", 1, McpResultLimiter.MaxLogLimit) ?? McpResultLimiter.DefaultLogLimit;
             }
@@ -201,7 +203,7 @@ internal static class McpTools
         Define(
             "list_sessions",
             "List sessions",
-            "Lists the sessions of the session host, including ones the developer started in a terminal. Empty when no host runs.",
+            "Lists the sessions of the session host, including ones the developer started in a terminal. Empty when no host runs. `ui` is the address of a page on this machine where the user can watch and use the sessions; it contains an access token.",
             McpToolKind.ReadOnly,
             static schema => { },
             static _ => new ListRequest(),
@@ -241,6 +243,14 @@ internal static class McpTools
                 arguments.Integer("cols", 1, 1000, required: true) ?? 0,
                 arguments.Integer("rows", 1, 1000, required: true) ?? 0),
             idempotent: true),
+        Define(
+            "list_apps",
+            "List running apps",
+            "Lists the running RazorConsole apps that have diagnostics enabled (Development or Debug), however they were started: pid, name, start time, directory, the session they belong to, and whether they answer. Use it to find the pid for attach_app.",
+            McpToolKind.ReadOnly,
+            static schema => { },
+            static _ => new AppsRequest(),
+            scoped: false),
         Define(
             "attach_app",
             "Attach to a running app",
@@ -359,7 +369,7 @@ internal static class McpTools
         Define(
             "record_start",
             "Start recording",
-            "Starts recording the terminal of a PTY session from the screen as it is now, to replay or attach to a bug report. Call record_stop to write the asciinema file.",
+            "Starts recording the terminal of a session (not an attached one) from the screen as it is now, to replay or attach to a bug report. Call record_stop to write the asciinema file.",
             McpToolKind.Changes,
             static schema => { },
             static _ => new RecordRequest(RecordAction.Start)),
@@ -373,7 +383,7 @@ internal static class McpTools
         Define(
             "save_recording",
             "Save recent output as a recording",
-            "Writes the last stretch of a PTY session as an asciinema (asciicast v3) file, without a record_start: use it after something went wrong. `last` is how far back it starts (default 30s, at most 10m); it can start up to 2s earlier. Returns the file `path`. With `format` gif or mp4, it is also drawn as an animation.",
+            "Writes the last stretch of a session (not an attached one) as an asciinema (asciicast v3) file, without a record_start: use it after something went wrong. `last` is how far back it starts (default 30s, at most 10m); it can start up to 2s earlier. Returns the file `path`. With `format` gif or mp4, it is also drawn as an animation.",
             McpToolKind.Changes,
             static schema => RecordingSchema(schema.String("last", "How far back to start, such as 30s or 2m. Default 30s.")),
             static arguments => BindRecording(arguments, RecordAction.Save, arguments.Duration("last", TimeSpan.FromMinutes(10)))),
@@ -435,6 +445,14 @@ internal static class McpTools
                 .Boolean("first", "Return only the first match."),
             static arguments => new FindRequest(arguments.Text("selector", required: true) ?? string.Empty, arguments.Boolean("first")),
             shape: McpShape.Find),
+        Define(
+            "get_elements",
+            "List what a user can act on",
+            "Lists the elements that handle events or can take focus: buttons, inputs, clickable rows. Each has a `selector` that matches only it, its text, the rectangle on screen, its events and whether it has focus. `visible: false` means it is scrolled out (`scrollContainer`) or not laid out. Use it to choose what to click or type into. At most 100 are returned.",
+            McpToolKind.ReadOnly,
+            static schema => schema.Boolean("visibleOnly", "Leave out the elements that are not on screen."),
+            static arguments => new ElementsRequest(arguments.Boolean("visibleOnly")),
+            shape: McpShape.Elements),
         Define(
             "inspect_element",
             "Inspect one element",
@@ -506,9 +524,19 @@ internal static class McpTools
             BindLogs,
             shape: McpShape.Logs),
         Define(
+            "get_events",
+            "Read the input the app received",
+            "Returns the keys, text and mouse events the app dispatched, oldest first, at most `limit` (default 100), each with its `source`, the focused element and the frame on screen. Use it to check that input arrived. Mouse moves are not recorded. The cursor: pass `next` as `since` to page. In a pseudoterminal session the source is `terminal`, also for input sent by these tools.",
+            McpToolKind.ReadOnly,
+            static schema => schema
+                .Integer("since", "Start at this sequence number: the `next` of an earlier call.", minimum: 0)
+                .Integer("limit", "At most this many entries. Default 100, at most 1000.", minimum: 1, maximum: McpResultLimiter.MaxLogLimit),
+            static arguments => new EventsRequest(arguments.Long("since"), false),
+            shape: McpShape.Events),
+        Define(
             "get_stats",
             "Read render statistics",
-            "Returns the rendering pipeline, how many frames were delivered, the latest frame and the uptime.",
+            "Returns the rendering pipeline, how many frames were delivered and presented, how many layouts ran, the latest frame and the uptime.",
             McpToolKind.ReadOnly,
             static schema => { },
             static _ => new StatsRequest()),

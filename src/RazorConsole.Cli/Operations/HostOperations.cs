@@ -41,6 +41,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 StopRequest stop => await StopAsync(stop, options, cancellationToken).ConfigureAwait(false),
                 RestartRequest restart => await RestartAsync(restart, options, cancellationToken).ConfigureAwait(false),
                 ListRequest => await ListAsync(options, cancellationToken).ConfigureAwait(false),
+                AppsRequest => await AppsAsync(options, cancellationToken).ConfigureAwait(false),
                 UseRequest use => await UseAsync(use, options, cancellationToken).ConfigureAwait(false),
                 HostStatusRequest => await HostStatusAsync(options, cancellationToken).ConfigureAwait(false),
                 HostStopRequest => await HostStopAsync(options, cancellationToken).ConfigureAwait(false),
@@ -51,8 +52,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 DetachRequest detach => await DetachAsync(detach, options, cancellationToken).ConfigureAwait(false),
                 WaitRequest wait => await WaitAsync(wait, options, cancellationToken).ConfigureAwait(false),
                 AssertRequest assert => await AssertAsync(assert, options, cancellationToken).ConfigureAwait(false),
-                ErrorsRequest or LogsRequest => await EntriesAsync(request, options, stream, cancellationToken).ConfigureAwait(false),
-                TreeRequest or FindRequest or InspectRequest or InspectAtRequest or FocusRequest or RouteRequest or StatsRequest
+                ErrorsRequest or LogsRequest or EventsRequest => await EntriesAsync(request, options, stream, cancellationToken).ConfigureAwait(false),
+                TreeRequest or FindRequest or InspectRequest or InspectAtRequest or FocusRequest or RouteRequest or StatsRequest or ElementsRequest
                     => await AppVerbAsync(request, options, cancellationToken).ConfigureAwait(false),
                 _ when IsSessionRequest(request) => await SessionAsync(request, options, cancellationToken).ConfigureAwait(false),
                 _ => NotImplemented($"'{request.GetType().Name}'"),
@@ -93,6 +94,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         return $"{info.Name} (pid {info.Pid.ToString(CultureInfo.InvariantCulture)}, {info.Width.ToString(CultureInfo.InvariantCulture)}x{info.Height.ToString(CultureInfo.InvariantCulture)}, {state}{framework}{configuration}{app}) {info.Command}";
     }
 
+    private static string UiText(string? url) => url is null ? string.Empty : $"{Environment.NewLine}dev UI: {url}";
+
     private static DiagnosticsProtocolException NoSession(string? name)
         => new(
             DiagnosticsErrorCodes.SessionNotFound,
@@ -115,7 +118,8 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             request.NoWait,
             Milliseconds(options.Timeout),
             request.Framework,
-            request.Configuration);
+            request.Configuration,
+            request.NoUi);
 
         var deadline = Deadline(options.Timeout) + (request.TargetKind == StartTargetKind.Project ? BuildAllowance : TimeSpan.Zero);
         var client = await connector.ConnectOrStartAsync(cancellationToken).ConfigureAwait(false);
@@ -123,7 +127,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         {
             var info = await client.RequestAsync(HostMethods.Start, parameters, HostJsonContext.Default.StartParams, HostJsonContext.Default.SessionInfo, deadline, cancellationToken).ConfigureAwait(false);
             Files.WriteCurrent(info.Name);
-            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "started " + Describe(info));
+            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "started " + Describe(info) + UiText(info.Ui));
         }
     }
 
@@ -180,7 +184,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         }
 
         var data = Json(list, HostJsonContext.Default.ListResult);
-        return CliResult.Success(null, data, list.Sessions.Count == 0 ? "no sessions" : text.ToString());
+        return CliResult.Success(null, data, (list.Sessions.Count == 0 ? "no sessions" : text.ToString()) + UiText(list.Ui));
     }
 
     private async Task<ListResult> ListSessionsAsync(CliGlobalOptions options, CancellationToken cancellationToken)
@@ -201,6 +205,40 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 Deadline(options.Timeout),
                 cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task<CliResult> AppsAsync(CliGlobalOptions options, CancellationToken cancellationToken)
+    {
+        // The host knows which app belongs to which session. Without one there are no sessions.
+        AppsResult result;
+        var client = await connector.ConnectExistingAsync(cancellationToken).ConfigureAwait(false);
+        if (client is null)
+        {
+            result = await AppRegistry.ListAsync(Files.StateDirectory, static _ => null, check: true, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await using (client.ConfigureAwait(false))
+            {
+                result = await client.RequestAsync(HostMethods.Apps, new AppsParams(Check: true), HostJsonContext.Default.AppsParams, HostJsonContext.Default.AppsResult, Deadline(options.Timeout), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var text = result.Apps.Count == 0
+            ? "no running apps with diagnostics (Development or Debug builds have them)"
+            : string.Join(Environment.NewLine, result.Apps.Select(Describe));
+        return CliResult.Success(null, Json(result, HostJsonContext.Default.AppsResult), text);
+    }
+
+    private static string Describe(RunningApp app)
+    {
+        var details = new[]
+        {
+            $"started {app.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}",
+            app.Session is { } session ? $"session {session}" : null,
+            app.Answers == false ? "does not answer" : null,
+        };
+        return $"{app.Pid.ToString(CultureInfo.InvariantCulture)} {app.Name ?? "?"} ({string.Join(", ", details.OfType<string>())}) {app.Directory}".TrimEnd();
     }
 
     private async Task<CliResult> UseAsync(UseRequest request, CliGlobalOptions options, CancellationToken cancellationToken)
@@ -232,9 +270,9 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
                 HostJsonContext.Default.HostStatusResult,
                 Deadline(options.Timeout),
                 cancellationToken).ConfigureAwait(false);
-            var view = new HostStatusView(true, status.Pid, status.Version, status.Protocol, status.Sessions, status.Clients, status.StartedAt, status.IdleTimeoutMs);
+            var view = new HostStatusView(true, status.Pid, status.Version, status.Protocol, status.Sessions, status.Clients, status.StartedAt, status.IdleTimeoutMs, status.Ui);
             var text = $"the session host is running (pid {status.Pid.ToString(CultureInfo.InvariantCulture)}, version {status.Version}, {status.Sessions.ToString(CultureInfo.InvariantCulture)} session(s))";
-            return CliResult.Success(null, Json(view, HostJsonContext.Default.HostStatusView), text);
+            return CliResult.Success(null, Json(view, HostJsonContext.Default.HostStatusView), text + UiText(status.Ui));
         }
     }
 
@@ -531,10 +569,10 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
         var client = await connector.ConnectOrStartAsync(cancellationToken).ConfigureAwait(false);
         await using (client.ConfigureAwait(false))
         {
-            var parameters = new AttachParams(request.ProcessId, request.Name, Milliseconds(options.Timeout));
+            var parameters = new AttachParams(request.ProcessId, request.Name, Milliseconds(options.Timeout), request.NoUi);
             var info = await client.RequestAsync(HostMethods.Attach, parameters, HostJsonContext.Default.AttachParams, HostJsonContext.Default.SessionInfo, Deadline(options.Timeout), cancellationToken).ConfigureAwait(false);
             Files.WriteCurrent(info.Name);
-            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "attached " + Describe(info));
+            return CliResult.Success(info.Name, Json(info, HostJsonContext.Default.SessionInfo), "attached " + Describe(info) + UiText(info.Ui));
         }
     }
 
@@ -619,6 +657,7 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             FocusRequest => Call(DiagnosticsAppMethods.Focus),
             RouteRequest { Go: { } go } => Call(DiagnosticsAppMethods.Navigate, Json(new NavigateParams(go), app.NavigateParams)),
             RouteRequest => Call(DiagnosticsAppMethods.Route),
+            ElementsRequest elements => Call(DiagnosticsAppMethods.Elements, Json(new ElementsParams(!elements.VisibleOnly), app.ElementsParams)),
             _ => Call(DiagnosticsAppMethods.Stats),
         };
 
@@ -658,6 +697,9 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             case RouteRequest:
                 return CliResult.Success(name, raw, AppText.Route(AppLayer.Deserialize(raw, app.RouteResult, method)));
 
+            case ElementsRequest:
+                return CliResult.Success(name, raw, AppText.Elements(AppLayer.Deserialize(raw, app.ElementsResult, method)));
+
             default:
                 return CliResult.Success(name, raw, AppText.Stats(AppLayer.Deserialize(raw, app.StatsResult, method)));
         }
@@ -674,28 +716,37 @@ internal sealed class HostOperations(HostConnector connector) : ICliOperations
             Deadline(timeout),
             cancellationToken);
 
-    // errors and logs: once, or with --follow as a stream of entries that ends at Ctrl+C or an explicit --timeout.
+    // errors, logs and events: once, or with --follow as a stream of entries that ends at Ctrl+C or an explicit --timeout.
     private async Task<CliResult> EntriesAsync(CliRequest request, CliGlobalOptions options, ICliStream? stream, CancellationToken cancellationToken)
     {
         var name = ResolveSession(options);
         var app = DiagnosticsJsonContext.Default;
-        var logs = request as LogsRequest;
-        var errors = request as ErrorsRequest;
-        var method = logs is null ? DiagnosticsAppMethods.Errors : DiagnosticsAppMethods.Logs;
-        var items = logs is null ? "errors" : "entries";
-        var follow = logs?.Follow ?? errors!.Follow;
-        var since = logs?.Since ?? errors?.Since;
+        var (method, items, none, follow, since) = request switch
+        {
+            LogsRequest logs => (DiagnosticsAppMethods.Logs, "entries", "no log entries", logs.Follow, logs.Since),
+            EventsRequest events => (DiagnosticsAppMethods.Events, "events", "no input events", events.Follow, events.Since),
+            ErrorsRequest errors => (DiagnosticsAppMethods.Errors, "errors", "no errors", errors.Follow, errors.Since),
+            _ => throw new ArgumentOutOfRangeException(nameof(request)),
+        };
 
-        JsonElement Parameters(long? cursor) => logs is null
-            ? Json(new ErrorsParams(cursor), app.ErrorsParams)
-            : Json(new LogsParams(cursor, logs.Level, logs.Category), app.LogsParams);
-        string Line(JsonElement item) => logs is null ? AppText.ErrorLine(item) : AppText.LogLine(item);
+        JsonElement Parameters(long? cursor) => request switch
+        {
+            LogsRequest logs => Json(new LogsParams(cursor, logs.Level, logs.Category), app.LogsParams),
+            EventsRequest => Json(new EventsParams(cursor), app.EventsParams),
+            _ => Json(new ErrorsParams(cursor), app.ErrorsParams),
+        };
+        string Line(JsonElement item) => request switch
+        {
+            LogsRequest => AppText.LogLine(item),
+            EventsRequest => AppText.EventLine(item.Deserialize(app.EventResult)!),
+            _ => AppText.ErrorLine(item),
+        };
 
         if (!follow || stream is null)
         {
             var raw = await OnHostAsync(name, options.Timeout, client => AppRequestAsync(client, name, method, Parameters(since), options.Timeout, cancellationToken), cancellationToken).ConfigureAwait(false);
             var lines = raw.GetProperty(items).EnumerateArray().Select(Line).ToList();
-            return CliResult.Success(name, raw, lines.Count == 0 ? (logs is null ? "no errors" : "no log entries") : string.Join('\n', lines));
+            return CliResult.Success(name, raw, lines.Count == 0 ? none : string.Join('\n', lines));
         }
 
         // The default timeout is for single calls; only a timeout the user chose bounds a follow.

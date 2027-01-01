@@ -353,6 +353,28 @@ public sealed class PtyTerminal : IAsyncDisposable
     }
 
     /// <summary>
+    /// Reads the screen together with a position in the raw output, so another terminal can show the screen and then
+    /// continue with the output after that position.
+    /// </summary>
+    /// <param name="position">Returns the position; called while no output is processed, so it must be quick.</param>
+    /// <param name="snapshot">The screen, its modes and the position.</param>
+    /// <returns>Whether the output so far ends between two escape sequences. If not, the output after the position starts
+    /// in the middle of one; the rest normally follows at once.</returns>
+    internal bool ReadSnapshot(Func<long> position, out PtyTerminalSnapshot snapshot)
+    {
+        lock (_sync)
+        {
+            // From the emulator, not CurrentFrame, which lags behind the output during a synchronized update.
+            snapshot = new PtyTerminalSnapshot(
+                _emulator.CreateFrame(_frameNumber, DateTimeOffset.UtcNow),
+                _emulator.ApplicationCursorKeys,
+                _emulator.FocusReporting,
+                position());
+            return _emulator.AtSequenceBoundary;
+        }
+    }
+
+    /// <summary>
     /// Waits until the current frame satisfies <paramref name="predicate"/>.
     /// </summary>
     /// <param name="predicate">The condition to wait for.</param>

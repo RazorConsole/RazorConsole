@@ -20,12 +20,15 @@ internal sealed class InputSubmission
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _state;
 
-    public InputSubmission(IReadOnlyList<TerminalInputEvent> events)
+    public InputSubmission(IReadOnlyList<TerminalInputEvent> events, InputSource source = InputSource.Agent)
     {
+        Source = source;
         Events = events ?? throw new ArgumentNullException(nameof(events));
     }
 
     public IReadOnlyList<TerminalInputEvent> Events { get; }
+
+    public InputSource Source { get; }
 
     public Task Completion => _completion.Task;
 

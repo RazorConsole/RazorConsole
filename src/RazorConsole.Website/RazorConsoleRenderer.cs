@@ -1,11 +1,15 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RazorConsole.Core;
+using RazorConsole.Core.Diagnostics;
+using RazorConsole.Core.Diagnostics.Imaging;
+using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
 using RazorConsole.Core.Input;
 using RazorConsole.Core.Rendering;
@@ -18,6 +22,8 @@ internal interface IRazorConsoleRenderer : IAsyncDisposable
 {
     Task HandleTerminalInputAsync(string data);
     void HandleResize(int cols, int rows);
+    Task<string> QueryDiagnosticsAsync(string method, string? parameters);
+    Task<string> ScreenshotAsync();
     event Action<string>? SnapshotRendered;
 }
 
@@ -43,6 +49,12 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
     private readonly SemaphoreSlim _inputGate = new(1, 1);
     private FramePresenter? _canvas;
     private Task? _initializationTask;
+
+    // The workbench reads the app through these. The browser never opens a diagnostics endpoint, so the parts it
+    // would use are put together here instead.
+    private readonly DiagnosticsState _diagnostics = new();
+    private DiagnosticsSnapshotObserver? _diagnosticsObserver;
+    private DiagnosticsQueryHandler? _queries;
     public event Action<string>? SnapshotRendered;
 
     public RazorConsoleRenderer(string componentId, int cols, int rows)
@@ -77,6 +89,9 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         {
             options.ConsoleLiveDisplayOptions.EnableMouseEvents = true;
         });
+        services.AddSingleton<ILoggerFactory>(_ => new LoggerFactory(
+            [new DiagnosticsLoggerProvider(_diagnostics)],
+            new LoggerFilterOptions { MinLevel = DiagnosticsLoggerProvider.MinimumLevel }));
         services.AddRazorConsoleServices();
         services.AddSingleton(new TerminalMonitor(_initialCols, _initialRows));
 
@@ -86,10 +101,20 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         var focusManager = _serviceProvider.GetRequiredService<FocusManager>();
         var options = _serviceProvider.GetRequiredService<IOptions<ConsoleAppOptions>>().Value;
 
-        await _consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, default).ConfigureAwait(false);
-
         var terminalMonitor = _serviceProvider.GetRequiredService<TerminalMonitor>();
         _terminalMonitor = terminalMonitor;
+        _diagnostics.FocusedKey = () => focusManager.CurrentFocusKey;
+        _input.Observer = _diagnostics;
+        _diagnosticsObserver = new DiagnosticsSnapshotObserver(_diagnostics, _consoleRenderer, terminalMonitor);
+        _diagnosticsObserver.Start();
+        _queries = new DiagnosticsQueryHandler(
+            _diagnostics,
+            new DiagnosticsAppQueries(_diagnostics, focusManager, _serviceProvider.GetRequiredService<NavigationManager>()),
+            _diagnosticsObserver,
+            _serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<DiagnosticsQueryHandler>());
+
+        await _consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, default).ConfigureAwait(false);
+
         // Every presented frame is written to the component's xterm.js terminal as ANSI.
         _terminal = new XTermTerminal(
             options.ConsoleLiveDisplayOptions,
@@ -102,7 +127,8 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         terminalMonitor.Follow(_terminal, trackResizes: true);
         _canvas = new FramePresenter(
             _terminal,
-            _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>());
+            _serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FramePresenter>(),
+            [new DiagnosticsFrameObserver(_diagnostics)]);
 
         // Pass null for initialView to the context. This forces the context to treat the
         // canvas as empty/dirty and perform an initial render of the snapshot.
@@ -168,7 +194,7 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
                 var events = TerminalInputEvents.Decode(_decoder, data, endOfInput: false);
                 if (events.Count > 0)
                 {
-                    await _input.Submit(events).Completion.ConfigureAwait(false);
+                    await _input.Submit(events, InputSource.Browser).Completion.ConfigureAwait(false);
                 }
             }
         }
@@ -176,6 +202,30 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
         {
             _inputGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Answers one method of the diagnostics protocol, as the endpoint of a console app does.
+    /// </summary>
+    /// <param name="method">The method, such as <c>tree</c>.</param>
+    /// <param name="parameters">Its parameters as JSON.</param>
+    /// <returns>The response message as JSON, with a <c>result</c> or an <c>error</c>.</returns>
+    public async Task<string> QueryDiagnosticsAsync(string method, string? parameters)
+    {
+        await EnsureInitializedAsync().ConfigureAwait(false);
+        using var document = parameters is null ? null : JsonDocument.Parse(parameters);
+        var request = new DiagnosticsMessage { Id = 1, Method = method, Params = document?.RootElement };
+        var response = await _queries!.HandleAsync(request, 1).ConfigureAwait(false);
+        return JsonSerializer.Serialize(response, DiagnosticsJsonContext.Default.DiagnosticsMessage);
+    }
+
+    /// <summary>Draws the screen as an SVG image, as <c>razorconsole screen --format svg</c> does.</summary>
+    public async Task<string> ScreenshotAsync()
+    {
+        await EnsureInitializedAsync().ConfigureAwait(false);
+        await _queries!.GetCurrentFrameAsync().ConfigureAwait(false);
+        var screen = _queries.Queries.Screen(new ScreenParams(IncludeCells: true));
+        return SvgFrameWriter.Write(FrameSceneBuilder.Build(screen.Cells!));
     }
 
     public async ValueTask DisposeAsync()
@@ -192,6 +242,7 @@ internal class RazorConsoleRenderer<[DynamicallyAccessedMembers(DynamicallyAcces
             await _shutdown.CancelAsync().ConfigureAwait(false);
             await _inputLoop.ConfigureAwait(false);
             _focusSubscription?.Dispose();
+            _diagnosticsObserver?.Dispose();
             // Async: on the single-threaded browser runtime, a blocking dispose would wait on the frame loop forever.
             if (_liveContext is not null)
             {

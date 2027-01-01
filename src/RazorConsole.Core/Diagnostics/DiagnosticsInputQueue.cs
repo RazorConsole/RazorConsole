@@ -21,7 +21,7 @@ internal sealed class DiagnosticsInputQueue(InputRouter router)
     private readonly TerminalInputDecoder _decoder = new();
     private int _pending;
 
-    public DiagnosticsInputItem Enqueue(string? data, IReadOnlyList<TerminalMouseEvent>? mouse)
+    public DiagnosticsInputItem Enqueue(string? data, IReadOnlyList<TerminalMouseEvent>? mouse, InputSource source = InputSource.Agent)
     {
         if (Interlocked.Increment(ref _pending) > MaxPending)
         {
@@ -45,7 +45,7 @@ internal sealed class DiagnosticsInputQueue(InputRouter router)
             events.AddRange(mouse.Select(static m => new MouseInputEvent(m)));
         }
 
-        var submission = router.Submit(events);
+        var submission = router.Submit(events, source);
         _ = submission.Completion.ContinueWith(
             _ => Interlocked.Decrement(ref _pending),
             CancellationToken.None,

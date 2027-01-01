@@ -130,8 +130,7 @@ async function generateOgImages() {
 
         const capturedAnsi: Record<string, string> = {};
         (global.window as any).razorConsoleTerminal = {
-            write: (id: string, text: string) => { capturedAnsi[id] = (capturedAnsi[id] || '') + text; },
-            init: async () => { }, clear: () => { }, dispose: () => { }, attachKeyListener: () => { }
+            write: (id: string, text: string) => { capturedAnsi[id] = (capturedAnsi[id] || '') + text; }
         };
 
         for (const comp of components) {

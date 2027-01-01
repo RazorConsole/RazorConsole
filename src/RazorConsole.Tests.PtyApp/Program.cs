@@ -65,6 +65,7 @@ static async Task<int> RunAppAsync<TView>(string[] args)
     {
         config.Services.Configure<ConsoleAppOptions>(options =>
         {
+            options.EnableTerminalResizing = true;
             options.ConsoleLiveDisplayOptions.EnableMouseEvents = true;
         });
     });

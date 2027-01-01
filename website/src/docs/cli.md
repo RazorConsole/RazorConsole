@@ -64,6 +64,46 @@ $ razorconsole assert --text "clicked: 1"
 assertion passed: the screen to contain "clicked: 1"
 ```
 
+## Developing an app
+
+`razorconsole dev` is for you at the keyboard. It builds the project in the current directory, runs it in a session, and updates the running app when you save a file:
+
+```bash
+cd MyApp
+razorconsole dev --open
+```
+
+New to it? [Chapter 10 of the tutorial](/docs/tutorial/razorconsole-dev/) builds a small app with it, step by step and with a video.
+
+The terminal shows the dev console instead of the app: whether the app runs, the address of its page in the [workbench](#workbench), and a log of builds, compiler errors, changed files, updates, restarts, and the errors the app caught. The app itself is on that page (`--open` opens it) or, after `v`, in this terminal; every other command and an agent can use its session, which has the project's name in lower case unless you pass `-s`.
+
+| Key | |
+| --- | --- |
+| `v` | Show the app in this terminal; `Ctrl+]` returns. |
+| `o` | Open the workbench in the browser. |
+| `r` | Build and restart now. |
+| `c` | Clear the log. |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End`, wheel | Scroll the log. |
+| `q`, `Ctrl+C` | Quit, and stop the app. |
+
+- **`v` gives the app the whole terminal**: all keys, `Ctrl+C` included, and the mouse go to it. `Ctrl+]` brings the dev console back; press it twice to send it to the app, or pick another key with `--escape-key Ctrl+T`. When the app exits or crashes, the dev console returns by itself and says why. An update keeps the app on the screen.
+- When the app exits or crashes, the log has its exit code. It starts again on the next change or with `r`.
+- `--project`, `--dll`, `--exe`, `--framework`, `--configuration`, `--env`, `--cwd` and the arguments after `--` work as they do for `start`. With `--dll` or `--exe` nothing is built: the app restarts when that file changes.
+- The app's terminal has the size of yours and follows it, unless you pass `--width` or `--height`; those do not apply while `v` shows it here.
+- `--keep` leaves the app running in its session when you quit. Stopping the session from elsewhere ends `dev` too.
+
+`dev` needs an interactive terminal; scripts and agents use `start`.
+
+### Hot reload in dev
+
+`dev` runs a project under `dotnet watch`, which changes the code of the running app. The app needs `RazorConsole.Core` 1.0.0 or newer, or a current preview of it. The counter keeps its count and the page you are on stays open; the log says `applied in 219ms`.
+
+- **A change that cannot be applied**, such as a new base class, restarts the app. `dev` does that by itself; the app's state is lost, and the session's name, its page and a running recording stay.
+- **A change that does not compile** leaves the app running with the previous code. The log has the errors, and the next change that compiles is applied.
+- **The app does not use the console.** Its screen, keys, mouse and size go through its diagnostics endpoint, so what it prints with `Console.Write` appears in the log and not on its screen. For the same reason copying to the clipboard from the app does nothing, and `frames` and `diff` fail with `terminal_layer_unavailable`.
+- **Without hot reload, the app restarts on each change instead**: a Release build, an app on `RazorConsole.Core` 0.7.0 or older, and one whose endpoint is [turned off](#when-the-endpoint-exists). The first is known at once; for the others the log says why, after 15 seconds at most. The app then has a real pseudoterminal, and a build that fails leaves it alone, except on Windows, where the files of a running program are locked and it stops before each build.
+- `--no-watch` ignores changes: the app has a real pseudoterminal, and `r` builds and restarts it.
+
 ## Two layers
 
 The tool works at two levels, and says which one a command needs:
@@ -71,7 +111,7 @@ The tool works at two levels, and says which one a command needs:
 | Layer | What it gives | Works with |
 | --- | --- | --- |
 | Terminal | `start`, `stop`, `restart`, `resize`, `keys`, `type`, `paste`, `raw`, `mouse`, `screen`, `frames`, `diff`, `output`, `wait --text`, `--regex`, `--gone`, `--idle`, `--exit` | Any program that runs in a terminal |
-| App | `tree`, `find`, `inspect`, `inspect-at`, `focus`, `route`, `errors`, `logs`, `stats`, `click --element`, `keys --element`, `wait --element`, `--focus`, `--route`, and the matching `assert` conditions | A RazorConsole app with its diagnostics endpoint on |
+| App | `tree`, `find`, `elements`, `inspect`, `inspect-at`, `focus`, `route`, `errors`, `logs`, `events`, `stats`, `click --element`, `keys --element`, `wait --element`, `--focus`, `--route`, and the matching `assert` conditions | A RazorConsole app with its diagnostics endpoint on |
 
 If the app layer is not there, an app command fails with exit 4 and `app_layer_unavailable`; the terminal commands keep working. The `reason` in the error data says why:
 
@@ -114,30 +154,73 @@ The first command that needs one starts a background **session host**: the same 
 
 `list` shows the sessions, `use <name>` changes the current one, `restart` stops a session and starts it again with the same options, and `resize <cols> <rows>` resizes its terminal.
 
+### Workbench
+
+The session host also serves the workbench, a page that shows its sessions live. `start` and `attach` print its address, opened at that session; `list`, `host status` and the `ui` field of their `--json` output have it too:
+
+```text
+$ razorconsole start demo --project ./MyApp
+started demo (pid 26444, 120x40, running, net10.0, Debug, app layer connected) dotnet run --no-build --project ./MyApp …
+dev UI: http://127.0.0.1:52011/?t=6f0c…#demo
+```
+
+The left side lists the sessions. The middle shows the terminal of the selected one as it changes: click and type in it to use the app. You, the command line and an agent then drive the same session. The panels on the right look into the app:
+
+| Panel | Shows |
+| --- | --- |
+| Elements | What a user can act on, with a selector for each. Point at one to see it on the screen. |
+| Tree | The component tree. |
+| Events | The keys, text and mouse input the app received. |
+| Logs | The app's log and the errors it caught. |
+| Frames | How often the app rendered and drew. |
+| Screenshot | The screen as an image. |
+
+- **Size**: the terminal is scaled to the page, which does not change the app. To give the app another number of columns and rows, click the size in the terminal's title bar: fit it to the window, pick a common size, or type one. `resize` does the same. An attached app keeps the size of its own terminal. Drag the bar between the terminal and the panels to divide the page.
+- **Restart** and **Stop** do what the commands do; an attached app has **Detach** instead, which leaves it running. When an app has exited, the page shows its exit code, its last errors and the end of its output.
+- The button at the top right switches between the system's theme, light and dark.
+- All projects share one session host, so the page lists the sessions of all of them. Set `RAZORCONSOLE_CLI_HOME` to another directory to keep one apart.
+
+The page also lists the other running apps that have diagnostics enabled, such as one started with `dotnet run` or from an IDE. Click one to [attach](#attaching-to-a-running-app) to it: the page then shows its screen live as well, and takes clicks and keys for it, while the app keeps running in its own terminal. The screen is what RazorConsole draws; what the app writes to the console itself is not in it. An app on `RazorConsole.Core` 0.7.0 or older cannot report its screen, so its session has the panels only. A panel that the app's version does not support yet, such as Elements or Events, says so, and the page then starts on Tree.
+
+Anyone who can open the page can type into your apps. It is therefore served on the loopback interface only, on a random port, and each session host makes a new random token, which is part of the address. Requests without the token, or that come through another host name or from another site's page, are refused. A page can attach to running apps, but it cannot start programs or stop the host. Treat the address like a password, and pass `--no-ui` to `start` or `attach` to keep that command from starting the server, for example in CI. A new session host has a new address; `razorconsole host status` prints it.
+
 ### Attaching to a running app
 
-`razorconsole attach <pid>` connects to a RazorConsole app that was started some other way (a debugger, `dotnet run` in another terminal) through its diagnostics endpoint. An attached session has the app layer only:
+`razorconsole attach <pid>` connects to a RazorConsole app that was started some other way (a debugger, `dotnet run` in another terminal) through its diagnostics endpoint. `razorconsole apps` lists the apps it can reach, the newest first, with their process ID, name, start time, session and directory:
+
+```text
+$ razorconsole apps
+26444 MyApp (started 2026-01-15 09:30:12) /home/me/MyApp
+$ razorconsole attach 26444
+```
+
+An app that has a session already, whether `start` runs it or `attach` found it, shows the name of that session. `does not answer` means that the app is stuck, has too many clients, or uses a version of RazorConsole that this tool cannot talk to.
+
+The [workbench](#workbench) shows the screen of an attached app live. For the commands, an attached session has the app layer only:
 
 - `screen` shows the renderer's canvas (`"source":"renderer"` in JSON), not a terminal screen, and not what the app wrote to the console itself.
 - `keys`, `click` and the other input commands go through the endpoint's input queue.
 - `restart`, `resize`, `output`, `frames` and `diff` need a terminal, so they fail with `terminal_layer_unavailable` and the reason `attached`.
-- `detach` drops the session and the app keeps running. `host stop` never ends an attached app.
+- `detach` drops the session and the app keeps running. It works for attached sessions only; an app that the session host started ends with `stop`. `host stop` never ends an attached app.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `dev` | [Develop an app](#developing-an-app): run it, and update it while it runs when files change. |
 | `start [name]`, `stop`, `restart`, `list`, `use`, `resize` | Manage PTY sessions. |
-| `attach <pid>`, `detach` | Manage attached sessions. |
+| `apps`, `attach <pid>`, `detach` | List the running apps with diagnostics enabled; [attach](#attaching-to-a-running-app) to one, or drop the session. |
 | `keys`, `type`, `paste`, `raw` | Send keys (`Tab`, `Enter`, `Ctrl+C`, `Shift+Tab`, `F5`, `a`), text, a paste, or raw terminal input. `keys --element <selector>` focuses that element first. |
 | `click`, `mouse` | Click a cell (`click 10 4`), text (`--text`, `--nth`) or an element (`--element`); send one mouse event. Clicks are real mouse input. |
 | `screen`, `frames`, `diff`, `output` | Read the terminal: `--format text\|ansi\|json\|svg\|png` (`svg` and `png` are images of the screen; `-o file` writes one to a file, and `png` needs it), `--region x,y,w,h`; recent frames and what changed; the raw output with byte offsets for `--since`. |
-| `record start`, `record stop`, `record save`, `record render` | Record a PTY session as an asciinema file ([asciicast v3](https://docs.asciinema.org/manual/asciicast/v3/)), a GIF or an MP4; see [Recordings](#recordings). |
+| `record start`, `record stop`, `record save`, `record render` | Record a session (not an attached one) as an asciinema file ([asciicast v3](https://docs.asciinema.org/manual/asciicast/v3/)), a GIF or an MP4; see [Recordings](#recordings). |
 | `tree`, `find`, `inspect`, `inspect-at` | Read the component tree, find elements, inspect one, or see what is at a screen cell. |
+| `elements` | List the elements a user can act on (they handle events or can take focus), each with a selector that matches only it, its text, the rectangle on screen and its events. `*` marks the focused one. `--visible` leaves out the ones that are scrolled out or not laid out. |
 | `focus`, `route` | Show or change focus and the current route. `focus --set\|--next\|--prev` and `route --go` change the app's state directly; to press the key, use `keys Tab`. |
-| `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the latest frame and the uptime. `--follow` streams new entries. |
+| `errors`, `logs`, `stats` | The errors the app caught, its log entries (`--level`, `--category`), and the app's statistics: the pipeline, the number of frames delivered to observers (frames the renderer built but replaced before delivery are not counted), the frames written to the terminal, how many layouts ran, the latest frame and the uptime. `--follow` streams new entries. |
+| `events` | The keys, text and mouse events the app received (the last 500), with the focused element, the frame on screen, and the source: `terminal`, `browser` or `agent`. Input that a PTY session sends goes through the terminal, so it is `terminal` too; for an attached app, `browser` is input from the workbench and `agent` input from the commands. Mouse moves are not recorded. The log holds what was typed, passwords included. `--follow` streams new entries. |
 | `wait`, `assert` | Wait for a condition up to `--timeout` (default 10s), or check it now and exit 1 if it does not hold. `assert --not` inverts it. |
-| `doctor`, `host` | Check the setup; manage the background host. |
+| `doctor`, `host` | Check the setup; manage the background host. `host status` prints the address of the [workbench](#workbench). |
 | `mcp` | Serve these commands to an AI agent as an [MCP server](#mcp-server) over stdio. |
 
 `wait` and `assert` take one condition: `--text`, `--regex` (a .NET regex matched against each line), `--gone`, `--idle <duration>`, `--exit`, `--element <selector>`, `--focus <key>` or `--route <uri>`. A route is given as the path (`textinput` or `/textinput`) or as the full URI that `route` prints (`app:///textinput`); all three name the same route. A value with a scheme is compared with the full URI, any other value with the base-relative path, and a query string and fragment must match too.
@@ -282,12 +365,12 @@ A selector is always called `selector`, on `send_keys` (focus that element first
 
 | Group | Tools |
 | --- | --- |
-| Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `attach_app`, `detach_session` |
+| Sessions | `start_session`, `list_sessions`, `session_info`, `stop_session`, `restart_session`, `resize_session`, `list_apps`, `attach_app`, `detach_session` |
 | Input | `send_keys`, `type_text`, `paste_text`, `send_raw`, `click`, `mouse` (`move`, `down`, `up`, `wheel`) |
 | Screen | `screenshot` (`text`, `ansi`, `svg` as markup, `png` as an image, or `json` with styled cells, cursor and modes; optional `region`), `get_frames`, `diff_frames`, `get_output` |
 | Recording | `record_start`, `record_stop`, `save_recording` (`last`): write an asciinema `.cast` file and return its `path`, or with `format` `gif` or `mp4` also draw it. `render_recording` draws an existing `.cast`. The drawing tools take `output`, `speed`, `idleLimit`, `fps` and `fontSize` |
 | Wait and assert | `wait_for`, `assert` (one condition: `text`, `regex`, `gone`, `idle`, `exit`, `selector`, `focus` or `route`) |
-| App layer | `get_tree`, `find_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_stats` |
+| App layer | `get_tree`, `find_elements`, `get_elements`, `inspect_element`, `inspect_at`, `get_focus`, `set_focus`, `get_route`, `navigate`, `get_errors`, `get_logs`, `get_events`, `get_stats` |
 | Environment | `doctor` |
 
 `use`, `host status` and `host stop` have no tool: `use` would change the developer's current session, and stopping the host would end their sessions. `errors --follow` and `logs --follow` are replaced by cursors (below).
@@ -326,8 +409,8 @@ A result that can grow is cut, never silently: it gets a `truncated` array of `{
 | `diff_frames` | Later changed lines are dropped. |
 | `get_output` | At most `maxBytes` (default 64 KiB, at most 1 MiB). When more may follow, call again with `since` set to `next`. |
 | `get_tree`, `razorconsole://session/{name}/tree` | Without `depth` the tree shows 3 levels and is cut to about 20,000 characters: the deepest levels go first, and the nodes that lost children show `childCount`. An explicit `depth` may return up to 100,000 characters. Start with a small `depth` or a `selector`, and use `find_elements` to locate things. |
-| `find_elements` | At most 100 matches. |
-| `get_logs`, `get_errors` | At most `limit` entries (default 100, at most 1000), oldest first. Pass `next` as `since` for the next page. A log `message` is cut at 2,000 characters, an `exception` or error `details` at 4,000, with `…[+N chars]`. |
+| `find_elements`, `get_elements` | At most 100 elements. |
+| `get_logs`, `get_errors`, `get_events` | At most `limit` entries (default 100, at most 1000), oldest first. Pass `next` as `since` for the next page. A log `message` is cut at 2,000 characters, an `exception` or error `details` at 4,000, with `…[+N chars]`. |
 
 ## What `errors` can and cannot show
 

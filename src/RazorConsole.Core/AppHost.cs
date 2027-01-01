@@ -71,6 +71,13 @@ public static class HostBuilderExtension
         services.AddRazorConsoleServices();
         services.AddHostedService<ComponentService<TComponent>>();
 
+        // An app under 'razorconsole dev' has no terminal; its diagnostics endpoint stands in for one.
+        if (RemoteTerminal.FromEnvironment() is { } remote && DiagnosticsActivation.IsEnabled(environment, RazorConsoleDiagnostics.Auto))
+        {
+            services.AddSingleton(remote);
+            services.TryAddSingleton<ITerminal>(remote);
+        }
+
         // The console backend. An app replaces it by registering its own ITerminal after UseRazorConsole; components
         // get the actions of whichever terminal is registered.
         services.TryAddSingleton<ITerminal>(sp =>
@@ -133,11 +140,12 @@ internal class ComponentService<[DynamicallyAccessedMembers(DynamicallyAccessedM
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         // The app is laid out for the terminal's size, and again after each resize when resizing is enabled.
-        terminalMonitor.Follow(terminal, options.EnableTerminalResizing);
+        // A remote terminal's size is always followed: whoever shows the app chooses it after the app has started.
+        terminalMonitor.Follow(terminal, options.EnableTerminalResizing || terminal is RemoteTerminal);
         await consoleRenderer.MountComponentAsync<TComponent>(ParameterView.Empty, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
 
-        if (options.AutoClearConsole)
+        if (options.AutoClearConsole && terminal is not RemoteTerminal)
         {
             AnsiConsole.Clear();
         }

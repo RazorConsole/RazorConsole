@@ -67,6 +67,24 @@ function LivePreview({ componentId }: { componentId: string }) {
   )
 }
 
+// ![what it shows](/videos/name.mp4) embeds a video from public/, with name.webp as its first picture.
+function MarkdownVideo({ src, title }: { src: string; title?: string }) {
+  const url = src.startsWith("/") ? `${import.meta.env.BASE_URL.replace(/\/$/, "")}${src}` : src
+  return (
+    <video
+      className="my-4 aspect-video w-full rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900"
+      controls
+      playsInline
+      preload="none"
+      poster={url.replace(/\.mp4$/, ".webp")}
+      aria-label={title}
+    >
+      <source src={url} type="video/mp4" />
+      <a href={url}>{title}</a>
+    </video>
+  )
+}
+
 export const MarkdownRenderer = React.memo<MarkdownRendererProps>(({ content, className = "" }) => {
   return (
     <div className={`markdown-renderer ${className}`}>
@@ -227,6 +245,13 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(({ content, cl
               {children}
             </a>
           },
+
+          img: ({ src, alt, title }) =>
+            typeof src === "string" && src.endsWith(".mp4") ? (
+              <MarkdownVideo src={src} title={alt} />
+            ) : (
+              <img src={src} alt={alt} title={title} />
+            ),
 
           // Customize horizontal rules
           hr: () => <hr className="my-6 border-gray-300 dark:border-gray-600" />,

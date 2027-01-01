@@ -1,5 +1,6 @@
 // Copyright (c) RazorConsole. All rights reserved.
 
+using RazorConsole.Cli.Dev;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Input;
 
@@ -42,6 +43,7 @@ internal enum StartTargetKind
 /// <param name="NoWait">Whether to return without waiting for the first frame.</param>
 /// <param name="Framework">For a project, the target framework to build and run with, or <see langword="null"/> to pick one.</param>
 /// <param name="Configuration">For a project, the build configuration to build and run with, or <see langword="null"/> for Debug.</param>
+/// <param name="NoUi">Whether to leave the dev UI off if it does not run yet.</param>
 internal sealed record StartRequest(
     string? Name,
     StartTargetKind TargetKind,
@@ -54,11 +56,81 @@ internal sealed record StartRequest(
     string TerminalType,
     bool NoWait,
     string? Framework = null,
-    string? Configuration = null) : CliRequest
+    string? Configuration = null,
+    bool NoUi = false) : CliRequest
 {
     public const int DefaultWidth = 120;
     public const int DefaultHeight = 40;
     public const string DefaultTerminalType = "xterm-256color";
+}
+
+/// <summary>
+/// Develops an app: keeps it built and running in a session, with a dev console in the terminal.
+/// </summary>
+/// <param name="TargetKind">What <paramref name="TargetPath"/> is.</param>
+/// <param name="TargetPath">The full path of the program, assembly or project.</param>
+/// <param name="Arguments">The application's arguments.</param>
+/// <param name="Environment">Environment variable overrides.</param>
+/// <param name="WorkingDirectory">The app's working directory, or <see langword="null"/> for the default.</param>
+/// <param name="Framework">For a project, the target framework, or <see langword="null"/> to pick one.</param>
+/// <param name="Configuration">For a project, the build configuration, or <see langword="null"/> for Debug.</param>
+/// <param name="Width">The app's terminal width, or <see langword="null"/> for the dev console's.</param>
+/// <param name="Height">The app's terminal height, or <see langword="null"/> for the dev console's.</param>
+/// <param name="NoWatch">Whether file changes are ignored.</param>
+/// <param name="NoUi">Whether to leave the dev UI off if it does not run yet.</param>
+/// <param name="Open">Whether to open the dev UI in a browser.</param>
+/// <param name="Keep">Whether the session outlives the dev console.</param>
+/// <param name="Escape">The key that takes the terminal back from the app, or <see langword="null"/> for the default.</param>
+internal sealed record DevRequest(
+    StartTargetKind TargetKind,
+    string TargetPath,
+    IReadOnlyList<string> Arguments,
+    IReadOnlyDictionary<string, string> Environment,
+    string? WorkingDirectory = null,
+    string? Framework = null,
+    string? Configuration = null,
+    int? Width = null,
+    int? Height = null,
+    bool NoWatch = false,
+    bool NoUi = false,
+    bool Open = false,
+    bool Keep = false,
+    EscapeKey? Escape = null) : CliRequest
+{
+    public EscapeKey EscapeKey => Escape ?? EscapeKey.Default;
+
+    private const int MaxSessionLength = 40;
+
+    /// <summary>
+    /// The name of the project, assembly or executable.
+    /// </summary>
+    public string DisplayName
+    {
+        get
+        {
+            var file = TargetKind == StartTargetKind.Project && Directory.Exists(TargetPath)
+                ? Directory.EnumerateFiles(TargetPath, "*.*proj").FirstOrDefault() ?? TargetPath + ".csproj"
+                : TargetPath;
+            return Path.GetFileNameWithoutExtension(file);
+        }
+    }
+
+    /// <summary>
+    /// The session's name when the user gives none: the app's name in lower case.
+    /// </summary>
+    public string DefaultSession
+    {
+        get
+        {
+            var name = string.Concat(DisplayName.ToLowerInvariant().Select(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '-')).TrimStart('.', '_', '-');
+            return name.Length switch
+            {
+                0 => "app",
+                > MaxSessionLength => name[..MaxSessionLength],
+                _ => name,
+            };
+        }
+    }
 }
 
 internal sealed record StopRequest(string? Name, TimeSpan Timeout) : CliRequest
@@ -72,9 +144,14 @@ internal sealed record ResizeRequest(int Width, int Height) : CliRequest;
 
 internal sealed record ListRequest : CliRequest;
 
+/// <summary>
+/// Lists the running apps that <c>attach</c> can reach.
+/// </summary>
+internal sealed record AppsRequest : CliRequest;
+
 internal sealed record UseRequest(string Name) : CliRequest;
 
-internal sealed record AttachRequest(int ProcessId, string? Name) : CliRequest;
+internal sealed record AttachRequest(int ProcessId, string? Name, bool NoUi = false) : CliRequest;
 
 internal sealed record DetachRequest(string? Name) : CliRequest;
 
@@ -246,6 +323,11 @@ internal sealed record RouteRequest(string? Go) : CliRequest;
 internal sealed record ErrorsRequest(long? Since, bool Follow) : CliRequest;
 
 internal sealed record LogsRequest(long? Since, string? Level, string? Category, bool Follow) : CliRequest;
+
+/// <param name="VisibleOnly">Leave out the elements that are not on screen.</param>
+internal sealed record ElementsRequest(bool VisibleOnly) : CliRequest;
+
+internal sealed record EventsRequest(long? Since, bool Follow) : CliRequest;
 
 internal sealed record StatsRequest : CliRequest;
 

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { setTimeout as delay } from "node:timers/promises"
-import { attachTerminalInput } from "../src/lib/terminalInput.ts"
+import { attachTerminalInput } from "../src/terminalInput.ts"
 
 function source() {
   let data: (value: string) => void = () => {}

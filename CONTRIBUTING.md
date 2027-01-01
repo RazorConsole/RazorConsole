@@ -31,6 +31,7 @@ The templates will guide you through providing the necessary information:
 - [.NET 11 RC1 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), using the version in `global.json`
 - .NET 8, 9 and 10 runtimes (or SDKs) to run the complete multi-target test suite
 - [Git LFS](https://git-lfs.github.io/) for handling large media files
+- [Node.js](https://nodejs.org/) 20 or later, only for the website and the CLI's dev UI
 
 ### Clone and Setup
 
@@ -47,6 +48,14 @@ dotnet build RazorConsole.slnx
 
 # Run tests
 dotnet test RazorConsole.slnx
+```
+
+The .NET build needs no Node.js. Without it, the page of the CLI's [dev UI](https://razorconsole.com/blog/cli/#workbench) says that it is not part of the build. To include it, build it before `src/RazorConsole.Cli`:
+
+```bash
+cd website
+npm ci
+npm run build:devui
 ```
 
 ## 💻 Making Changes

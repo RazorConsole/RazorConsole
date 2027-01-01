@@ -1,0 +1,21 @@
+@namespace RazorConsole.Tests.Integration.Fixtures
+@using RazorConsole.Components
+
+@* A TextInput that keeps the focus after a submit, while the app replaces its text. *@
+<Rows>
+    <TextInput Value="@_text" ValueChanged="@(value => _text = value)" OnSubmit="Submit" />
+    <Markup Content="@($"items=<{string.Join(",", _items)}>")" />
+</Rows>
+
+@code {
+    private readonly List<string> _items = [];
+    private string? _text;
+
+    [Parameter] public string AfterSubmit { get; set; } = string.Empty;
+
+    private void Submit()
+    {
+        _items.Add(_text ?? string.Empty);
+        _text = AfterSubmit;
+    }
+}

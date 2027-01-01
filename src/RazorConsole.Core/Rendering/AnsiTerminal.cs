@@ -26,6 +26,7 @@ internal sealed class AnsiTerminal : ITerminal
     private Action<TerminalSize>? _resized;
     private ConsoleResizeWatcher? _resizeWatcher;
     private bool _alternateScreenBufferActive;
+    private bool _cursorHidden;
     private bool _disposed;
 
     /// <param name="options">How frames are shown: alternate screen buffer, mouse reporting, cursor.</param>
@@ -101,12 +102,13 @@ internal sealed class AnsiTerminal : ITerminal
             new AnsiOutputCapabilities(profile.Capabilities.ColorSystem, profile.Capabilities.Links));
 
         EnterAlternateScreenBufferIfNeeded();
+        _cursorHidden = _options.HideCursor;
         WriteFrame(text);
         return ValueTask.CompletedTask;
     }
 
     /// <summary>
-    /// Leaves the alternate screen buffer and turns mouse reporting off, if the first frame turned them on.
+    /// Undoes what the first frame turned on: the alternate screen buffer, mouse reporting and the hidden cursor.
     /// </summary>
     public ValueTask DisposeAsync()
     {
@@ -123,6 +125,20 @@ internal sealed class AnsiTerminal : ITerminal
         }
 
         LeaveAlternateScreenBuffer();
+        if (_cursorHidden)
+        {
+            // Leaving the alternate screen buffer does not bring the cursor back.
+            _cursorHidden = false;
+            try
+            {
+                _ansiConsole.Write(new ControlCode(SM(DECTCEM)));
+            }
+            catch (IOException)
+            {
+                // The terminal is gone, and its cursor with it.
+            }
+        }
+
         return ValueTask.CompletedTask;
     }
 

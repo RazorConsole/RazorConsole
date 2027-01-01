@@ -1,5 +1,6 @@
-import { useId } from "react"
-import XTermPreview from "@/components/components/XTermPreview"
+import { useId, useState } from "react"
+import XTermPreview, { ViewSwitch } from "@/components/components/XTermPreview"
+import type { PreviewView } from "@/components/components/XTermPreview"
 import ConsoleTitle from "@/components/home/ConsoleTitle"
 import CodeBlock from "@/components/ui/CodeBlock"
 import { CopyButton } from "@/components/ui/CopyButton"
@@ -23,6 +24,8 @@ const demoSnippet = `<div data-focusable="true"
 
 export default function HeroSection() {
   const instanceId = `home-demo-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
+  const [view, setView] = useState<PreviewView>("preview")
+  const [panelsHost, setPanelsHost] = useState<HTMLDivElement | null>(null)
 
   return (
     <section className="mb-16" aria-labelledby="home-hero-title">
@@ -52,9 +55,7 @@ export default function HeroSection() {
 
           <div className="min-w-0">
             <div className="flex h-11 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
-              <span className="text-xs font-semibold tracking-wide text-slate-600 uppercase dark:text-slate-300">
-                Preview
-              </span>
+              <ViewSwitch view={view} onChange={setView} />
               <span className="text-xs text-slate-500 dark:text-slate-400">Keyboard + mouse</span>
             </div>
             <XTermPreview
@@ -62,9 +63,13 @@ export default function HeroSection() {
               componentId="HomeDemo"
               embedded
               className="h-[300px]"
+              view={view}
+              panelsHost={panelsHost}
             />
           </div>
         </div>
+        {/* The workbench panels, below both columns: half the width is too narrow for them. */}
+        <div ref={setPanelsHost} />
       </div>
       <WhyChooseSection />
     </section>

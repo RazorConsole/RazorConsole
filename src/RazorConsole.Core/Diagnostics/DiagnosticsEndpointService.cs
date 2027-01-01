@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -66,14 +65,15 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
 
     private readonly DiagnosticsState? _state;
     private readonly ConsoleAppOptions _options;
-    private readonly DiagnosticsAppQueries? _queries;
+    private readonly DiagnosticsQueryHandler? _queries;
     private readonly DiagnosticsInputQueue? _input;
     private readonly FocusManager _focusManager;
     private readonly NavigationManager _navigationManager;
     private readonly ConsoleRenderer? _renderer;
-    private readonly DiagnosticsSnapshotObserver? _observer;
     private readonly ILogger<DiagnosticsEndpointService> _logger;
     private readonly DiagnosticsEndpointSettings _settings;
+    private readonly RemoteTerminal? _remote;
+    private readonly IHostApplicationLifetime? _lifetime;
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<Task> _connections = [];
     private readonly HashSet<Stream> _streams = [];
@@ -93,21 +93,26 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         DiagnosticsEndpointSettings? settings = null,
         InputRouter? input = null,
         ConsoleRenderer? renderer = null,
-        DiagnosticsSnapshotObserver? observer = null)
+        DiagnosticsSnapshotObserver? observer = null,
+        RemoteTerminal? remote = null,
+        IHostApplicationLifetime? lifetime = null)
     {
         _state = state;
         _options = options;
         _focusManager = focusManager;
         _navigationManager = navigationManager;
         _renderer = renderer;
-        _observer = observer;
-        _queries = state is null ? null : new DiagnosticsAppQueries(state, focusManager, navigationManager);
+        _queries = state is null ? null : new DiagnosticsQueryHandler(state, new DiagnosticsAppQueries(state, focusManager, navigationManager), observer, logger);
         _logger = logger;
+        _remote = remote;
+        _lifetime = lifetime;
         _settings = settings ?? new DiagnosticsEndpointSettings();
 
         // Injected input goes to the app's input router, behind input already waiting.
         if (state is not null && input is not null)
         {
+            state.FocusedKey = () => focusManager.CurrentFocusKey;
+            input.Observer = state;
             _input = new DiagnosticsInputQueue(input);
         }
     }
@@ -326,6 +331,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private async Task ServeConnectionAsync(DiagnosticsConnection connection, CancellationToken cancellationToken)
     {
         var helloDone = false;
+        var display = new DiagnosticsDisplay(_state!, _options);
         while (true)
         {
             DiagnosticsMessage? message;
@@ -354,7 +360,7 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             var id = message.Id!.Value;
             if (!helloDone)
             {
-                var (response, accepted) = Hello(message, id, _input is not null, _renderer is not null);
+                var (response, accepted) = Hello(message, id, _input is not null, _renderer is not null, _remote is not null);
                 await WriteResponseAsync(connection, id, response, cancellationToken).ConfigureAwait(false);
                 if (accepted is null)
                 {
@@ -372,18 +378,20 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
 
             var result = message.Method switch
             {
+                DiagnosticsAppMethods.Display => await DisplayAsync(display, message, id, cancellationToken).ConfigureAwait(false),
+                DiagnosticsAppMethods.Resize when _remote is not null => Resize(_remote, message, id),
                 DiagnosticsAppMethods.Input => await InputAsync(message, id, cancellationToken).ConfigureAwait(false),
                 DiagnosticsAppMethods.FocusSet or DiagnosticsAppMethods.FocusNext or DiagnosticsAppMethods.FocusPrevious
                     or DiagnosticsAppMethods.Navigate when _renderer is not null
                     => await ChangeAsync(message, id, cancellationToken).ConfigureAwait(false),
-                _ => await DispatchAsync(message, id, cancellationToken).ConfigureAwait(false),
+                _ => await _queries!.HandleAsync(message, id).ConfigureAwait(false),
             };
             await WriteResponseAsync(connection, id, result, cancellationToken).ConfigureAwait(false);
         }
     }
 
     // accepted: true on success, false when the connection must close, null when the client may retry.
-    private static (DiagnosticsMessage Response, bool? Accepted) Hello(DiagnosticsMessage message, long id, bool acceptsInput, bool canChangeState)
+    private static (DiagnosticsMessage Response, bool? Accepted) Hello(DiagnosticsMessage message, long id, bool acceptsInput, bool canChangeState, bool canResize)
     {
         if (message.Method != DiagnosticsProtocol.HelloMethod)
         {
@@ -414,91 +422,13 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
         }
 
         var features = DiagnosticsAppMethods.Features(acceptsInput, canChangeState);
+        if (canResize)
+        {
+            features = [.. features, DiagnosticsAppMethods.Resize];
+        }
+
         var result = new HelloResult(DiagnosticsProtocol.Version, ServerName, Environment.ProcessId, features);
         return (DiagnosticsMessage.Success(id, result, DiagnosticsJsonContext.Default.HelloResult), true);
-    }
-
-    // A frame is published when the renderer delivers its snapshot to observers. The focus manager tracks the renderer
-    // itself, in the work item of each render, so it has already seen every frame published here: its focus keys are
-    // never behind the frame an answer reads.
-    private async Task<DiagnosticsMessage> DispatchAsync(DiagnosticsMessage message, long id, CancellationToken cancellationToken)
-    {
-        DiagnosticsFrame? frame = null;
-        if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-                or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus
-            && _state!.LatestFrame is null)
-        {
-            // An empty tree here would read as "the app renders nothing"; the client waits and asks again.
-            return DiagnosticsMessage.Failure(id, NotRenderedYet().ToError());
-        }
-
-        if (message.Method is DiagnosticsAppMethods.Tree or DiagnosticsAppMethods.Find or DiagnosticsAppMethods.Inspect
-            or DiagnosticsAppMethods.InspectAt or DiagnosticsAppMethods.Focus)
-        {
-            frame = await GetCurrentFrameAsync().ConfigureAwait(false);
-        }
-        else if (message.Method == DiagnosticsAppMethods.Screen && _observer is not null)
-        {
-            await _observer.EnsureCurrentAsync().ConfigureAwait(false);
-        }
-
-        return Dispatch(message, id, frame);
-    }
-
-    internal static DiagnosticsProtocolException NotRenderedYet()
-        => new(
-            DiagnosticsErrorCodes.AppLayerUnavailable,
-            "The app has not rendered its first frame yet.",
-            errorData: JsonSerializer.SerializeToElement(
-                new DiagnosticsUnavailableData(DiagnosticsUnavailableReasons.NotRenderedYet),
-                DiagnosticsJsonContext.Default.DiagnosticsUnavailableData));
-
-    private async Task<DiagnosticsFrame?> GetCurrentFrameAsync()
-    {
-        // After a resize the latest frame still has the old layout and canvas.
-        if (_observer is not null)
-        {
-            await _observer.EnsureCurrentAsync().ConfigureAwait(false);
-        }
-
-        return _state!.LatestFrame;
-    }
-
-    private DiagnosticsMessage Dispatch(DiagnosticsMessage message, long id, DiagnosticsFrame? frame)
-    {
-        var queries = _queries!;
-        var context = DiagnosticsJsonContext.Default;
-        try
-        {
-            return message.Method switch
-            {
-                DiagnosticsAppMethods.Tree => Success(id, queries.Tree(message.GetParams(context.TreeParams) ?? new TreeParams(), frame), context.TreeResult),
-                DiagnosticsAppMethods.Find => Success(id, queries.Find(Required(message, context.FindParams), frame), context.FindResult),
-                DiagnosticsAppMethods.Inspect => Success(id, queries.Inspect(Required(message, context.InspectParams), frame), context.InspectResult),
-                DiagnosticsAppMethods.InspectAt => Success(id, queries.InspectAt(Required(message, context.InspectAtParams)), context.InspectAtResult),
-                DiagnosticsAppMethods.Focus => Success(id, queries.Focus(), context.FocusResult),
-                DiagnosticsAppMethods.Route => Success(id, queries.Route(), context.RouteResult),
-                DiagnosticsAppMethods.Errors => Success(id, queries.Errors(message.GetParams(context.ErrorsParams) ?? new ErrorsParams()), context.ErrorsResult),
-                DiagnosticsAppMethods.Logs => Success(id, queries.Logs(message.GetParams(context.LogsParams) ?? new LogsParams()), context.LogsResult),
-                DiagnosticsAppMethods.Stats => Success(id, queries.Stats(), context.StatsResult),
-                DiagnosticsAppMethods.Screen => Success(id, queries.Screen(message.GetParams(context.ScreenParams) ?? new ScreenParams()), context.ScreenResult),
-                DiagnosticsProtocol.HelloMethod => Failure(id, DiagnosticsErrorCodes.InvalidRequest, "hello was already sent."),
-                _ => Failure(id, DiagnosticsErrorCodes.MethodNotFound, $"Unknown method '{message.Method}'."),
-            };
-        }
-        catch (DiagnosticsProtocolException ex)
-        {
-            return DiagnosticsMessage.Failure(id, ex.ToError());
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return Failure(id, DiagnosticsErrorCodes.InvalidParams, "The selector's regular expression took too long.");
-        }
-        catch (Exception ex)
-        {
-            LogRequestFailed(_logger, message.Method, ex);
-            return Failure(id, DiagnosticsErrorCodes.Internal, ex.Message);
-        }
     }
 
     // Changes focus or the route in-process and answers after the change ran, or with a timeout error. Focus changes
@@ -517,10 +447,10 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 {
                     if (_state!.LatestFrame is null)
                     {
-                        throw NotRenderedYet();
+                        throw DiagnosticsQueryHandler.NotRenderedYet();
                     }
 
-                    await GetCurrentFrameAsync().ConfigureAwait(false);
+                    await _queries!.GetCurrentFrameAsync().ConfigureAwait(false);
                 }
 
                 switch (message.Method)
@@ -573,8 +503,45 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
     private DiagnosticsMessage FocusChange(long id, bool changed)
         => Success(
             id,
-            new FocusChangeResult(changed, _queries!.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
+            new FocusChangeResult(changed, _queries!.Queries.Focus().Current, _state!.LatestFrame?.Sequence ?? 0),
             DiagnosticsJsonContext.Default.FocusChangeResult);
+
+    private static DiagnosticsMessage Resize(RemoteTerminal remote, DiagnosticsMessage message, long id)
+    {
+        try
+        {
+            var size = Required(message, DiagnosticsJsonContext.Default.TerminalSizeData);
+            if (size.Width is < 1 or > short.MaxValue || size.Height is < 1 or > short.MaxValue)
+            {
+                return Failure(id, DiagnosticsErrorCodes.InvalidParams, "width and height must be between 1 and 32767.");
+            }
+
+            remote.Resize(size.Width, size.Height);
+            return Success(id, size, DiagnosticsJsonContext.Default.TerminalSizeData);
+        }
+        catch (DiagnosticsProtocolException ex)
+        {
+            return DiagnosticsMessage.Failure(id, ex.ToError());
+        }
+    }
+
+    private async Task<DiagnosticsMessage> DisplayAsync(DiagnosticsDisplay display, DiagnosticsMessage message, long id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var parameters = message.GetParams(DiagnosticsJsonContext.Default.DisplayParams) ?? new DisplayParams();
+            return Success(id, await display.NextAsync(parameters, cancellationToken).ConfigureAwait(false), DiagnosticsJsonContext.Default.DisplayResult);
+        }
+        catch (DiagnosticsProtocolException ex)
+        {
+            return DiagnosticsMessage.Failure(id, ex.ToError());
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogRequestFailed(_logger, message.Method, ex);
+            return Failure(id, DiagnosticsErrorCodes.Internal, ex.Message);
+        }
+    }
 
     // Answers once the input's handlers have started, or with a timeout error.
     private async Task<DiagnosticsMessage> InputAsync(DiagnosticsMessage message, long id, CancellationToken cancellationToken)
@@ -599,6 +566,13 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                     $"input data is limited to {MaxInputDataLength} characters.");
             }
 
+            // A terminal turns Ctrl+C into a signal that ends the app; a remote one has to do that itself.
+            if (_remote is not null && _lifetime is not null && parameters.Data == "\u0003")
+            {
+                _lifetime.StopApplication();
+                return Success(id, new InputResult(_state!.LatestFrame?.Sequence ?? 0), DiagnosticsJsonContext.Default.InputResult);
+            }
+
             if (parameters.TimeoutMs <= 0)
             {
                 throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, "timeoutMs must be positive.");
@@ -610,7 +584,13 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
                 throw DiagnosticsInputQueue.Unavailable(DiagnosticsUnavailableReasons.MouseDisabled);
             }
 
-            var item = _input.Enqueue(parameters.Data, mouse);
+            var source = parameters.Source switch
+            {
+                null or "agent" => InputSource.Agent,
+                "browser" => InputSource.Browser,
+                _ => throw new DiagnosticsProtocolException(DiagnosticsErrorCodes.InvalidParams, $"Unknown input source '{parameters.Source}'."),
+            };
+            var item = _input.Enqueue(parameters.Data, mouse, source);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(parameters.TimeoutMs is { } ms ? TimeSpan.FromMilliseconds(ms) : DefaultInputTimeout);
             try
@@ -775,7 +755,8 @@ internal sealed partial class DiagnosticsEndpointService : IHostedService, IAsyn
             endpoint,
             Assembly.GetEntryAssembly()?.GetName().Name,
             CoreVersion,
-            ValidSessionToken(_settings.SessionToken ?? Environment.GetEnvironmentVariable(SessionTokenEnvironmentVariableName)));
+            ValidSessionToken(_settings.SessionToken ?? Environment.GetEnvironmentVariable(SessionTokenEnvironmentVariableName)),
+            Environment.CurrentDirectory);
         var payload = JsonSerializer.SerializeToUtf8Bytes(info, DiagnosticsJsonContext.Default.DiagnosticsDiscoveryInfo);
 
         // Written aside and moved into place, so readers never see a partial file.

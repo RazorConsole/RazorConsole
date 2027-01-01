@@ -46,7 +46,7 @@ export default defineConfig({
   base: process.env.VITE_BASE ?? '/',
   plugins: [rewriteDotnetResourceImports(), reactRouter(), tailwindcss()],
   ssr: {
-    noExternal: ['xterm', '@xterm/addon-fit']
+    noExternal: ['@razorconsole/workbench']
   },
   server: {
     fs: {

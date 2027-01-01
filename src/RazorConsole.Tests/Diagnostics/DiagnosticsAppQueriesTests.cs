@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using RazorConsole.Core.Diagnostics;
 using RazorConsole.Core.Diagnostics.Protocol;
 using RazorConsole.Core.Focus;
+using RazorConsole.Core.Input;
+using RazorConsole.Core.Layout;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
 
@@ -277,6 +279,80 @@ public sealed class DiagnosticsAppQueriesTests
         stats.Pipeline.ShouldBe("WidgetLayout");
         stats.Frame.ShouldBe(_state.LatestFrame!.Sequence);
         stats.UptimeMs.ShouldBeGreaterThanOrEqualTo(0);
+    }
+
+    [Fact]
+    public void Elements_ListWhatCanBeActedOn_WithSelectorsThatMatchOnlyThem()
+    {
+        var elements = _queries.Elements(new ElementsParams()).Elements;
+
+        elements.Select(e => e.Selector).ShouldBe(["key:save", "key:cancel"]);
+        var save = elements[0];
+        save.Text.ShouldBe("Save");
+        save.Events.ShouldBe(["onclick"]);
+        (save.Visible, save.Focusable, save.Focused).ShouldBe((true, true, true));
+        save.Rect.ShouldBe(new DiagnosticsRect(2, 3, 10, 1, 0));
+        elements[1].Focused.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Elements_NameARepeatedKeyByItsPosition_AndMarkScrolledOutElements()
+    {
+        var root = VNode.CreateElement("div");
+        var list = VNode.CreateElement("div");
+        list.SetAttribute(IVNodeIdAccessor.HookAttributeName, "list");
+        var shown = Button("row", "One");
+        var otherList = VNode.CreateElement("div");
+        var hidden = Button("row", "Two");
+        list.AddChild(shown);
+        otherList.AddChild(hidden);
+        list.AddChild(otherList);
+        root.AddChild(list);
+        Publish(
+            root,
+            Layout(list, 0, 0, 10, 1) with { Scroll = new ScrollLayoutInfo(null, LayoutRect.Empty, LayoutRect.Empty, LayoutRect.Empty, 0, 2, 1) },
+            Layout(shown, 0, 0, 10, 1) with { VisibleBounds = new LayoutRect(0, 0, 9, 1) },
+            Layout(hidden, 0, 1, 10, 1) with { VisibleBounds = LayoutRect.Empty });
+
+        var elements = _queries.Elements(new ElementsParams()).Elements;
+
+        elements.Select(e => e.Selector).ShouldBe(["path:/0/0", "path:/0/1/0"]);
+        elements.ShouldAllBe(e => e.ScrollContainer == "hook:list");
+        elements[0].Rect.ShouldBe(new DiagnosticsRect(0, 0, 9, 1, 0));
+        elements[1].Visible.ShouldBeFalse();
+        elements[1].Rect.ShouldBeNull();
+        _queries.Elements(new ElementsParams(IncludeHidden: false)).Elements.ShouldHaveSingleItem().Text.ShouldBe("One");
+    }
+
+    [Fact]
+    public void Elements_NameAGeneratedKeyByItsPosition()
+    {
+        var root = VNode.CreateElement("div");
+        root.AddChild(Button(Guid.NewGuid().ToString("N"), "Generated"));
+        Publish(root);
+
+        _queries.Elements(new ElementsParams()).Elements.ShouldHaveSingleItem().Selector.ShouldBe("path:/0");
+    }
+
+    [Fact]
+    public void Events_ReportSourceKeyTextAndMouse_WithoutMoves()
+    {
+        _state.FocusedKey = () => "save";
+        IInputObserver log = _state;
+        log.OnInput(new KeyInputEvent(new ConsoleKeyInfo('\u0003', ConsoleKey.C, false, false, true)), InputSource.Terminal);
+        log.OnInput(new KeyInputEvent(new ConsoleKeyInfo('A', ConsoleKey.A, true, false, false)), InputSource.Browser);
+        log.OnInput(new KeyBatchInputEvent([new('h', ConsoleKey.H, false, false, false), new('i', ConsoleKey.I, false, false, false)]), InputSource.Terminal);
+        log.OnInput(new MouseInputEvent(new TerminalMouseEvent(TerminalMouseKind.Move, 1, 1)), InputSource.Agent);
+        log.OnInput(new MouseInputEvent(new TerminalMouseEvent(TerminalMouseKind.Wheel, 4, 2, DeltaY: 3)), InputSource.Agent);
+
+        var result = _queries.Events(new EventsParams());
+
+        result.Events.Select(e => (e.Source, e.Kind, e.Key ?? e.Text)).ShouldBe([
+            ("terminal", "key", "Ctrl+C"), ("browser", "key", "A"), ("terminal", "text", "hi"), ("agent", "mouse", null)]);
+        result.Events[3].Mouse.ShouldBe(new DiagnosticsMouseInput("wheel", 4, 2, DeltaY: 3));
+        result.Events.ShouldAllBe(e => e.FocusKey == "save");
+        result.Next.ShouldBe(5);
+        _queries.Events(new EventsParams(Since: 5)).Events.ShouldBeEmpty();
     }
 
     private void Publish(VNode root, params VNodeLayoutInfo[] layouts)

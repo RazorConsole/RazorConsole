@@ -7,7 +7,7 @@ The site is built as a **Static Site (SSG)** with readable initial HTML and page
 ## 🚀 Key Features
 
   - **Full SSG Support**: Every page, including hundreds of API reference nodes, is pre-rendered into static HTML during build time, using **React Router v7**.
-  - **Interactive WASM Previews**: Real-time console rendering using .NET WASM and XTerm.js directly in the browser.
+  - **Interactive WASM Previews**: Real-time console rendering using .NET WASM and XTerm.js directly in the browser. A preview's title bar switches between `Preview` and `Workbench`, which adds the panels of `workbench/src/panels`; component pages keep the choice in `?view=workbench`. The home page shows the switch above its demo and the panels below it.
   - **Automated API Reference**: Documentation is automatically synchronized with C\# source code via DocFX.
   - **SEO & Accessibility**: Optimized meta tags for every sub-page and 90+ Lighthouse scores for accessibility.
 
@@ -89,7 +89,7 @@ website/
 │   │   └── showcase.ts     # List of community projects
 │   ├── docs/               # Manual documentation source (.md files)
 │   ├── hooks/              # Custom React hooks (useDotNet, useTheme, useGitHubStars)
-│   ├── lib/                # Utility libraries (XTerm initialization, path utils)
+│   ├── lib/                # Utility libraries (WASM transport for terminal previews, path utils)
 │   ├── pages/              # Route components and Loaders
 │   │   ├── components/     # Nested routes for /components (Overview, Detail)
 │   │   ├── Advanced.tsx    # Page for complex topics
@@ -101,6 +101,8 @@ website/
 │   ├── root.tsx            # Root Layout: Meta tags, Global Scripts, Theme initialization
 │   ├── routes.ts           # Unified route definitions for React Router v7
 │   └── index.css           # Global styles and Tailwind directives
+├── devui/                  # @razorconsole/devui: the dev UI page that RazorConsole.Cli embeds (`npm run build:devui`)
+├── workbench/              # @razorconsole/workbench: the xterm.js terminal shared with other hosts, and its tests
 ├── public/                 # Static files 
 ├── react-router.config.ts  # SSG Configuration (Routes to pre-render)
 └── vite.config.ts          # Build tool config (Path aliases, plugins)

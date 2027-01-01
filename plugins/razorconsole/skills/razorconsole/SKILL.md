@@ -29,6 +29,8 @@ Every component, parameter and API in the code you write comes from the RazorCon
 4. **Build**
    - Run `dotnet build` for the project and fix compile errors before anything else. A compile error on a component or parameter means you guessed: go back to the docs page.
 
+   - If the user has the app open in `razorconsole dev`, saving the file updates it (hot reload); the build is still your check for compile errors.
+
 5. **Verify in the running app**
    - Use the `razorconsole-inspect` skill to start the app, look at the screen and act on it. Do not report a UI change as working because it compiled.
 

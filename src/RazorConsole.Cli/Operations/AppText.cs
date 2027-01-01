@@ -99,7 +99,51 @@ internal static class AppText
     public static string Stats(StatsResult result)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"pipeline {result.Pipeline}, frame {result.Frame}, {result.Frames} frame(s) delivered, up {result.UptimeMs / 1000.0:0.#} s");
+            $"pipeline {result.Pipeline}, frame {result.Frame}, {result.Frames} frame(s) delivered, {(result.Presented is { } presented ? $"{presented} presented, " : null)}{(result.Layouts is { } layouts ? $"{layouts} layout(s), " : null)}up {result.UptimeMs / 1000.0:0.#} s");
+
+    public static string Elements(ElementsResult result)
+        => result.Elements.Count == 0 ? "no elements to act on" : string.Join('\n', result.Elements.Select(ElementLine));
+
+    private static string ElementLine(DiagnosticsElement element)
+    {
+        var line = new StringBuilder(element.Focused ? "* " : "  ").Append(element.Selector).Append(' ').Append(element.Tag);
+        if (!string.IsNullOrEmpty(element.Text))
+        {
+            line.Append(' ').Append(Quote(element.Text));
+        }
+
+        if (element.Rect is { } rect)
+        {
+            line.Append(CultureInfo.InvariantCulture, $" @{rect.Left},{rect.Top} {rect.Width}x{rect.Height}");
+        }
+        else
+        {
+            line.Append(element.ScrollContainer is null ? " (not on screen)" : $" (scrolled out of {element.ScrollContainer})");
+        }
+
+        if (element.Events.Count > 0)
+        {
+            line.Append(' ').AppendJoin(',', element.Events);
+        }
+
+        return line.ToString();
+    }
+
+    /// <summary>
+    /// One event of an <c>events</c> result.
+    /// </summary>
+    public static string EventLine(EventResult input)
+    {
+        var what = input switch
+        {
+            { Mouse: { } mouse } => string.Create(CultureInfo.InvariantCulture, $"{mouse.Kind} {mouse.Button}{mouse.DeltaY:+0;-0} at {mouse.X},{mouse.Y}{(mouse.Modifiers is null ? null : " with " + string.Join('+', mouse.Modifiers))}"),
+            { Text: { } text } => Quote(text),
+            _ => input.Key,
+        };
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"[{input.Seq}] {input.Time:O} {input.Source} {input.Kind} {what}{(input.FocusKey is null ? null : $" focus={input.FocusKey}")} frame={input.Frame}");
+    }
 
     /// <summary>
     /// One error of an <c>errors</c> result, from its JSON.

@@ -153,6 +153,11 @@ internal static class Package
                     }
                 }
 
+                if (!ContainsDevUi(archive, $"{folder}/RazorConsole.Cli.dll"))
+                {
+                    Add($"{folder}/RazorConsole.Cli.dll does not contain the dev UI's page. Run 'npm run build:devui' in website/ before the .NET build.");
+                }
+
                 foreach (var assembly in Assemblies)
                 {
                     if (!names.Contains($"{folder}/{assembly}"))
@@ -219,6 +224,20 @@ internal static class Package
 
         Console.WriteLine("  ok    package contents");
         return version;
+    }
+
+    // The page's files are embedded resources, whose names are plain text in the assembly.
+    private static bool ContainsDevUi(ZipArchive archive, string assembly)
+    {
+        if (archive.GetEntry(assembly) is not { } entry)
+        {
+            return false;
+        }
+
+        using var stream = entry.Open();
+        using var content = new MemoryStream();
+        stream.CopyTo(content);
+        return content.ToArray().AsSpan().IndexOf("RazorConsole.Cli.DevUi/index.html"u8) >= 0;
     }
 
     private static string? Read(ZipArchive archive, string name)

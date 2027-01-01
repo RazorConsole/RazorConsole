@@ -16,7 +16,7 @@ namespace RazorConsole.Cli.Host;
 /// Input goes through the endpoint's input queue, and the screen is the renderer's own canvas
 /// (<c>source: "renderer"</c>). There is no terminal, so PTY-only verbs fail with <c>terminal_layer_unavailable</c>.
 /// </remarks>
-internal sealed class AttachSession : HostSession
+internal class AttachSession : HostSession
 {
     public const string SessionKind = "attach";
 
@@ -27,20 +27,29 @@ internal sealed class AttachSession : HostSession
     private readonly int _pid;
     private readonly string _command;
     private readonly AppLayer _app;
+    private readonly AppDisplay _display;
     private readonly DateTimeOffset _attachedAt = DateTimeOffset.UtcNow;
     private int _width;
     private int _height;
     private long _frame;
 
     private AttachSession(string name, int pid, string stateDirectory)
-        : base(name)
+        : this(name, $"attached to pid {pid}", () => AppPairing.ForPid(stateDirectory, pid), graceElapsed: true)
     {
         _pid = pid;
-        _command = $"attached to pid {pid}";
-        _app = new AppLayer(
-            () => AppPairing.ForPid(stateDirectory, pid),
-            static () => true,
-            () => AppPairing.IsRunning(pid) ? null : ProcessExited());
+    }
+
+    /// <param name="name">The session name.</param>
+    /// <param name="command">What the session runs, for <c>list</c>.</param>
+    /// <param name="locate">Finds the app, which may be another process each time.</param>
+    /// <param name="graceElapsed">Whether an app without an endpoint will never have one.</param>
+    /// <param name="recorder">Records the app's screen, or <see langword="null"/> when nothing does.</param>
+    protected AttachSession(string name, string command, Func<DiagnosticsDiscoveryInfo?> locate, bool graceElapsed, SessionRecorder? recorder = null)
+        : base(name)
+    {
+        _command = command;
+        _display = new AppDisplay(locate, recorder);
+        _app = new AppLayer(locate, () => graceElapsed, () => HasExited ? ProcessExited() : null);
     }
 
     public override string Kind => SessionKind;
@@ -149,9 +158,17 @@ internal sealed class AttachSession : HostSession
         return new PasteResult(false);
     }
 
-    public override async Task<RawResult> RawAsync(string data, CancellationToken cancellationToken)
+    public override IMirrorSource? OpenMirror()
     {
-        await SendAsync(new InputParams(Data: data), cancellationToken).ConfigureAwait(false);
+        _display.Look();
+        return _display.IsUnsupported ? null : _display;
+    }
+
+    public override bool Runs(DiagnosticsDiscoveryInfo app) => app.Pid == _pid;
+
+    public override async Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null)
+    {
+        await SendAsync(new InputParams(Data: data, Source: source), cancellationToken).ConfigureAwait(false);
         return new RawResult(Encoding.UTF8.GetByteCount(data));
     }
 
@@ -169,7 +186,11 @@ internal sealed class AttachSession : HostSession
         return new MouseResult(mouse.X, mouse.Y);
     }
 
-    public override async ValueTask DisposeAsync() => await _app.DisposeAsync().ConfigureAwait(false);
+    public override async ValueTask DisposeAsync()
+    {
+        await _display.DisposeAsync().ConfigureAwait(false);
+        await _app.DisposeAsync().ConfigureAwait(false);
+    }
 
     public override DiagnosticsProtocolException ProcessExited()
     {

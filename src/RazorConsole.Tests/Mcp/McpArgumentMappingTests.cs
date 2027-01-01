@@ -257,6 +257,7 @@ public sealed class McpArgumentMappingTests
         Bind("stop_session", """{"session":"s1","timeout":"2s"}""").Request.ShouldBe(new StopRequest(null, TimeSpan.FromSeconds(2)));
         Bind("restart_session", """{"session":"s1"}""").Request.ShouldBe(new RestartRequest(null));
         Bind("resize_session", """{"session":"s1","cols":80,"rows":24}""").Request.ShouldBe(new ResizeRequest(80, 24));
+        Bind("list_apps", "{}").Request.ShouldBe(new AppsRequest());
         Bind("attach_app", """{"pid":1234,"name":"live"}""").Request.ShouldBe(new AttachRequest(1234, "live"));
         Bind("detach_session", """{"session":"a1"}""").Request.ShouldBe(new DetachRequest(null));
         Errors("attach_app", """{"pid":0}""").ShouldNotBeEmpty();

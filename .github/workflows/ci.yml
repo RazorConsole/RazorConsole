@@ -75,6 +75,9 @@ jobs:
       - name: Restore
         run: dotnet restore RazorConsole.slnx
 
+      - name: Build the CLI's dev UI
+        uses: $/.github/actions/build-dev-ui
+
       - name: Build
         run: dotnet build RazorConsole.slnx --configuration Release --no-restore
         
@@ -191,6 +194,9 @@ jobs:
       - name: Install Linux Native AOT prerequisites
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Build the CLI's dev UI
+        uses: $/.github/actions/build-dev-ui
 
       - name: Publish and package Native AOT apps
         shell: pwsh
@@ -432,9 +438,9 @@ jobs:
           # Check if any source code files were changed
           # Source code includes:
           # - .cs, .razor, .csproj, .props, .targets files
-          # - src/ directory
+          # - src/ directory, and the dev UI that the CLI embeds
           # - CI/CD workflows that affect package building
-          if echo "$CHANGED_FILES" | grep -qE '\.(cs|razor|csproj|props|targets)$|^src/|^\.github/workflows/(ci|release)\.yml'; then
+          if echo "$CHANGED_FILES" | grep -qE '\.(cs|razor|csproj|props|targets)$|^src/|^website/(devui|workbench)/|^\.github/workflows/(ci|release)\.yml'; then
             echo "source_changed=true" >> "$GITHUB_OUTPUT"
             echo "✓ Source code changes detected"
           else
@@ -460,6 +466,9 @@ jobs:
 
       - name: Restore
         run: dotnet restore RazorConsole.slnx
+
+      - name: Build the CLI's dev UI
+        uses: $/.github/actions/build-dev-ui
 
       - name: Build
         run: dotnet build RazorConsole.slnx --configuration Release --no-restore -p:VersionSuffix=$VersionSuffix -p:SourceRevisionId=${GITHUB_SHA}

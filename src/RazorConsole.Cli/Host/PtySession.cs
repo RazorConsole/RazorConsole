@@ -21,12 +21,11 @@ namespace RazorConsole.Cli.Host;
 /// effect of earlier input as far as the app has drawn it. Nothing else takes the lock; later waits run concurrently.
 /// The raw output is kept in an <see cref="OutputRing"/> fed by the terminal's raw output observer.
 /// </remarks>
-internal sealed class PtySession : HostSession
+internal sealed class PtySession : HostSession, IMirrorSource
 {
     public const string SessionKind = "pty";
 
     private const int TerminalRawOutputCapacity = 64 * 1024;
-    private const long DefaultRecordingMilliseconds = 30_000;
     private const int OutputTailLines = 40;
     private const string DefaultConfiguration = "Debug";
     private static readonly TimeSpan OutputGracePeriod = TimeSpan.FromSeconds(2);
@@ -84,6 +83,12 @@ internal sealed class PtySession : HostSession
 
     public PtyTerminal Terminal => _terminal;
 
+    OutputRing? IMirrorSource.Output => _output;
+
+    public (int Width, int Height) Size => (_terminal.Width, _terminal.Height);
+
+    public bool ReadSnapshot(OutputRing output, out PtyTerminalSnapshot snapshot) => _terminal.ReadSnapshot(() => output.End, out snapshot);
+
     public override SessionInfo Info => new(
         Name,
         SessionKind,
@@ -99,6 +104,9 @@ internal sealed class PtySession : HostSession
         Spec.Configuration);
 
     public override PtySession RequirePty(string verb) => this;
+
+    public override Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
+        => _recorder.RecordAsync(Name, _stateDirectory, parameters, cancellationToken);
 
     public override JsonElement AdjustAppResult(string method, JsonElement result)
     {
@@ -133,8 +141,11 @@ internal sealed class PtySession : HostSession
             };
         }
 
+        // Only for this start: a later restart builds, unless its caller did.
+        var build = !spec.NoBuild;
+        spec = spec with { NoBuild = false };
         var token = AppPairing.NewToken();
-        var (options, command) = await CreateOptionsAsync(spec, stateDirectory, token, cancellationToken).ConfigureAwait(false);
+        var (options, command) = await CreateOptionsAsync(spec, build, stateDirectory, token, cancellationToken).ConfigureAwait(false);
         var output = new OutputRing();
         var recorder = new SessionRecorder(options.Width, options.Height, time);
         options.RawOutputObserver = chars =>
@@ -196,9 +207,24 @@ internal sealed class PtySession : HostSession
     }
 
     /// <summary>
+    /// Kills the process but keeps the session, so that its files can be replaced before a restart.
+    /// </summary>
+    public Task HaltAsync(CancellationToken cancellationToken)
+        => WithLockAsync(
+            async () =>
+            {
+                await _terminal.DisposeAsync().ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>
     /// Kills the process and starts the same target again under the same name.
     /// </summary>
-    public async Task RestartAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    /// <param name="timeout">How long the first frame may take.</param>
+    /// <param name="build">Whether to build a project first.</param>
+    /// <param name="cancellationToken">Cancels the restart.</param>
+    public async Task RestartAsync(TimeSpan timeout, bool build, CancellationToken cancellationToken)
     {
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -206,7 +232,7 @@ internal sealed class PtySession : HostSession
             await _terminal.DisposeAsync().ConfigureAwait(false);
             await _app.ResetAsync().ConfigureAwait(false);
             var token = AppPairing.NewToken();
-            var (options, _) = await CreateOptionsAsync(Spec with { TimeoutMs = (long)timeout.TotalMilliseconds }, _stateDirectory, token, cancellationToken).ConfigureAwait(false);
+            var (options, _) = await CreateOptionsAsync(Spec with { TimeoutMs = (long)timeout.TotalMilliseconds }, build, _stateDirectory, token, cancellationToken).ConfigureAwait(false);
             var output = new OutputRing();
             options.RawOutputObserver = chars =>
             {
@@ -230,65 +256,6 @@ internal sealed class PtySession : HostSession
         }
 
         await WaitForFirstFrameAsync(cancellationToken, timeout).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Starts or stops a recording of the terminal, or saves its last stretch, as an asciinema file.
-    /// </summary>
-    /// <param name="parameters">What to do and where to write.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>What was done and, for a file, where it is.</returns>
-    public async Task<RecordResult> RecordAsync(RecordParams parameters, CancellationToken cancellationToken)
-    {
-        switch (parameters.Action)
-        {
-            case "start":
-                return await _recorder.StartAsync().ConfigureAwait(false)
-                    ? new RecordResult("start", null, 0, 0, 0, Recording: true, Truncated: false)
-                    : throw InvalidParams("A recording is already running; stop it first.");
-
-            case "stop":
-            {
-                var document = await _recorder.StopAsync().ConfigureAwait(false) ?? throw InvalidParams("No recording is running; start one first.");
-                return await WriteRecordingAsync("stop", document, parameters.Path, cancellationToken).ConfigureAwait(false);
-            }
-
-            case "save":
-            {
-                var last = TimeSpan.FromMilliseconds(parameters.LastMs ?? DefaultRecordingMilliseconds);
-                if (last <= TimeSpan.Zero || last > SessionRecorder.RingAge)
-                {
-                    throw InvalidParams("last must be greater than 0 and at most 10 minutes.");
-                }
-
-                var document = await _recorder.SaveLastAsync(last).ConfigureAwait(false);
-                return await WriteRecordingAsync("save", document, parameters.Path, cancellationToken).ConfigureAwait(false);
-            }
-
-            default:
-                throw InvalidParams("action must be start, stop or save.");
-        }
-    }
-
-    private async Task<RecordResult> WriteRecordingAsync(string action, CastDocument document, string? path, CancellationToken cancellationToken)
-    {
-        if (path is not null && !Path.IsPathRooted(path))
-        {
-            throw InvalidParams("The recording path must be absolute.");
-        }
-
-        var file = path ?? Path.Combine(_stateDirectory, "recordings", $"{Name}-{_time.GetUtcNow():yyyyMMdd'T'HHmmss'Z'}.cast");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllTextAsync(file, document.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            throw InvalidParams($"Cannot write the recording to '{file}': {ex.Message}");
-        }
-
-        return new RecordResult(action, file, document.Duration.TotalSeconds, document.Events, new FileInfo(file).Length, _recorder.IsRecording, document.Truncated);
     }
 
     public Task<ResizeResult> ResizeAsync(int width, int height, CancellationToken cancellationToken)
@@ -338,7 +305,12 @@ internal sealed class PtySession : HostSession
             },
             cancellationToken);
 
-    public override Task<RawResult> RawAsync(string data, CancellationToken cancellationToken)
+    public override IMirrorSource? OpenMirror() => this;
+
+    public override bool Runs(DiagnosticsDiscoveryInfo app)
+        => string.Equals(app.SessionToken, _token, StringComparison.Ordinal) || _app.Describe().Pid == app.Pid;
+
+    public override Task<RawResult> RawAsync(string data, CancellationToken cancellationToken, string? source = null)
         => InputAsync(
             async () =>
             {
@@ -608,6 +580,7 @@ internal sealed class PtySession : HostSession
 
     private static async Task<(PtyTerminalOptions Options, string Command)> CreateOptionsAsync(
         StartParams spec,
+        bool build,
         string stateDirectory,
         string token,
         CancellationToken cancellationToken)
@@ -654,7 +627,11 @@ internal sealed class PtySession : HostSession
                 }
 
                 var configuration = string.IsNullOrWhiteSpace(spec.Configuration) ? DefaultConfiguration : spec.Configuration;
-                await BuildProjectAsync(spec.TargetPath, spec.Framework, configuration, cancellationToken).ConfigureAwait(false);
+                if (build)
+                {
+                    await BuildProjectAsync(spec.TargetPath, spec.Framework, configuration, cancellationToken).ConfigureAwait(false);
+                }
+
                 options.FileName = DotnetLocator.Resolve();
 
                 // The directory picks the SDK (global.json, a version manager's shim), so the run uses the project's
@@ -687,7 +664,7 @@ internal sealed class PtySession : HostSession
         return (options, string.Join(' ', options.Arguments.Prepend(options.FileName).Select(Quote)));
     }
 
-    private static string Quote(string argument)
+    internal static string Quote(string argument)
         => argument.Length > 0 && !argument.Any(static c => char.IsWhiteSpace(c) || c == '"')
             ? argument
             : "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
@@ -723,8 +700,21 @@ internal sealed class PtySession : HostSession
         return arguments;
     }
 
-    // Builds outside the terminal, so build output never shows up as the app's screen.
     private static async Task BuildProjectAsync(string project, string? framework, string configuration, CancellationToken cancellationToken)
+    {
+        var (exitCode, output) = await RunBuildAsync(project, framework, configuration, cancellationToken).ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            throw new DiagnosticsProtocolException(
+                DiagnosticsErrorCodes.Internal,
+                $"dotnet build failed with exit code {exitCode}.{Environment.NewLine}{output}");
+        }
+    }
+
+    /// <summary>
+    /// Builds a project outside the terminal, so build output never shows up as the app's screen.
+    /// </summary>
+    internal static Task<(int ExitCode, string Tail)> RunBuildAsync(string project, string? framework, string configuration, CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo(DotnetLocator.Resolve())
         {
@@ -740,13 +730,7 @@ internal sealed class PtySession : HostSession
             startInfo.ArgumentList.Add(argument);
         }
 
-        var (exitCode, output) = await RunCapturedAsync(startInfo, BuildTimeout, "dotnet build", cancellationToken).ConfigureAwait(false);
-        if (exitCode != 0)
-        {
-            throw new DiagnosticsProtocolException(
-                DiagnosticsErrorCodes.Internal,
-                $"dotnet build failed with exit code {exitCode}.{Environment.NewLine}{output}");
-        }
+        return RunCapturedAsync(startInfo, BuildTimeout, "dotnet build", cancellationToken);
     }
 
     /// <summary>

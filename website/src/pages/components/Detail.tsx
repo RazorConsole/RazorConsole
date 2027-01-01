@@ -4,7 +4,7 @@ import { ComponentPreview } from "@/components/components/ComponentPreview"
 import { cn, getCategoryBadgeColor, getFullSitePath, getPageUrl } from "@/lib/utils"
 import ApiSection from "@/components/components/ApiSection"
 import ParametersTable from "@/components/components/ParametersTable"
-import type { MetaFunction, LoaderFunctionArgs } from "react-router";
+import type { MetaFunction, LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 
 export const meta: MetaFunction<typeof loader> = ({ data, location }) => {
@@ -47,6 +47,12 @@ export async function loader({ params }: LoaderFunctionArgs) {
   if (!component) throw new Response("Not Found", { status: 404 });
   return { component };
 }
+
+// The page's data depends on the component only, not on the ?view= of its preview.
+export function shouldRevalidate({ currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+  return currentUrl.pathname === nextUrl.pathname ? false : defaultShouldRevalidate
+}
+
 export default function ComponentDetail() {
   const { component } = useLoaderData<typeof loader>();
 

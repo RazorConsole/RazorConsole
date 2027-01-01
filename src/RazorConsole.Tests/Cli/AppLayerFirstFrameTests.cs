@@ -183,7 +183,7 @@ public sealed class AppLayerFirstFrameTests : IAsyncDisposable
                             await Task.Delay(Timeout.Infinite, cancellationToken);
                         }
 
-                        await connection.WriteAsync(DiagnosticsMessage.Failure(id, DiagnosticsEndpointService.NotRenderedYet().ToError()), cancellationToken);
+                        await connection.WriteAsync(DiagnosticsMessage.Failure(id, DiagnosticsQueryHandler.NotRenderedYet().ToError()), cancellationToken);
                     }
                     else
                     {

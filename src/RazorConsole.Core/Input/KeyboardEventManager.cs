@@ -23,7 +23,7 @@ internal sealed class KeyboardEventManager
     private readonly IRenderEventDispatcher _dispatcher;
     private readonly ILogger<KeyboardEventManager> _logger;
     // The text of the focused element, by node identity: it keeps its text when a render moves the element, and starts
-    // again from the element's value once the focus moves away.
+    // again from the element's value once the focus moves away or the app gives the element another value.
     private TextBuffer? _buffer;
     private readonly ScrollInputNavigator? _scroll;
 
@@ -141,7 +141,8 @@ internal sealed class KeyboardEventManager
     {
         if (target.Events.TryGetEvent("oninput", out var inputEvent))
         {
-            await DispatchAsync(target, inputEvent, new ChangeEventArgs { Value = GetBuffer(target).ToString() }, token).ConfigureAwait(false);
+            var value = GetBuffer(target).BeginDispatch();
+            await DispatchAsync(target, inputEvent, new ChangeEventArgs { Value = value }, token).ConfigureAwait(false);
         }
     }
 
@@ -154,7 +155,7 @@ internal sealed class KeyboardEventManager
             return;
         }
 
-        var value = GetBuffer(target).ToString();
+        var value = GetBuffer(target).Text.ToString();
 
         if (target.Events.TryGetEvent("onclick", out var clickEvent))
         {
@@ -207,7 +208,7 @@ internal sealed class KeyboardEventManager
 
     private bool ApplyKeyToBuffer(VNode target, ConsoleKeyInfo keyInfo)
     {
-        var buffer = GetBuffer(target);
+        var buffer = GetBuffer(target).Text;
         if (keyInfo.Key == ConsoleKey.Backspace)
         {
             if (buffer.Length == 0)
@@ -228,18 +229,75 @@ internal sealed class KeyboardEventManager
         return true;
     }
 
-    private StringBuilder GetBuffer(VNode target)
+    private TextBuffer GetBuffer(VNode target)
     {
+        var value = target.Attributes.GetValueOrDefault("value") ?? string.Empty;
         if (Volatile.Read(ref _buffer) is not { } buffer || buffer.NodeId != target.ID)
         {
-            buffer = new TextBuffer(target.ID, new StringBuilder(target.Attributes.GetValueOrDefault("value") ?? string.Empty));
+            buffer = new TextBuffer(target.ID, value);
             Volatile.Write(ref _buffer, buffer);
         }
+        else
+        {
+            buffer.Follow(value);
+        }
 
-        return buffer.Text;
+        return buffer;
     }
 
-    private sealed record TextBuffer(string NodeId, StringBuilder Text);
+    private sealed class TextBuffer(string nodeId, string value)
+    {
+        // An element that never renders what is typed would keep every text.
+        private const int MaxUnrendered = 256;
+
+        // Texts sent to the app that the element has not rendered yet, oldest first.
+        private readonly List<string> _unrendered = [];
+        private string _rendered = value;
+
+        public string NodeId { get; } = nodeId;
+
+        public StringBuilder Text { get; } = new(value);
+
+        public string BeginDispatch()
+        {
+            var text = Text.ToString();
+            if (_unrendered.Count == MaxUnrendered)
+            {
+                _unrendered.RemoveAt(0);
+            }
+
+            _unrendered.Add(text);
+            return text;
+        }
+
+        // Renders lag behind the keys, so a new value can be the text of an earlier key: the keys typed since then stay.
+        // Any other value is the app's own, such as the empty text after a submit, and replaces what was typed.
+        public void Follow(string rendered)
+        {
+            if (Text.Equals(rendered.AsSpan()))
+            {
+                _rendered = rendered;
+                _unrendered.Clear();
+                return;
+            }
+
+            if (string.Equals(rendered, _rendered, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _rendered = rendered;
+            var echo = _unrendered.IndexOf(rendered);
+            if (echo >= 0)
+            {
+                _unrendered.RemoveRange(0, echo + 1);
+                return;
+            }
+
+            _unrendered.Clear();
+            Text.Clear().Append(rendered);
+        }
+    }
 
     private static TerminalKeyboardEventArgs CreateKeyboardEventArgs(ConsoleKeyInfo keyInfo, string eventName)
     {

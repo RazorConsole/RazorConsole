@@ -5,7 +5,7 @@ One install gives a coding agent two RazorConsole skills and the RazorConsole MC
 | Skill | Use |
 | --- | --- |
 | `razorconsole` | Building RazorConsole apps. The agent reads [llms.txt](https://razorconsole.com/llms.txt) and the page for the component it uses before writing code, and never guesses names or parameters. |
-| `razorconsole-inspect` | Running and verifying apps: the MCP loop (`start_session`, `wait_for`, `screenshot`, `get_tree`, actions, `assert`), the command-line equivalents, and `RazorConsole.Testing`. |
+| `razorconsole-inspect` | Running and verifying apps: the MCP loop (`start_session`, `wait_for`, `screenshot`, `get_tree`, actions, `assert`), the command-line equivalents, working in the user's `razorconsole dev` session with hot reload, and `RazorConsole.Testing`. |
 
 The MCP server is `razorconsole mcp`; see the [Command-Line Tool guide](https://razorconsole.com/blog/cli/#mcp-server).
 
@@ -31,6 +31,8 @@ The MCP server is `razorconsole mcp`; see the [Command-Line Tool guide](https://
    ```
 
 2. An agent client from the list below.
+
+To work on an app together with the agent, run `razorconsole dev --open` in its directory. It shows the app in the terminal and in the [workbench](https://razorconsole.com/blog/cli/#workbench) in your browser, and updates it while it runs when you or the agent save a file.
 
 The app-layer tools (`get_tree`, `find_elements`, clicking an element) need the app to be a Development or Debug build.
 

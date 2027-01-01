@@ -1,0 +1,585 @@
+/* The palette of razorconsole.com: slate, with blue to violet for the brand and violet for what is selected. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8fafc, #020617);
+  --surface: light-dark(#ffffff, #0b1120);
+  --fg: light-dark(#0f172a, #f1f5f9);
+  --muted: light-dark(#64748b, #94a3b8);
+  --border: light-dark(#e2e8f0, #1e293b);
+  --hover: light-dark(#f1f5f9, #1e293b);
+  --accent: light-dark(#7c3aed, #a78bfa);
+  --selected: light-dark(#f5f3ff, rgb(139 92 246 / 16%));
+  --brand: linear-gradient(to right, light-dark(#2563eb, #60a5fa), light-dark(#7c3aed, #a78bfa));
+  --running: light-dark(#15803d, #4ade80);
+  --error: light-dark(#b91c1c, #fca5a5);
+  --mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Code", Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-color: light-dark(#cbd5e1, #334155) transparent;
+  scrollbar-width: thin;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px/1.45 ui-sans-serif,
+    system-ui,
+    sans-serif;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+.devui {
+  display: grid;
+  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.devui-header {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* The website's logo, filled with the brand's colors like in its header. */
+.devui-logo {
+  width: 34px;
+  height: 24px;
+  background: linear-gradient(to bottom right, light-dark(#2563eb, #22d3ee), light-dark(#9333ea, #a855f7), light-dark(#6b21a8, #7e22ce));
+  mask: url("../../src/assets/icons/icon.svg") no-repeat center / contain;
+}
+
+.devui-header h1 {
+  background: var(--brand);
+  background-clip: text;
+  color: transparent;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+.devui-product {
+  margin-right: auto;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.devui-header a {
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.devui-header a:hover {
+  color: var(--accent);
+}
+
+.devui :is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.devui-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.devui-button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.devui-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.devui-ghost {
+  border-color: transparent;
+}
+
+.devui-danger {
+  color: var(--error);
+}
+
+.devui-button svg {
+  width: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.devui aside {
+  overflow: auto;
+  padding: 16px 12px;
+  border-right: 1px solid var(--border);
+}
+
+.devui nav + nav {
+  margin-top: 24px;
+}
+
+.devui nav h2 {
+  margin-bottom: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.devui nav p {
+  padding: 4px 10px;
+}
+
+.devui nav button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.devui nav button:hover {
+  background: var(--hover);
+}
+
+.devui nav button[aria-current="true"] {
+  background: var(--selected);
+}
+
+.devui nav button[aria-current="true"] .devui-name {
+  color: var(--accent);
+}
+
+.devui nav button .devui-muted {
+  grid-column: 2;
+}
+
+.devui-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devui-muted {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.devui-dot {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--running);
+  border-radius: 50%;
+}
+
+.devui-dot[data-state="running"] {
+  background: var(--running);
+}
+
+.devui-dot[data-state="exited"] {
+  border-color: var(--muted);
+}
+
+.devui main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.devui-banner {
+  flex: none;
+  max-height: 40vh;
+  margin: 16px 16px 0;
+  padding: 10px 14px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  color: var(--error);
+  white-space: pre-wrap;
+}
+
+.devui-empty {
+  padding: 16px;
+}
+
+.devui-start {
+  display: grid;
+  gap: 10px;
+  margin: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.devui-start h2 {
+  color: var(--fg);
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.devui-start code {
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.devui-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+}
+
+.devui-session > .devui-banner {
+  margin: 0;
+}
+
+.devui-session > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.devui-session h2 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.devui-state {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.devui-state[data-state="running"] {
+  background: color-mix(in srgb, var(--running) 12%, transparent);
+  color: var(--running);
+}
+
+.devui-command {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devui-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, var(--split)) 16px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.devui-card {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+}
+
+/* A stage for the window, which seldom has the shape of the page: dots, and a glow in the brand's colors. */
+.devui-screen {
+  --titlebar: 34px;
+  --inset: 8px;
+  --margin: 24px;
+  --edge: calc(var(--margin) + var(--inset) + 2px);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--margin);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle, light-dark(rgb(100 116 139 / 22%), rgb(148 163 184 / 14%)) 1px, transparent 1.5px) center / 20px 20px,
+    radial-gradient(ellipse 60% 55% at 28% 25%, light-dark(rgb(59 130 246 / 16%), rgb(37 99 235 / 22%)), transparent),
+    radial-gradient(ellipse 60% 55% at 74% 78%, light-dark(rgb(139 92 246 / 18%), rgb(124 58 237 / 24%)), transparent),
+    var(--surface);
+}
+
+/* The most that the screen can take: the stage without its margin and the window's title bar, padding and border. */
+.devui-room {
+  position: absolute;
+  inset: calc(var(--edge) + var(--titlebar)) var(--edge) var(--edge);
+  visibility: hidden;
+}
+
+/* As large as the screen in it. The terminal is dark in both themes, because most apps are made for that. */
+.devui-window {
+  position: relative;
+  width: fit-content;
+  min-width: min(260px, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: visible;
+  border-color: light-dark(rgb(15 23 42 / 25%), rgb(255 255 255 / 12%));
+  background: #1e1e1e;
+  box-shadow:
+    0 2px 6px rgb(15 23 42 / 18%),
+    0 18px 44px -8px light-dark(rgb(49 46 129 / 35%), rgb(0 0 0 / 70%));
+  color: #cbd5e1;
+}
+
+.devui-titlebar {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: var(--titlebar);
+  padding: 0 8px 0 14px;
+  border-radius: 11px 11px 0 0;
+  background: #2d2d2d;
+  color: #a3adbb;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.devui-titlebar > :nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.devui-titlebar > :last-child {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.devui-size {
+  position: relative;
+}
+
+.devui-size button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.devui-size button:hover,
+.devui-size button[aria-expanded="true"] {
+  background: #404040;
+  color: #f1f5f9;
+}
+
+.devui-size svg {
+  width: 12px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+}
+
+.devui-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 6px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #2d2d2d;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.devui-menu > button {
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.devui-menu button[aria-pressed="true"] {
+  color: #a78bfa;
+}
+
+.devui-menu form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 8px 4px;
+  border-top: 1px solid #404040;
+}
+
+.devui-menu input {
+  width: 58px;
+  padding: 4px 6px;
+  border: 1px solid #4b5563;
+  border-radius: 5px;
+  background: #1e1e1e;
+  color: #f1f5f9;
+  font: inherit;
+}
+
+.devui-splitter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.devui-splitter::after {
+  position: absolute;
+  inset: calc(50% - 20px) 6px;
+  border-radius: 2px;
+  background: var(--border);
+  content: "";
+  transition: background-color 0.15s;
+}
+
+.devui-splitter:is(:hover, :active, :focus-visible)::after {
+  background: var(--accent);
+}
+
+.devui-splitter:focus-visible {
+  outline: none;
+}
+
+.devui-lights {
+  display: flex;
+  gap: 6px;
+}
+
+.devui-lights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f56;
+}
+
+.devui-lights i:nth-child(2) {
+  background: #ffbd2e;
+}
+
+.devui-lights i:nth-child(3) {
+  background: #27c93f;
+}
+
+.devui-terminal {
+  display: grid;
+  justify-content: center;
+  padding: var(--inset);
+}
+
+.devui-exit {
+  overflow: auto;
+  padding: 16px;
+  background: var(--surface);
+}
+
+.devui-exit h3 {
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.devui-exit pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .devui {
+    grid-template-rows: 56px auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .devui aside {
+    max-height: 24vh;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .devui-session {
+    padding: 12px;
+  }
+
+  .devui-columns {
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .devui-splitter {
+    display: none;
+  }
+
+  .devui-screen {
+    --margin: 14px;
+  }
+}

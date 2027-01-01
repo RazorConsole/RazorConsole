@@ -27,7 +27,7 @@ public sealed class AppLayerTests : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static string AppPath => Path.Combine(AppContext.BaseDirectory, "RazorConsole.Tests.PtyApp.dll");
+    private static string AppPath => TestApps.PathOf("RazorConsole.Tests.PtyApp");
 
     public async ValueTask DisposeAsync()
     {
@@ -93,9 +93,24 @@ public sealed class AppLayerTests : IAsyncDisposable
             at.Data!.Value.GetProperty("cell").GetProperty("text").GetString().ShouldNotBeNull();
             at.Data!.Value.GetProperty("stack").GetArrayLength().ShouldBeGreaterThan(0);
 
+            // The tree is there before its frame has been written to the terminal.
             var stats = await operations.ExecuteAsync(new StatsRequest(), options, Token);
-            Succeeded(stats);
+            await WaitUntilAsync(
+                async () =>
+                {
+                    stats = await operations.ExecuteAsync(new StatsRequest(), options, Token);
+                    Succeeded(stats);
+                    return stats.Data!.Value.GetProperty("presented").GetInt64() > 0;
+                },
+                "the first presented frame");
             stats.Data!.Value.GetProperty("pipeline").GetString().ShouldBe("WidgetLayout");
+            stats.Data!.Value.GetProperty("layouts").GetInt64().ShouldBeGreaterThan(0);
+
+            var elements = await operations.ExecuteAsync(new ElementsRequest(VisibleOnly: true), options, Token);
+            Succeeded(elements);
+            elements.Text.ShouldNotBeNull().ShouldContain("* hook:save");
+
+            Succeeded(await operations.ExecuteAsync(new EventsRequest(null, false), options, Token));
 
             var focus = await operations.ExecuteAsync(new FocusRequest(FocusAction.List, null), options, Token);
             Succeeded(focus);

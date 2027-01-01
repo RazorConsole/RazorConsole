@@ -35,9 +35,9 @@ internal sealed class McpServerHost
 
         Results are JSON: {"ok":true,...} or, with isError, {"ok":false,"error":{"code","message","data"}}. Useful codes: element_not_found and ambiguous_selector (fix the selector; ambiguous lists candidates), timeout (data.screen is the screen when it gave up), process_exited (data.outputTail is where .NET prints a crash), session_not_found, host_unavailable (run doctor), terminal_layer_unavailable (an attached session has no terminal). assert answers passed:false instead of failing.
 
-        Selectors are `<kind>:<value>`: hook:<name> (most stable), focus:<key>, key:<key>, id:<id>, text:<substring>, text~:<regex>, tag:<name>[attr=value], path:/0/2/1. The tree, find, inspect, focus, route, errors and logs tools need the app layer: an app run in Development or Debug.
+        Selectors are `<kind>:<value>`: hook:<name> (most stable), focus:<key>, key:<key>, id:<id>, text:<substring>, text~:<regex>, tag:<name>[attr=value], path:/0/2/1. The tree, find, elements, inspect, focus, route, errors, events and logs tools need the app layer: an app run in Development or Debug.
 
-        Long results are cut and carry a `truncated` array that says what was cut and how to get the rest. get_logs, get_errors and get_output page with `since` and `next`.
+        Long results are cut and carry a `truncated` array that says what was cut and how to get the rest. get_logs, get_errors, get_events and get_output page with `since` and `next`.
 
         Waits and asserts always have a timeout (default 10s, at most 5 minutes). A cancelled call stops the operation.
         """;

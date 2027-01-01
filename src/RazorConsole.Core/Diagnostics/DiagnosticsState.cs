@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using RazorConsole.Core.Input;
 using RazorConsole.Core.Layout;
 using RazorConsole.Core.Rendering;
 using RazorConsole.Core.Vdom;
@@ -16,10 +17,11 @@ namespace RazorConsole.Core.Diagnostics;
 /// registered or created. The renderer knows nothing about it: <see cref="DiagnosticsSnapshotObserver"/> fills it from
 /// the renderer's snapshots, and <see cref="DiagnosticsFrameObserver"/> records the frames the display presents.
 /// </remarks>
-internal sealed class DiagnosticsState
+internal sealed class DiagnosticsState : IInputObserver
 {
     public const int ErrorCapacity = 50;
     public const int LogCapacity = 1000;
+    public const int InputCapacity = 500;
 
     private readonly long _startedTimestamp = Stopwatch.GetTimestamp();
     private readonly ConditionalWeakTable<Exception, object?> _recordedErrors = [];
@@ -27,6 +29,10 @@ internal sealed class DiagnosticsState
     private TerminalFrame? _presentedFrame;
     private long _frameSequence;
     private long _deliveredFrames;
+    private long _presentedFrames;
+    private long _presentedSequence;
+    private TaskCompletionSource? _nextPresented;
+    private readonly ConditionalWeakTable<FrameSource, StrongBox<long>> _sequences = [];
 
     /// <summary>
     /// Gets the number of render snapshots delivered to the observer. Snapshots replaced before delivery and the ones
@@ -35,6 +41,35 @@ internal sealed class DiagnosticsState
     public long Frames => Interlocked.Read(ref _deliveredFrames);
 
     public void RecordDeliveredFrame() => Interlocked.Increment(ref _deliveredFrames);
+
+    /// <summary>Gets the number of frames the display wrote to the terminal, repaints without a new render included.</summary>
+    public long PresentedFrames => Interlocked.Read(ref _presentedFrames);
+
+    /// <summary>Gets the sequence of the published frame on screen, or 0 when none of them was presented yet.</summary>
+    public long PresentedSequence => Interlocked.Read(ref _presentedSequence);
+
+    /// <summary>Reads how many layouts ran; set when the renderer is observed.</summary>
+    public Func<long>? LayoutCount { get; set; }
+
+    /// <summary>Reads the terminal's size; set when the renderer is observed.</summary>
+    public Func<(int Width, int Height)?>? TerminalSize { get; set; }
+
+    /// <summary>Reads which element has focus; set when the app's focus manager is known.</summary>
+    public Func<string?>? FocusedKey { get; set; }
+
+    /// <summary>
+    /// Gets the input the app received. Mouse moves are left out: a terminal reports one for every cell the pointer
+    /// crosses, which would push everything else out.
+    /// </summary>
+    public DiagnosticsRing<DiagnosticsInputEntry> Inputs { get; } = new(InputCapacity);
+
+    void IInputObserver.OnInput(TerminalInputEvent inputEvent, InputSource source)
+    {
+        if (inputEvent is not MouseInputEvent { Mouse.Kind: TerminalMouseKind.Move })
+        {
+            Inputs.Add(new DiagnosticsInputEntry(DateTimeOffset.UtcNow, source, inputEvent, PresentedSequence, FocusedKey?.Invoke()));
+        }
+    }
 
     public DiagnosticsRing<DiagnosticsErrorEntry> Errors { get; } = new(ErrorCapacity);
 
@@ -51,7 +86,42 @@ internal sealed class DiagnosticsState
     /// Records the frame the display presented last, so a request reads the display's own cells instead of painting
     /// the widgets again.
     /// </summary>
-    public void RecordPresentedFrame(TerminalFrame frame) => Volatile.Write(ref _presentedFrame, frame);
+    public void RecordPresentedFrame(TerminalFrame frame)
+    {
+        Volatile.Write(ref _presentedFrame, frame);
+        Interlocked.Increment(ref _presentedFrames);
+        Interlocked.Exchange(ref _nextPresented, null)?.TrySetResult();
+        if (frame.Source is { } source && _sequences.TryGetValue(source, out var sequence))
+        {
+            Interlocked.Exchange(ref _presentedSequence, sequence.Value);
+        }
+    }
+
+    /// <summary>Gets the frame the display wrote to the terminal last.</summary>
+    public TerminalFrame? PresentedFrame => Volatile.Read(ref _presentedFrame);
+
+    /// <summary>
+    /// Waits until <see cref="PresentedFrames"/> is no longer <paramref name="seen"/>, for at most
+    /// <paramref name="timeout"/>, and returns it.
+    /// </summary>
+    public async Task<long> WaitForPresentedFrameAsync(long seen, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (PresentedFrames == seen)
+        {
+            // Continuations run elsewhere: the display completes this while it presents.
+            var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            next = Interlocked.CompareExchange(ref _nextPresented, next, null) ?? next;
+
+            // A frame between the first look and the exchange completed nothing.
+            if (PresentedFrames == seen)
+            {
+                await next.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        return PresentedFrames;
+    }
 
     /// <summary>
     /// Publishes the tree and layout of one frame with a single reference swap, so readers never mix two frames.
@@ -70,6 +140,17 @@ internal sealed class DiagnosticsState
         {
             PresentedCanvas = PresentedCanvasFor,
         };
+        if (source is not null)
+        {
+            _sequences.AddOrUpdate(source, new StrongBox<long>(frame.Sequence));
+
+            // The display can present a source before its snapshot reaches this observer.
+            if (ReferenceEquals(Volatile.Read(ref _presentedFrame)?.Source, source))
+            {
+                Interlocked.Exchange(ref _presentedSequence, frame.Sequence);
+            }
+        }
+
         Volatile.Write(ref _latestFrame, frame);
         return frame;
     }
@@ -177,3 +258,18 @@ internal sealed record DiagnosticsErrorEntry(
     string Type,
     string Message,
     string Details);
+
+/// <summary>
+/// One input event the app received.
+/// </summary>
+/// <param name="Timestamp">When it was dispatched, in UTC.</param>
+/// <param name="Source">Where it came from.</param>
+/// <param name="Event">The event.</param>
+/// <param name="Frame">The published frame on screen then, which a mouse event is hit-tested against.</param>
+/// <param name="FocusKey">The key of the element that had focus.</param>
+internal sealed record DiagnosticsInputEntry(
+    DateTimeOffset Timestamp,
+    InputSource Source,
+    TerminalInputEvent Event,
+    long Frame,
+    string? FocusKey);

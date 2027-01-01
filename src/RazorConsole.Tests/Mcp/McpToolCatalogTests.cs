@@ -14,7 +14,7 @@ public sealed class McpToolCatalogTests
     private static readonly string[] ExpectedTools =
     [
         // Sessions
-        "start_session", "list_sessions", "session_info", "stop_session", "restart_session", "resize_session", "attach_app", "detach_session",
+        "start_session", "list_sessions", "session_info", "stop_session", "restart_session", "resize_session", "list_apps", "attach_app", "detach_session",
         // Input
         "send_keys", "type_text", "paste_text", "send_raw", "click", "mouse",
         // Screen
@@ -22,7 +22,7 @@ public sealed class McpToolCatalogTests
         // Wait and assert
         "wait_for", "assert",
         // App layer
-        "get_tree", "find_elements", "inspect_element", "inspect_at", "get_focus", "set_focus", "get_route", "navigate", "get_errors", "get_logs", "get_stats",
+        "get_tree", "find_elements", "get_elements", "inspect_element", "inspect_at", "get_focus", "set_focus", "get_route", "navigate", "get_errors", "get_logs", "get_events", "get_stats",
         // Environment
         "doctor",
     ];
@@ -31,7 +31,7 @@ public sealed class McpToolCatalogTests
 
     private static readonly string[] Changes = ["start_session", "resize_session", "attach_app", "detach_session", "set_focus", "doctor", "record_start", "record_stop", "save_recording", "render_recording"];
 
-    private static readonly string[] Unscoped = ["start_session", "list_sessions", "attach_app", "doctor", "render_recording"];
+    private static readonly string[] Unscoped = ["start_session", "list_sessions", "list_apps", "attach_app", "doctor", "render_recording"];
 
     [Fact]
     public async Task ToolsList_IsExactlyTheDocumentedCatalog()
