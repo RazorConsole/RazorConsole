@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import unicode11 from "@xterm/addon-unicode11"
+import graphemes from "@xterm/addon-unicode-graphemes"
 import headless from "@xterm/headless"
 import type { IBufferCell, Terminal } from "@xterm/headless"
+import { applyCellWidths } from "../src/cellWidths"
 
 type Fixture = { cols: number; rows: number; frames: { ansi: string; rows: string[][] }[] }
 
@@ -43,8 +44,7 @@ test("xterm.js shows every frame as the .NET emulator does", async () => {
     allowProposedApi: true,
     convertEol: true,
   })
-  terminal.loadAddon(new unicode11.Unicode11Addon())
-  terminal.unicode.activeVersion = "11"
+  applyCellWidths(terminal, new graphemes.UnicodeGraphemesAddon())
 
   assert.ok(fixture.frames.length > 0)
   for (const [index, frame] of fixture.frames.entries()) {
