@@ -176,6 +176,7 @@ The left side lists the sessions. The middle shows the terminal of the selected 
 | Screenshot | The screen as an image. |
 
 - **Size**: the terminal is scaled to the page, which does not change the app. To give the app another number of columns and rows, click the size in the terminal's title bar: fit it to the window, pick a common size, or type one. `resize` does the same. An attached app keeps the size of its own terminal. Drag the bar between the terminal and the panels to divide the page.
+- **Copy**: select text by dragging, with Shift held if the app uses the mouse, and press `Ctrl+Shift+C`. On Windows `Ctrl+C` copies too while text is selected, and on macOS use `Cmd+C`. Otherwise `Ctrl+C` goes to the app.
 - **Restart** and **Stop** do what the commands do; an attached app has **Detach** instead, which leaves it running. When an app has exited, the page shows its exit code, its last errors and the end of its output.
 - The button at the top right switches between the system's theme, light and dark.
 - All projects share one session host, so the page lists the sessions of all of them. Set `RAZORCONSOLE_CLI_HOME` to another directory to keep one apart.
