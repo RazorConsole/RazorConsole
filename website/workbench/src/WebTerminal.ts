@@ -1,5 +1,6 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
+import { attachCopyShortcuts } from "./copyShortcuts"
 import type { CellRect } from "./diagnostics"
 import { MAX_FONT_SIZE, MIN_FONT_SIZE, fitCells, fitFontSize } from "./fontSize"
 import { attachTerminalInput } from "./terminalInput"
@@ -70,6 +71,7 @@ export class WebTerminal {
     terminal.loadAddon(new Unicode11Addon())
     terminal.unicode.activeVersion = "11"
     terminal.open(this.host)
+    attachCopyShortcuts(terminal)
     this.fit()
 
     const observer = new ResizeObserver(() => this.fit())

@@ -10,7 +10,7 @@ Mouse coordinates are terminal cells, not browser pixels.
 ## Automated checks
 
 From `website`, run `npm ci` and `npm run test:workbench` for input ordering,
-single delivery, disposal, recovery after a failed dispatch, font fitting, the log cursor of the panels, and a comparison of xterm.js with
+single delivery, disposal, recovery after a failed dispatch, copy shortcuts, font fitting, the log cursor of the panels, and a comparison of xterm.js with
 the .NET terminal emulator over the same ANSI frames.
 
 The frames are in `workbench/tests/fixtures/ansi-frames.json`. `WebTerminalFixtureTests` in `src/RazorConsole.Tests`
@@ -40,7 +40,8 @@ input. The log is intentionally local and contains test input; do not enter secr
 This is a manual browser fixture, not an automated browser end-to-end assertion.
 SGR mouse encoding is enabled; legacy binary mouse reports are not supported by
 this bridge. Native browser clipboard handling is left to xterm (no duplicate
-clipboard injection). Disposing a preview removes listeners/timers and unregisters
+clipboard injection). On Windows, Ctrl+C copies and clears a selection, and a second
+Ctrl+C reaches the app; on Linux it always reaches the app. Ctrl+Shift+C copies on both. Disposing a preview removes listeners/timers and unregisters
 its .NET renderer.
 
 ## Quick Start tutorial browser check
