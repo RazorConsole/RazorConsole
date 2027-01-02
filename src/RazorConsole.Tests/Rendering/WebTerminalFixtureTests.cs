@@ -28,7 +28,7 @@ public sealed class WebTerminalFixtureTests
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // Two cells each, written at even columns, so a write never covers half of a wide grapheme.
-    private static readonly string[] Texts = ["ab", "# ", "  ", "工", "é1", "👋", "✅", "│─"];
+    private static readonly string[] Texts = ["ab", "# ", "  ", "工", "é1", "👋", "✅", "│─", "🫠", "🫡", "✌️", "❤️", "👍🏽", "👨‍👩‍👧"];
 
     [Fact]
     public async Task Fixture_MatchesTheEncoderAndTheEmulator()

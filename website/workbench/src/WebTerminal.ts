@@ -1,5 +1,6 @@
 import type { FitAddon } from "@xterm/addon-fit"
 import type { ITerminalOptions, ITheme, Terminal } from "@xterm/xterm"
+import { applyCellWidths } from "./cellWidths"
 import type { CellRect } from "./diagnostics"
 import { MAX_FONT_SIZE, MIN_FONT_SIZE, fitCells, fitFontSize } from "./fontSize"
 import { attachTerminalInput } from "./terminalInput"
@@ -53,10 +54,10 @@ export class WebTerminal {
   /** Opens the terminal and connects it. Resolves early, without connecting, when disposed meanwhile. */
   async start(): Promise<void> {
     // Loaded here, because xterm.js needs a browser and pages are also rendered on the server.
-    const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([
+    const [{ Terminal }, { FitAddon }, { UnicodeGraphemesAddon }] = await Promise.all([
       import("@xterm/xterm"),
       import("@xterm/addon-fit"),
-      import("@xterm/addon-unicode11"),
+      import("@xterm/addon-unicode-graphemes"),
     ])
     if (this.disposed) return
 
@@ -66,9 +67,7 @@ export class WebTerminal {
     if (mirror) ignoreQueries(terminal)
     this.fitAddon = new FitAddon()
     terminal.loadAddon(this.fitAddon)
-    // Emoji take two cells, as in RazorConsole's layout; by default xterm.js gives them one.
-    terminal.loadAddon(new Unicode11Addon())
-    terminal.unicode.activeVersion = "11"
+    applyCellWidths(terminal, new UnicodeGraphemesAddon())
     terminal.open(this.host)
     this.fit()
 
